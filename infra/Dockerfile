@@ -2,7 +2,7 @@
 #   docker build -f infra/Dockerfile --target api -t hanamaru-api .
 #   docker build -f infra/Dockerfile --target web -t hanamaru-web .
 
-FROM node:22.23-bookworm-slim AS build
+FROM node:22.24-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable
 WORKDIR /repo
@@ -18,7 +18,7 @@ RUN pnpm --filter @hanamaru/student --filter @hanamaru/staff --filter @hanamaru/
 RUN pnpm --filter @hanamaru/api deploy --prod --legacy /out/api
 
 # --- API ---------------------------------------------------------------------
-FROM node:22.23-bookworm-slim AS api
+FROM node:22.24-bookworm-slim AS api
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out/api ./
@@ -28,7 +28,7 @@ HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:300
 CMD ["node", "--import", "tsx", "src/main.ts"]
 
 # --- 画面と振り分け（Caddy） ---------------------------------------------------
-FROM caddy:2.10-alpine AS web
+FROM caddy:2.11-alpine AS web
 COPY infra/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /repo/apps/student/dist /srv/student
 COPY --from=build /repo/apps/staff/dist /srv/staff
