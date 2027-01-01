@@ -1,5 +1,5 @@
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
-import { MANAGE, STAFF, STUDENT, adminNav, login, loginAdmin, mails, runJobs, setClock } from './helpers.js';
+import { MANAGE, STAFF, STUDENT, adminNav, dateFromLabel, findSlot, login, loginAdmin, mails, runJobs, setClock } from './helpers.js';
 
 // 3章の流れを、管理者・生徒・講師の画面をまたいで通す。
 // 前のテストで作ったデータを次のテストで使うので、この順番で1つずつ流す。
@@ -27,21 +27,6 @@ async function studentPage(browser: Browser) {
   return page;
 }
 
-/**
- * 空き枠が nth+1 個以上ある日を選ぶ。実際の時計で動くので、時刻によっては最初の日の枠が締切で減っている
- */
-async function pickDayWithSlots(page: Page, nth: number) {
-  await page.locator('.date-chip').first().waitFor();
-  for (const chip of await page.locator('.date-chip').all()) {
-    const n = Number(/空き(\d+)枠/.exec((await chip.getAttribute('aria-label')) ?? '')?.[1] ?? 0);
-    if (n > nth) {
-      await chip.click();
-      return;
-    }
-  }
-  throw new Error(`空き枠が${nth + 1}個以上ある日がありません`);
-}
-
 /** カレンダー（AV-06、AV-07）でその日（YYYY-MM-DD）を押す。月が違えば次の月へ進める */
 async function openCalendarDay(page: Page, date: string) {
   const [y, m, d] = date.split('-').map(Number) as [number, number, number];
@@ -54,20 +39,10 @@ async function openCalendarDay(page: Page, date: string) {
   await page.getByRole('button', { name: new RegExp(`^${m}月${d}日（`) }).click();
 }
 
-/** 日付の文字（「10月22日（木）」）を YYYY-MM-DD にする。今日より前の月なら来年 */
-function dateFromLabel(label: string) {
-  const [, m, d] = /(\d+)月(\d+)日/.exec(label)!;
-  const now = new Date();
-  const year = Number(m) < now.getMonth() + 1 ? now.getFullYear() + 1 : now.getFullYear();
-  return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
-
 /** 最初の空き枠を予約し、予約した日時の文字列を返す */
 async function bookFirstSlot(page: Page, nth = 0) {
   await page.goto(`${STUDENT}/book`);
-  await pickDayWithSlots(page, nth);
-  const slot = page.locator('.slot-grid .choice').nth(nth);
-  const label = (await slot.getAttribute('aria-label'))!;
+  const { slot, label } = await findSlot(page, { nth });
   await slot.click();
   await page.getByRole('dialog').getByRole('button', { name: '予約する' }).click();
   await expect(page).toHaveURL(/\/reservations/);
@@ -105,7 +80,7 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
   await adminNav(admin, '生徒');
   await admin.getByRole('button', { name: '生徒を登録' }).click();
   await admin.getByLabel('生徒の名前').fill(NAME);
-  await admin.getByLabel('ログインメール（保護者または本人）').fill(EMAIL);
+  await admin.getByLabel('ログインメール').fill(EMAIL);
   await admin.getByLabel('電話番号').fill('090-1111-2222');
   await admin.getByLabel('月額コース').selectOption({ label: '1h×月4回コース' });
   await admin.getByLabel('松田 悠義').check();
@@ -138,7 +113,7 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
   await s.getByRole('button', { name: '申し込む', exact: true }).click();
   await s.getByRole('button', { name: 'テストで支払う' }).click();
   await expect(s).toHaveURL(/checkout=done/);
-  await expect(s.locator('.big-number')).toHaveText(/^4/);
+  await expect(s.locator('.big-number')).toHaveText(/あと\s*4\s*回/);
   // 0件のときは理由と次の操作（UI-12）
   await s.getByRole('link', { name: '予約一覧' }).click();
   await expect(s.getByText('予約はまだありません')).toBeVisible();
@@ -162,29 +137,30 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
 });
 
 test('RS-06 承認制のときは仮予約になり、管理者が承認すると確定する', async ({ browser }) => {
-  await adminSetting(browser, '予約を管理者の承認制にする（承認まで「仮予約」）', true);
+  await adminSetting(browser, '予約は、管理者が承認してから確定する', true);
   const s = await studentPage(browser);
   await s.goto(`${STUDENT}/book`);
-  await s.locator('.slot-grid .choice').first().click();
+  await (await findSlot(s)).slot.click();
   await s.getByRole('dialog').getByRole('button', { name: '予約する' }).click();
   await expect(s.getByText('仮予約しました。教室の確認後に確定します')).toBeVisible();
-  await expect(s.locator('.badge', { hasText: '仮予約' })).toBeVisible();
+  await expect(s.locator('.badge-strong', { hasText: '仮予約' })).toBeVisible();
 
   const a = await adminPage(browser);
   await adminNav(a, '予約');
+  const approve = a.getByRole('button', { name: '承認', exact: true });
   for (let i = 0; i < 4; i++) {
     await a.waitForLoadState('networkidle');
-    await a.locator('section.panel h2').first().or(a.getByText('この週の予約はありません')).waitFor();
-    if (await a.getByRole('button', { name: '承認', exact: true }).isVisible()) break;
+    // 前の週の表示が残っているうちに数えないよう、少し待ってから判断する
+    if (await approve.waitFor({ timeout: 1500 }).then(() => true, () => false)) break;
     await a.getByRole('button', { name: '次の週' }).click();
   }
-  await a.getByRole('button', { name: '承認', exact: true }).click();
+  await approve.click();
   await expect(a.getByText('承認しました')).toBeVisible();
   await s.reload();
-  await expect(s.locator('.badge', { hasText: '仮予約' })).toHaveCount(0);
+  await expect(s.locator('.badge-strong', { hasText: '仮予約' })).toHaveCount(0);
   await a.context().close();
   await s.context().close();
-  await adminSetting(browser, '予約を管理者の承認制にする（承認まで「仮予約」）', false);
+  await adminSetting(browser, '予約は、管理者が承認してから確定する', false);
 });
 
 test('RS-04 生徒は締切前なら日時を変更でき、回数は新しい予約に移る', async ({ browser }) => {
@@ -193,8 +169,7 @@ test('RS-04 生徒は締切前なら日時を変更でき、回数は新しい�
   await s.getByRole('link', { name: '予約一覧' }).click();
   await s.getByRole('link', { name: '日時を変更' }).first().click();
   await expect(s.getByRole('heading', { name: '日時を変更する' })).toBeVisible();
-  await pickDayWithSlots(s, 1);
-  await s.locator('.slot-grid .choice').nth(1).click();
+  await (await findSlot(s, { nth: 1 })).slot.click();
   await s.getByRole('dialog').getByRole('button', { name: '変更する' }).click();
   await expect(s.getByText('日時を変更しました')).toBeVisible();
   expect(await remaining(s)).toBe(before);
@@ -209,10 +184,8 @@ test('AV-02 / AV-03 / PY-08 講師が予約のある日を不在にすると警�
   const label = await bookFirstSlot(s, 2);
   expect(await remaining(s)).toBe(before - 1);
   // 予約した日（aria-label の「10月22日（木）」）を YYYY-MM-DD にする
-  const [, m, d] = /(\d+)月(\d+)日/.exec(label)!;
-  const now = new Date();
-  const year = Number(m) < now.getMonth() + 1 ? now.getFullYear() + 1 : now.getFullYear();
-  const date = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const date = dateFromLabel(label);
+  const [, m, d] = date.split('-').map(Number);
 
   const t = await open(browser);
   await login(t, STAFF, 'teacher@example.test');
@@ -238,9 +211,9 @@ test('AV-02 / AV-03 / PY-08 講師が予約のある日を不在にすると警�
   expect(sent.some((x) => x.to === EMAIL && x.text.includes('講師の都合'))).toBe(true);
   expect(sent.some((x) => x.to === 'admin@example.test' && x.text.includes('講師の都合'))).toBe(true);
 
-  // 後片付け: その日を毎週の型に戻す
+  // 後片付け: その日を毎週の基本に戻す
   await openCalendarDay(t, date);
-  await t.getByRole('button', { name: '毎週の型に戻す' }).click();
+  await t.getByRole('button', { name: '毎週の基本に戻す' }).click();
   await expect(t.getByText(/空き時間を変更しました/)).toBeVisible();
   await t.context().close();
   await s.context().close();
@@ -250,10 +223,8 @@ test('AV-04 休講日を設定すると、その日の予約は教室都合で�
   const s = await studentPage(browser);
   const before = await remaining(s);
   const label = await bookFirstSlot(s, 3);
-  const [, m, d] = /(\d+)月(\d+)日/.exec(label)!;
-  const now = new Date();
-  const year = Number(m) < now.getMonth() + 1 ? now.getFullYear() + 1 : now.getFullYear();
-  const date = `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const date = dateFromLabel(label);
+  const [, m, d] = date.split('-').map(Number);
 
   const a = await adminPage(browser);
   await adminNav(a, '休講');
@@ -265,8 +236,11 @@ test('AV-04 休講日を設定すると、その日の予約は教室都合で�
   expect(await remaining(s)).toBe(before);
   // 休講日の枠は表示されない
   await s.goto(`${STUDENT}/book`);
-  await expect(s.getByRole('option', { name: new RegExp(`^${m}月${d}日`) })).toHaveCount(0);
-  await a.getByRole('button', { name: '削除' }).first().click();
+  await s.locator('.timetable').waitFor();
+  await expect(s.getByRole('button', { name: new RegExp(`^${m}月${d}日（`) })).toHaveCount(0);
+  await a.getByRole('button', { name: '休講をやめる' }).first().click();
+  await a.getByRole('dialog').getByRole('button', { name: '休講をやめる' }).click();
+  await expect(a.getByText('休講をやめました')).toBeVisible();
   await a.context().close();
   await s.context().close();
 });
@@ -277,7 +251,7 @@ test('RS-07 管理者が毎週の繰り返し予約を作ると、各回が生�
   await a.getByRole('button', { name: '繰り返し予約' }).click();
   await a.getByLabel('生徒', { exact: true }).selectOption({ label: NAME });
   await a.getByLabel('担当講師').selectOption({ label: '松田 悠義' });
-  await a.getByLabel('レッスン種別').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
+  await a.getByLabel('レッスンの種類').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
   await a.getByLabel('曜日').selectOption({ label: '月曜日' });
   await a.getByLabel('開始時刻').fill('18:00');
   await a.getByRole('button', { name: '繰り返し予約を作る' }).click();
@@ -293,18 +267,27 @@ test('RS-07 管理者が毎週の繰り返し予約を作ると、各回が生�
 });
 
 test('SR-04 / SR-05 講師がレッスン記録を書くと、管理者と担当講師は見られ、生徒には出ない', async ({ browser }) => {
+  // 記録は、始まったレッスンにだけ書ける。いちばん近い予約が終わった10分後に、サーバーと端末の時計を合わせる
+  const student = await studentPage(browser);
+  const ends = await student.evaluate(async () => {
+    const [me] = await (await fetch('/api/students')).json();
+    const list: { endsAt: string; mark: string }[] = await (await fetch(`/api/students/${me.id}/reservations`)).json();
+    return list.filter((r) => r.mark === 'booked').map((r) => r.endsAt).sort()[0]!;
+  });
+  await student.context().close();
+  const after = new Date(new Date(ends).getTime() + 10 * 60_000).toISOString();
   const t = await open(browser);
-  await login(t, STAFF, 'teacher@example.test');
-  for (let i = 0; i < 6; i++) {
-    await t.locator('ul.list').or(t.getByText('この週の担当レッスンはありません')).first().waitFor();
-    if (await t.locator('li', { hasText: NAME }).first().isVisible()) break;
-    await t.getByRole('button', { name: '次の週' }).click();
+  try {
+    await setClock(after);
+    await t.clock.setFixedTime(new Date(after));
+    await login(t, STAFF, 'teacher@example.test');
+    await t.locator('li', { hasText: NAME }).getByRole('link', { name: '記録を書く' }).first().click();
+    await t.getByLabel('その回の内容').fill('通しテストの記録: ハノン1番');
+    await t.getByRole('button', { name: '保存する' }).click();
+    await expect(t.getByText('記録を保存しました')).toBeVisible();
+  } finally {
+    await setClock(null);
   }
-  const row = t.locator('li', { hasText: NAME }).first();
-  await row.getByRole('link', { name: /記録を/ }).click();
-  await t.getByLabel('その回の内容').fill('通しテストの記録: ハノン1番');
-  await t.getByRole('button', { name: '保存する' }).click();
-  await expect(t.getByText('記録を保存しました')).toBeVisible();
 
   const a = await adminPage(browser);
   await adminNav(a, '生徒');
@@ -322,7 +305,7 @@ test('SR-04 / SR-05 講師がレッスン記録を書くと、管理者と担当
 });
 
 test('ST-02 / UI-16 自己登録は入力の誤りを欄の下に出し、登録後は承認されるまで予約できない', async ({ browser }) => {
-  await adminSetting(browser, '自己登録を受け付ける（管理者の承認が必要）', true);
+  await adminSetting(browser, '生徒が自分で登録できるようにする（管理者の承認が必要）', true);
   const v = await open(browser);
   await v.goto(`${STUDENT}/register`);
   await v.getByLabel('メールアドレス').fill('bad-address');
@@ -331,7 +314,7 @@ test('ST-02 / UI-16 自己登録は入力の誤りを欄の下に出し、登録
   await expect(v.getByText('メールアドレスの形式が正しくありません')).toBeVisible();
   await expect(v.getByLabel('メールアドレス')).toHaveValue('bad-address'); // 入力した内容は消さない
   const email = `self-${Date.now()}@example.test`;
-  await v.getByLabel('生徒のお名前').fill('自己 登録');
+  await v.getByLabel('レッスンを受ける方のお名前').fill('自己 登録');
   await v.getByLabel('電話番号').fill('090-0000-9999');
   await v.getByLabel('メールアドレス').fill(email);
   await v.getByLabel('パスワード').fill('self-pass-1');
@@ -351,37 +334,37 @@ test('ST-02 / UI-16 自己登録は入力の誤りを欄の下に出し、登録
   await expect(a.getByText('承認しました')).toBeVisible();
   await a.context().close();
   await v.context().close();
-  await adminSetting(browser, '自己登録を受け付ける（管理者の承認が必要）', false);
+  await adminSetting(browser, '生徒が自分で登録できるようにする（管理者の承認が必要）', false);
 });
 
 test('TR-02 体験枠を公開すると誰でも予約でき、管理者の画面に届く', async ({ browser }) => {
   const v = await open(browser);
   await v.goto(`${STUDENT}/trial`);
-  await expect(v.getByText('体験レッスンの枠から選ぶ')).toHaveCount(0); // OFF のときは出ない
-  await adminSetting(browser, '体験専用の枠を一般に公開する', true);
+  await expect(v.getByText('空いている時間から選ぶ')).toHaveCount(0); // OFF のときは出ない
+  await adminSetting(browser, '体験専用の時間を、だれでも予約できるようにする', true);
   await v.reload();
-  await v.getByLabel('お名前', { exact: true }).fill('体験 通し');
+  await v.getByLabel('レッスンを受ける方のお名前').fill('体験 通し');
   await v.getByLabel('メールアドレス').fill('trial-open@example.test');
-  await v.getByRole('heading', { name: '体験レッスンの枠から選ぶ' }).waitFor();
-  await v.locator('section').getByRole('button').first().click();
+  await v.getByRole('heading', { name: '空いている時間から選ぶ' }).waitFor();
+  await v.locator('.choices .choice').first().click();
   await v.getByRole('dialog').getByRole('button', { name: '予約する' }).click();
-  await expect(v.getByRole('heading', { name: 'ご予約が確定しました' })).toBeVisible();
+  await expect(v.getByRole('heading', { name: '体験レッスンを予約しました' })).toBeVisible();
   const a = await adminPage(browser);
   await adminNav(a, '体験');
   await expect(a.locator('li', { hasText: '体験 通し' }).getByText('日時確定')).toBeVisible();
   await a.context().close();
   await v.context().close();
-  await adminSetting(browser, '体験専用の枠を一般に公開する', false);
+  await adminSetting(browser, '体験専用の時間を、だれでも予約できるようにする', false);
 });
 
 test('TR-01 体験の申込に、管理者が枠を押さえて連絡する', async ({ browser }) => {
   const v = await open(browser);
   await v.goto(`${STUDENT}/trial`);
-  await v.getByLabel('お名前', { exact: true }).fill('体験 申込');
+  await v.getByLabel('レッスンを受ける方のお名前').fill('体験 申込');
   await v.getByLabel('メールアドレス').fill('trial-request@example.test');
   await v.getByLabel('ご希望の日時').fill('平日の夕方');
   await v.getByRole('button', { name: '申し込む' }).click();
-  await expect(v.getByRole('heading', { name: 'お申込を受け付けました' })).toBeVisible();
+  await expect(v.getByRole('heading', { name: 'お申し込みを受け付けました' })).toBeVisible();
   await v.context().close();
   expect((await mails()).some((m) => m.to === 'admin@example.test' && m.text.includes('体験 申込'))).toBe(true);
 
@@ -393,29 +376,29 @@ test('TR-01 体験の申込に、管理者が枠を押さえて連絡する', as
   const a = await adminPage(browser);
   await adminNav(a, '体験');
   const item = a.locator('li', { hasText: '体験 申込' });
-  await item.getByRole('button', { name: '枠を押さえる' }).click();
+  await item.getByRole('button', { name: '日時を決める' }).click();
   await item.getByLabel('講師').selectOption({ label: '松田 悠義' });
   await item.getByLabel('日付').fill(date);
-  await item.locator('.slot-grid button').first().click();
-  await expect(a.getByText('予約しました。申込者に確定のメールを送りました')).toBeVisible();
+  await item.locator('.slot-buttons button').first().click();
+  await expect(a.getByText('予約しました。申し込んだ方に確定のメールを送りました')).toBeVisible();
   await expect(item.getByText('日時確定')).toBeVisible();
   await a.context().close();
   expect((await mails()).some((m) => m.to === 'trial-request@example.test' && m.subject.includes('ご予約が確定'))).toBe(true);
 });
 
 test('ST-03 招待コードで登録でき、無効なコードは拒否される', async ({ browser }) => {
-  await adminSetting(browser, '招待コードでの登録を受け付ける', true);
+  await adminSetting(browser, '招待コードで登録できるようにする', true);
   const a = await adminPage(browser);
   await adminNav(a, '設定');
   await a.getByRole('button', { name: '招待コードを作る' }).click();
-  const code = (await a.locator('strong.num').first().innerText()).trim();
+  const code = (await a.locator('code.list-title').first().innerText()).trim();
   await a.context().close();
 
   const v = await open(browser);
   await v.goto(`${STUDENT}/register`);
   const fill = async (c: string, email: string) => {
     await v.getByLabel('招待コード').fill(c);
-    await v.getByLabel('生徒のお名前').fill('招待 太郎');
+    await v.getByLabel('レッスンを受ける方のお名前').fill('招待 太郎');
     await v.getByLabel('電話番号').fill('090-0000-1234');
     await v.getByLabel('メールアドレス').fill(email);
     await v.getByLabel('パスワード').fill('invite-pass-1');
@@ -426,7 +409,7 @@ test('ST-03 招待コードで登録でき、無効なコードは拒否され�
   await fill(code, `inv-ok-${Date.now()}@example.test`);
   await expect(v.getByText('登録しました。教室で確認したあと、予約できるようになります。')).toBeVisible();
   await v.context().close();
-  await adminSetting(browser, '招待コードでの登録を受け付ける', false);
+  await adminSetting(browser, '招待コードで登録できるようにする', false);
 });
 
 test('PY-17 / PY-15 単発の請求の入金状況が分かり、入金履歴を CSV で書き出せる', async ({ browser }) => {
@@ -434,14 +417,15 @@ test('PY-17 / PY-15 単発の請求の入金状況が分かり、入金履歴を
   await adminNav(a, '単発の請求');
   await a.getByRole('main').getByRole('button', { name: '請求を作る' }).first().click();
   await a.getByLabel('請求の名前').fill('発表会参加費');
-  await a.getByLabel('金額（税込・円）').fill('3000');
+  await a.getByLabel('金額（税込）').fill('3000');
   await a.getByRole('button', { name: 'すべて選ぶ' }).click();
   await a.getByRole('button', { name: /人に請求を作る/ }).click();
   await expect(a.getByText('請求を作りました')).toBeVisible();
   await a.getByRole('button', { name: /発表会参加費/ }).click();
   await a.getByRole('button', { name: '入金済みにする' }).first().click();
+  await a.getByRole('dialog').getByRole('button', { name: '入金済みにする' }).click();
   await expect(a.getByText('入金済みにしました')).toBeVisible();
-  await expect(a.getByText(/入金済み 1 \//)).toBeVisible();
+  await expect(a.getByText(/人のうち1人が入金済み/)).toBeVisible();
 
   // 日付は日本時間で（UTC の日付だと、日本時間の0時〜9時に流したとき今日の入金が範囲から外れる）
   const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -453,7 +437,7 @@ test('PY-17 / PY-15 単発の請求の入金状況が分かり、入金履歴を
   await a.context().close();
 });
 
-test('DB-02 ダッシュボードの予約は講師別・教室別に切り替えられる', async ({ browser }) => {
+test('DB-02 ダッシュボードの予約は講師別・部屋別に切り替えられる', async ({ browser }) => {
   const a = await adminPage(browser);
   // 予約は2日以上先に入れているので、週末に流すと「今週」に1件もないことがある。
   // 次の予約の日の朝に時計を合わせてから見る（あとで戻す）
@@ -466,9 +450,9 @@ test('DB-02 ダッシュボードの予約は講師別・教室別に切り替�
   try {
     await a.reload();
     await a.getByRole('button', { name: '今週' }).click();
-    await a.getByRole('button', { name: '教室別' }).click();
-    // 教室別では部屋の名前（指定がなければ「教室の指定なし」）でまとめる
-    await expect(a.getByRole('heading', { name: /^(レッスン室1|教室の指定なし)\s*\d+件$/ }).first()).toBeVisible();
+    await a.getByRole('button', { name: '部屋別' }).click();
+    // 部屋別では部屋の名前（指定がなければ「部屋の指定なし」）でまとめる
+    await expect(a.getByRole('heading', { name: /^(レッスン室1|部屋の指定なし)\s*\d+件$/ }).first()).toBeVisible();
     await expect(a.getByRole('heading', { name: /^松田 悠義\s*\d+件$/ })).toHaveCount(0);
     await a.getByRole('button', { name: '講師別' }).click();
     await expect(a.getByRole('heading', { name: /^松田 悠義\s*\d+件$/ })).toBeVisible();
@@ -489,7 +473,7 @@ test('3.4 / PY-07 / PY-09 / PY-10 月が変わると請求が並び、猶予を�
 
     const a = await adminPage(browser);
     await adminNav(a, '入金');
-    await a.getByRole('heading', { name: '入金状況' }).waitFor();
+    await a.getByRole('heading', { name: '入金', level: 1 }).waitFor();
     await a.getByLabel('対象月').fill(ym);
     await a.getByLabel('未払い・決済失敗だけ').check();
     await expect(a.getByRole('cell').getByRole('link', { name: '山田 はな太郎', exact: true })).toBeVisible();
@@ -508,9 +492,10 @@ test('3.4 / PY-07 / PY-09 / PY-10 月が変わると請求が並び、猶予を�
 
     // 現金で入金済みにすると、記録が残り、予約できる状態に戻る（PY-06）
     await adminNav(a, '入金');
-    await a.getByRole('heading', { name: '入金状況' }).waitFor();
+    await a.getByRole('heading', { name: '入金', level: 1 }).waitFor();
     await a.getByLabel('対象月').fill(ym);
     await a.locator('tr', { hasText: '山田 はな太郎' }).getByRole('button', { name: '現金で入金済み' }).click();
+    await a.getByRole('dialog').getByRole('button', { name: '入金済みにする' }).click();
     await expect(a.getByText('山田 はな太郎さんを入金済みにしました')).toBeVisible();
     await p.reload();
     await expect(p.getByText('お支払いが確認できていない')).toHaveCount(0);
@@ -527,12 +512,12 @@ test('PY-03 / PY-06 カード払いに切り替えた生徒は、メールのリ
   const a = await adminPage(browser);
   await adminNav(a, '生徒');
   await a.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
-  const method = a.getByLabel('支払い方法');
   // いったん現金にしてカードの自動課金を止め、もう一度カード払いにする
   for (const value of ['cash', 'card']) {
-    await method.selectOption(value);
+    await a.getByRole('button', { name: '編集する' }).click();
+    await a.getByLabel('支払い方法').selectOption(value);
     await a.getByRole('button', { name: '保存する', exact: true }).click();
-    await expect(a.getByText('保存しました').first()).toBeVisible();
+    await expect(a.getByRole('button', { name: '編集する' })).toBeVisible();
   }
   await a.reload();
   await expect(a.getByText('カードが登録されていません')).toBeVisible();
@@ -542,7 +527,7 @@ test('PY-03 / PY-06 カード払いに切り替えた生徒は、メールのリ
   const s = await studentPage(browser);
   await s.goto(link.replace('localhost', '127.0.0.1'));
   await s.getByRole('button', { name: 'テストのカードを登録する' }).click();
-  await expect(s.getByText('カードを登録しました。翌月1日から毎月自動でお支払いいただきます。')).toBeVisible();
+  await expect(s.getByText('カードを登録しました。月謝は翌月から、毎月1日に自動で引き落とします。')).toBeVisible();
   await expect(s.getByText('カードの登録をお願いします')).toHaveCount(0);
 
   await a.reload();
@@ -554,11 +539,26 @@ test('PY-03 / PY-06 カード払いに切り替えた生徒は、メールのリ
 
 test('AV-06 / AV-08 教室の受付日をカレンダーで休みにすると、その日は生徒の予約画面に出ず、受付時間を入れ直すと戻る', async ({ browser }) => {
   const s = await studentPage(browser);
+  // ここまでで回数を使い切っているので、時間割は出ない。管理者が今月と来月に1回ずつ足す（OP-04）
   await s.goto(`${STUDENT}/book`);
-  const chip = s.locator('.date-chip').first();
-  await chip.waitFor();
-  const dayLabel = (await chip.getAttribute('aria-label'))!.replace(/（空き\d+枠）$/, '');
+  await expect(s.getByText('今月の回数を使い切りました')).toBeVisible();
+  const admin = await adminPage(browser);
+  await adminNav(admin, '生徒');
+  await admin.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
+  const jst = new Date(Date.now() + 9 * 3600_000);
+  for (const add of [0, 1]) {
+    await admin.getByRole('button', { name: '回数を調整する' }).click();
+    const box = admin.getByRole('dialog');
+    await box.getByLabel('対象月').fill(new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() + add, 1)).toISOString().slice(0, 7));
+    await box.getByLabel('理由').fill('通しテスト');
+    await box.getByRole('button', { name: '調整する' }).click();
+    await expect(box).toBeHidden();
+  }
+  await admin.context().close();
+  await s.reload();
+  const dayLabel = /^[^）]+）/.exec((await findSlot(s)).label)![0];
   const date = dateFromLabel(dayLabel);
+  const daySlots = s.locator(`.slot[aria-label^="${dayLabel}"]`);
 
   const a = await adminPage(browser);
   await adminNav(a, '受付日');
@@ -570,8 +570,8 @@ test('AV-06 / AV-08 教室の受付日をカレンダーで休みにすると、
   await expect(a.getByText(/1日の休みにしました/)).toBeVisible();
 
   await s.reload();
-  await s.locator('.date-chip').first().waitFor();
-  await expect(s.locator(`.date-chip[aria-label^="${dayLabel}"]`)).toHaveCount(0);
+  await s.locator('.timetable').waitFor();
+  await expect(daySlots).toHaveCount(0);
 
   // 受付時間を入れ直す
   await openCalendarDay(a, date);
@@ -580,7 +580,7 @@ test('AV-06 / AV-08 教室の受付日をカレンダーで休みにすると、
   await a.getByRole('button', { name: 'この時間で受け付ける' }).click();
   await expect(a.getByText(/1日の受付時間を設定しました/)).toBeVisible();
   await s.reload();
-  await expect(s.locator(`.date-chip[aria-label^="${dayLabel}"]`)).toBeVisible();
+  await expect(daySlots.first()).toBeVisible();
   await a.context().close();
   await s.context().close();
 });
@@ -591,7 +591,7 @@ test('ST-04 同じ保護者のお子さま（兄弟）は、1つのログイン�
   await adminNav(admin, '生徒');
   await admin.getByRole('button', { name: '生徒を登録' }).click();
   await admin.getByLabel('生徒の名前').fill('通し 次郎');
-  await admin.getByLabel('ログインメール（保護者または本人）').fill(EMAIL);
+  await admin.getByLabel('ログインメール').fill(EMAIL);
   await admin.getByRole('button', { name: '登録して招待メールを送る' }).click();
   await expect(admin.getByRole('heading', { name: '通し 次郎' })).toBeVisible();
   await admin.context().close();
@@ -614,7 +614,7 @@ test('RV-01〜RV-05 生徒が講師へのレビューを書き、講師は未確
   await region.getByLabel('レビュー', { exact: true }).fill('コード奏法がわかりやすくて、1曲弾けるようになりました。');
   await region.getByRole('button', { name: '投稿する' }).click();
   await expect(s.getByText('レビューを投稿しました')).toBeVisible();
-  await expect(region.getByText('あなたのレビュー（1件）')).toBeVisible();
+  await expect(region.getByText(/書いたレビュー（1件）/)).toBeVisible();
 
   // 講師: 未確認の印（赤い点）と、誰からか
   const t = await open(browser);
@@ -632,7 +632,7 @@ test('RV-01〜RV-05 生徒が講師へのレビューを書き、講師は未確
   await region.getByRole('button', { name: '編集' }).click();
   await region.getByLabel('レビュー', { exact: true }).fill('コード奏法がわかりやすくて、2曲目にも挑戦しています。');
   await region.getByRole('button', { name: '保存する' }).click();
-  await expect(s.getByText('レビューを直しました')).toBeVisible();
+  await expect(s.getByText('レビューを更新しました')).toBeVisible();
   await t.reload();
   const edited = t.locator('.review-item', { hasText: '2曲目にも挑戦しています' });
   await expect(edited.getByText('編集済み')).toBeVisible();
@@ -643,8 +643,8 @@ test('RV-01〜RV-05 生徒が講師へのレビューを書き、講師は未確
   // 生徒が消すと、講師にも出なくなる
   await region.getByText('全文を見る').click();
   await region.getByRole('button', { name: '削除' }).click();
-  await s.getByRole('dialog').getByRole('button', { name: '消す' }).click();
-  await expect(s.getByText('レビューを消しました')).toBeVisible();
+  await s.getByRole('dialog').getByRole('button', { name: '削除する' }).click();
+  await expect(s.getByText('レビューを削除しました')).toBeVisible();
   await t.reload();
   await expect(t.getByText('2曲目にも挑戦しています')).toHaveCount(0);
   await s.context().close();
@@ -706,7 +706,7 @@ test('TC-06 / TC-07 管理者が講師を登録し、プロフィールと写真
   await s.getByRole('link', { name: '予約する' }).first().click();
   await s.getByRole('button', { name: TEACHER }).click();
   const [, m, d] = date.split('-').map(Number);
-  await expect(s.locator('.date-chip', { has: s.locator(`xpath=self::*[starts-with(@aria-label, "${m}月${d}日（")]`) })).toBeVisible();
+  await expect(s.locator(`.slot[aria-label^="${m}月${d}日（"]`).first()).toBeVisible();
   await s.context().close();
 
   // 講師本人もプロフィールを直せる（TC-07）

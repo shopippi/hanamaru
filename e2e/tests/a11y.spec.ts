@@ -49,7 +49,7 @@ test('UI-19 / UI-05 生徒の画面に、重いアクセシビリティの違反
   }
   // 確認画面（ダイアログ）を開いた状態も
   await page.goto(STUDENT + '/book');
-  await page.locator('.slot-grid .choice').first().click();
+  await page.locator('.slot:enabled').first().click();
   await page.getByRole('dialog').waitFor();
   found.push(...(await violations(page, 'student/book(dialog)')));
   expect(found).toEqual([]);

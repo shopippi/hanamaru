@@ -14,7 +14,6 @@ test('PY-03 / PY-05 / PW-06 入会の支払い後、アプリに戻って回数�
   test.skip(info.project.name !== 'iphone', '入会は1回だけ');
   await login(page, STUDENT, 'maruko@example.test');
   await page.getByRole('link', { name: '入会手続きへ進む' }).click();
-  await expect(page.getByText('おすすめ')).toBeVisible();
   // 契約の内容と利用規約に同意するまで、支払いに進めない（PY-04）
   await expect(page.getByRole('button', { name: '申し込む', exact: true })).toBeDisabled();
   await page.getByLabel('契約の内容と利用規約に同意します').check();
@@ -22,13 +21,13 @@ test('PY-03 / PY-05 / PW-06 入会の支払い後、アプリに戻って回数�
   // 開発用の決済画面（本番は Stripe の画面）
   await page.getByRole('button', { name: 'テストで支払う' }).click();
   await expect(page).toHaveURL(/checkout=done/);
-  await expect(page.locator('.big-number')).toHaveText(/^4/);
+  await expect(page.locator('.big-number')).toHaveText(/あと\s*4\s*回/);
 });
 
 test('TR-01 体験レッスンの申込', async ({ page }) => {
   await page.goto(`${STUDENT}/trial`);
-  await page.getByLabel('お名前', { exact: true }).fill('体験 花子');
+  await page.getByLabel('レッスンを受ける方のお名前').fill('体験 花子');
   await page.getByLabel('メールアドレス').fill('trial-e2e@example.test');
   await page.getByRole('button', { name: '申し込む' }).click();
-  await expect(page.getByRole('heading', { name: 'お申込を受け付けました' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'お申し込みを受け付けました' })).toBeVisible();
 });

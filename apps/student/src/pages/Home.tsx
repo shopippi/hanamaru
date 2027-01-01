@@ -68,7 +68,7 @@ const MARK_TEXT: Record<LessonMark, string> = {
   now: 'レッスン中',
   attended: '受講',
   absent: '欠席',
-  late_cancel: 'キャンセル',
+  late_cancel: '取り消し',
 };
 const SEEN_KEY = 'hanamaru.seenStamps';
 

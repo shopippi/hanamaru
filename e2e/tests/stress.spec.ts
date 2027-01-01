@@ -1,0 +1,211 @@
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { API, login, loginAdmin, MANAGE, settleAnimations, STAFF, STUDENT } from './helpers.js';
+import { layoutIssues, scaleText } from './layout.js';
+
+// MB-09 文字を大きくした端末、LINE や Instagram などのアプリ内ブラウザ、小さい画面、キーボードが出たときでも崩れない。
+// 条件の一覧は docs/quality-matrix.md。1か月通っている教室の見本データ（POST /dev/demo）で、
+// 3つの画面のすべてのページと、開いた状態（確認画面・入力欄・明細）を測り、問題が1つもないことを確かめる。
+// STRESS_SHOTS=<フォルダ> で画像を残す。STRESS_ONLY=<正規表現> で画面を絞る。
+
+const NOW = '2027-01-20T12:00:00+09:00';
+
+type Who = 'none' | 'parent' | 'siblings' | 'maruko' | 'teacher' | 'admin';
+type Case = { name: string; width: number; height: number; text?: number; root?: number };
+/** open: 測る前の操作。mock: API の応答の書き換え（データの条件） */
+type Screen = [name: string, base: string, path: string, who: Who, open?: (page: Page) => Promise<unknown>, mock?: (page: Page) => Promise<unknown>];
+const CASES: Case[] = [
+  { name: '幅320px', width: 320, height: 568 },
+  { name: '文字130%（アプリ内ブラウザ）', width: 360, height: 540, text: 1.3 },
+  { name: '文字200%', width: 390, height: 844, text: 2 },
+  { name: '文字200%（iPhone のホーム画面アプリ）', width: 390, height: 844, root: 2 },
+  { name: '文字85%', width: 390, height: 844, root: 0.85 },
+  { name: 'LINE の中（高さ560px）', width: 390, height: 560 },
+  { name: 'キーボードが出ている（高さ350px）', width: 390, height: 350 },
+  { name: '横向き', width: 844, height: 390 },
+  { name: 'タブレット', width: 768, height: 1024 },
+  { name: 'パソコンで文字200%', width: 1280, height: 800, root: 2 },
+  { name: '大きいパソコン', width: 1920, height: 1080 },
+] as const;
+
+const click =
+  (role: 'button' | 'link', name: string | RegExp, nth = 0) =>
+  (p: Page) =>
+    p.getByRole(role, { name }).nth(nth).click();
+const student = async (p: Page) => {
+  await click('link', '山田 はな太郎')(p);
+  await p.getByRole('heading', { name: '回数' }).waitFor();
+};
+
+const SCREENS: Screen[] = [
+  ['生徒 ログイン', STUDENT, '/login', 'none'],
+  ['生徒 再設定', STUDENT, '/reset-password', 'none'],
+  ['生徒 体験', STUDENT, '/trial', 'none'],
+  ['生徒 ホーム', STUDENT, '/', 'parent'],
+  ['生徒 ホーム（3人）', STUDENT, '/', 'siblings'],
+  ['生徒 ホーム（入会前）', STUDENT, '/', 'maruko'],
+  ['生徒 入会', STUDENT, '/enroll', 'maruko'],
+  ['生徒 予約する', STUDENT, '/book', 'parent'],
+  ['生徒 予約の確認', STUDENT, '/book', 'parent', (p) => p.locator('.slot:enabled').nth(3).click()],
+  ['生徒 予約一覧', STUDENT, '/reservations', 'parent', (p) => p.locator('summary').first().click()],
+  ['生徒 キャンセル', STUDENT, '/reservations', 'parent', click('button', /キャンセル/)],
+  ['生徒 日時の変更', STUDENT, '/reservations', 'parent', click('link', '日時を変更')],
+  ['生徒 講師', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').first().click()],
+  ['講師 予約', STAFF, '/', 'teacher'],
+  ['講師 生徒', STAFF, '/students', 'teacher'],
+  ['講師 生徒の詳細', STAFF, '/students', 'teacher', (p) => p.locator('main a[href^="/students/"]').first().click()],
+  ['講師 記録', STAFF, '/', 'teacher', (p) => p.locator('a[href*="/record"]').first().click()],
+  ['講師 空き時間', STAFF, '/availability', 'teacher', (p) => p.locator('.cal-day:enabled').nth(3).click()],
+  ['講師 毎週の基本', STAFF, '/availability', 'teacher', click('button', /^毎週/)],
+  ['講師 レビュー', STAFF, '/reviews', 'teacher'],
+  ['講師 プロフィール', STAFF, '/profile', 'teacher'],
+  ['管理 ダッシュボード', MANAGE, '/', 'admin'],
+  ['管理 メニュー', MANAGE, '/', 'admin', async (p) => ((await p.getByRole('button', { name: 'メニューを開く' }).isVisible()) ? click('button', 'メニューを開く')(p) : undefined)],
+  ['管理 予約', MANAGE, '/calendar', 'admin'],
+  ['管理 代理予約', MANAGE, '/calendar', 'admin', click('button', '代理予約')],
+  ['管理 繰り返し予約', MANAGE, '/calendar', 'admin', click('button', '繰り返し予約')],
+  ['管理 予約の取り消し', MANAGE, '/calendar', 'admin', click('button', '取り消す')],
+  ['管理 生徒', MANAGE, '/students', 'admin'],
+  ['管理 生徒の登録', MANAGE, '/students', 'admin', async (p) => (await click('button', '生徒を登録')(p), await click('button', /^登録して招待/)(p))],
+  ['管理 CSV', MANAGE, '/students', 'admin', click('button', 'CSVで登録')],
+  ['管理 生徒の詳細', MANAGE, '/students', 'admin', async (p) => (await student(p), await p.locator('summary').first().click())],
+  ['管理 基本情報の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '編集する')(p))],
+  ['管理 回数の調整', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '回数を調整する')(p))],
+  ['管理 承認待ち', MANAGE, '/students?pending=1', 'admin', (p) => p.locator('tbody a').first().click()],
+  ['管理 入金', MANAGE, '/payments', 'admin', (p) => p.locator('summary').click()],
+  ['管理 現金の記録', MANAGE, '/payments', 'admin', click('button', '現金で入金済み')],
+  ['管理 単発の請求', MANAGE, '/charges', 'admin', (p) => p.locator('.disclosure').first().click()],
+  ['管理 請求を作る', MANAGE, '/charges', 'admin', click('button', '請求を作る')],
+  ['管理 料金', MANAGE, '/pricing', 'admin'],
+  ['管理 入会セットの追加', MANAGE, '/pricing', 'admin', click('button', '入会セットを追加')],
+  ['管理 体験', MANAGE, '/trials', 'admin', click('button', '日時を決める')],
+  ['管理 受付日', MANAGE, '/school-hours', 'admin', (p) => p.locator('.cal-day:enabled').nth(3).click()],
+  ['管理 休講', MANAGE, '/closures', 'admin', (p) => p.getByLabel('終日').uncheck()],
+  ['管理 設定', MANAGE, '/settings', 'admin', async (p) => (await p.locator('summary').click(), await p.getByLabel('予約の締切').fill('12'))],
+  ['管理 操作記録', MANAGE, '/audit', 'admin'],
+  ['管理 システム', MANAGE, '/system', 'admin', (p) => p.locator('summary').click()],
+  ['管理 講師', MANAGE, '/teachers', 'admin', click('button', '講師を登録')],
+  ['管理 講師の詳細', MANAGE, '/teachers', 'admin', (p) => p.locator('main .list-title').first().click()],
+];
+
+/** API の応答の一部を書き換える */
+const patch =
+  (url: RegExp, change: (json: any) => unknown) =>
+  (p: Page) =>
+    p.route(url, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({ response: res, json: change(json) ?? json });
+    });
+const HOME = /\/api\/students\/[^/]+\/home$/;
+const home = (change: Record<string, unknown>) => patch(HOME, (h) => ({ ...h, ...change }));
+const LONG = '長谷川・ミッチェル・アレクサンドラ 花子';
+const many = <T>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+const sees = (text: string | RegExp) => (p: Page) => p.getByText(text).first().waitFor();
+const lessons = (n: number, mark: string) => many(n, (i) => ({ id: `l${i}`, startsAt: `2027-01-${String(i + 1).padStart(2, '0')}T16:00:00+09:00`, mark }));
+
+// データの条件（docs/quality-matrix.md の「データ」「日付」「支払い」「生徒の状態」）。応答を書き換えるので、DB は変わらない
+const DATA: Screen[] = [
+  ['残り0回', STUDENT, '/', 'parent', sees('今月の回数を使い切りました'), home({ remaining: 0, lessons: lessons(4, 'attended'), creditBlocker: '今月の回数を使い切りました', nextMonth: { month: '2027-02', remaining: 0 } })],
+  ['残り0回の予約', STUDENT, '/book', 'parent', sees('今月の回数を使い切りました'), home({ creditBlocker: '今月の回数を使い切りました' })],
+  ['残り1回', STUDENT, '/', 'parent', undefined, home({ remaining: 1, lessons: lessons(3, 'booked') })],
+  ['残り14回・繰り越しあり', STUDENT, '/', 'parent', sees('うち4回は先月からの分'), home({ remaining: 14, carried: 4, lessons: lessons(9, 'attended') })],
+  ['欠席とキャンセル', STUDENT, '/', 'parent', undefined, home({ lessons: [...lessons(2, 'absent'), ...lessons(2, 'late_cancel').map((l) => ({ ...l, id: `x${l.id}` })), { id: 'p', startsAt: '2027-01-25T16:00:00+09:00', mark: 'pending' }] })],
+  ['未払い', STUDENT, '/', 'parent', sees('未払い'), home({ payment: 'unpaid', cardPaymentDue: true, autopay: false })],
+  ['未払いで予約できない', STUDENT, '/', 'parent', sees('お支払いが確認できていない'), home({ payment: 'unpaid', blocker: 'お支払いが確認できていないため予約できません。教室にご連絡ください' })],
+  ['決済失敗', STUDENT, '/', 'parent', undefined, home({ payment: 'failed' })],
+  ['カード未登録', STUDENT, '/', 'parent', sees('カードの登録をお願いします'), home({ payment: 'unpaid', needsCard: true })],
+  ['支払いの確認中', STUDENT, '/?checkout=done', 'parent', sees('お支払いを確認しています'), home({ payment: 'confirming' })],
+  ['休会中', STUDENT, '/', 'parent', undefined, home({ blocker: '休会中のため予約できません。再開をご希望の方は教室にご連絡ください', student: { id: 'x', name: LONG, status: 'suspended', scheduledStatus: null, scheduledStatusAt: null }, course: null, remaining: 0, lessons: [] })],
+  ['退会の予定', STUDENT, '/', 'parent', sees(/から退会となります/), patch(HOME, (h) => ({ ...h, student: { ...h.student, scheduledStatus: 'withdrawn', scheduledStatusAt: '2027-02-01T00:00:00+09:00' } }))],
+  ['翌年の予約', STUDENT, '/', 'parent', sees(/2028年1月5日/), patch(HOME, (h) => ({ ...h, nextReservation: { ...h.nextReservation, startsAt: '2028-01-05T16:00:00+09:00', endsAt: '2028-01-05T17:00:00+09:00', status: 'pending' } }))],
+  ['きょうだい5人', STUDENT, '/', 'parent', undefined, patch(/\/api\/students$/, (l) => [...l, ...many(4, (i) => ({ id: `s${i}`, name: i ? `山田 ${'二三四'[i - 1]}郎` : LONG, status: 'active' }))])],
+  ['講師6人の予約', STUDENT, '/book', 'parent', undefined, patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
+  ['講師6人', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').nth(2).click(), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG, instruments: many(8, () => 'アコースティックギター'), career: '経歴が長い場合の確認です。'.repeat(40), message: '🎹🎸 ＡＢＣ１２３ '.repeat(12) }))])],
+  ['予約が1件もない', STUDENT, '/reservations', 'parent', sees('予約はまだありません'), patch(/\/api\/.*reservations$/, () => [])],
+  ['レビュー50件', STAFF, '/reviews', 'teacher', undefined, patch(/\/api\/.*reviews$/, () => ({ unread: 25, reviews: many(50, (i) => ({ id: `r${i}`, authorName: i % 5 ? '佐藤 結衣' : LONG, body: i % 3 ? '楽しかったです😊' : `${'とても丁寧に教えていただきました。'.repeat(12)}https://example.test/a/very/long/url/without/any/break/points`, createdAt: '2026-12-30T10:00:00+09:00', edited: i % 4 === 0, checked: i % 2 === 0 })) }))],
+  ['生徒200人', MANAGE, '/students', 'admin', undefined, patch(/\/api\/students\?/, (l) => many(200, (i) => ({ ...l[i % l.length], id: `s${i}`, name: i % 7 ? l[i % l.length].name : LONG, guardianName: i % 7 ? l[i % l.length].guardianName : LONG })))],
+  ['入金200件', MANAGE, '/payments', 'admin', undefined, patch(/\/api\/payments\?/, (l) => many(200, (i) => ({ ...l[i % l.length], id: `p${i}`, studentName: i % 7 ? l[i % l.length].studentName : LONG })))],
+  ['何もないダッシュボード', MANAGE, '/', 'admin', sees('対応が必要なことはありません'), patch(/\/api\/dashboard/, (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Array.isArray(v) ? [] : v && typeof v === 'object' && k !== 'teacherStats' ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, typeof b === 'number' ? 0 : Array.isArray(b) ? [] : b])) : v])))],
+];
+const DATA_CASES: Case[] = [
+  { name: '幅320px', width: 320, height: 568 },
+  { name: '文字200%', width: 390, height: 844, text: 2 },
+  { name: 'パソコン', width: 1280, height: 800 },
+];
+
+const states = new Map<Who, Awaited<ReturnType<BrowserContext['storageState']>>>();
+
+async function signIn(browser: Browser, who: Exclude<Who, 'none'>) {
+  const page = await browser.newPage();
+  if (who === 'admin') await loginAdmin(page);
+  else await login(page, who === 'teacher' ? STAFF : STUDENT, `${who}@example.test`);
+  states.set(who, await page.context().storageState());
+  await page.close();
+}
+
+test.beforeAll(async ({ browser }) => {
+  await fetch(`${API}/dev/reset`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at: NOW }) });
+  await fetch(`${API}/dev/demo`, { method: 'POST' });
+  for (const who of ['parent', 'siblings', 'maruko', 'teacher', 'admin'] as const) await signIn(browser, who);
+});
+test.afterAll(async () => {
+  await fetch(`${API}/dev/reset`, { method: 'POST' });
+});
+
+/** 画面を4つずつ並べて開き、崩れをすべて集める */
+async function measure(browser: Browser, c: Case, screens: Screen[]) {
+  const problems: string[] = [];
+  const queue = screens.filter((s) => !process.env.STRESS_ONLY || new RegExp(process.env.STRESS_ONLY).test(s[0]));
+  const worker = async () => {
+    for (let s = queue.shift(); s; s = queue.shift()) {
+      const [name, base, path, who, open, mock] = s;
+      const context = await browser.newContext({
+        viewport: { width: c.width, height: c.height },
+        locale: 'ja-JP',
+        timezoneId: 'Asia/Tokyo',
+        hasTouch: true,
+        // 応答を書き換えられるように、Service Worker を通さない
+        serviceWorkers: 'block',
+        ...(who === 'none' ? {} : { storageState: states.get(who)! }),
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      page.on('pageerror', (e) => problems.push(`${name}: エラー ${e.message}`));
+      try {
+        await page.clock.install({ time: new Date(NOW) });
+        if (mock) await mock(page);
+        await page.goto(`${base}${path}`);
+        await page.locator('h1').first().waitFor({ state: 'attached' });
+        await expect(page.locator('.skeleton')).toHaveCount(0);
+        if (open) await open(page);
+        await expect(page.locator('.skeleton')).toHaveCount(0);
+        if (c.text) await scaleText(page, 'text', c.text);
+        if (c.root) await scaleText(page, 'root', c.root);
+        await page.clock.runFor(600);
+        await settleAnimations(page);
+        for (const issue of await layoutIssues(page)) problems.push(`${name}: ${issue}`);
+        if (process.env.STRESS_SHOTS) await page.screenshot({ path: `${process.env.STRESS_SHOTS}/${c.name}/${name}.png`, fullPage: !!process.env.STRESS_FULL });
+      } catch (e) {
+        problems.push(`${name}: 開けない ${String(e).split('\n')[0]}`);
+      }
+      await context.close();
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return problems;
+}
+
+for (const c of CASES) {
+  test(`MB-09 ${c.name}でも、どの画面も崩れない`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    expect(await measure(browser, c, SCREENS)).toEqual([]);
+  });
+}
+
+for (const c of DATA_CASES) {
+  test(`MB-09 / UI-12 データが極端でも、どの画面も崩れない（${c.name}）`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    expect(await measure(browser, { ...c, name: `データ ${c.name}` }, DATA)).toEqual([]);
+  });
+}

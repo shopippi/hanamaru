@@ -200,7 +200,7 @@ export function Dashboard() {
                     </button>
                   </div>
                 </div>
-                <table className="table">
+                <table className="table rows-sm">
                   <thead>
                     <tr>
                       <th scope="col">講師</th>
@@ -214,10 +214,10 @@ export function Dashboard() {
                   </thead>
                   <tbody>
                     {d.teacherStats.teachers.map((t) => (
-                      <tr key={t.teacherId}>
-                        <td>{t.name}</td>
-                        <td className="num">{t.lessons}回</td>
-                        <td className="num">{t.teacherCancels}回</td>
+                      <tr key={t.teacherId} role="row">
+                        <td role="cell" data-m="title">{t.name}</td>
+                        <td role="cell" data-label="レッスン" className="num">{t.lessons}回</td>
+                        <td role="cell" data-label="講師都合の中止" className="num">{t.teacherCancels}回</td>
                       </tr>
                     ))}
                   </tbody>

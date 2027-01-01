@@ -45,17 +45,17 @@ export async function submitTrialRequest(ctx: Ctx, raw: unknown) {
     .values({ ...input, guardianName: input.guardianName ?? null, phone: input.phone ?? null, instrument: input.instrument ?? null, createdAt: ctx.now() })
     .returning();
   await notifyAdmins(ctx, {
-    subject: '【体験レッスン】新しい申込がありました',
+    subject: '【体験レッスン】新しいお申し込みがありました',
     body:
       `お名前: ${input.name}\n保護者: ${input.guardianName ?? '-'}\nメール: ${input.email}\n電話: ${input.phone ?? '-'}\n` +
-      `楽器: ${input.instrument ?? '-'}\n希望日時: ${input.preferredTimes || '-'}\n\n${input.message}\n\n管理画面から枠を押さえてご連絡ください。`,
+      `楽器: ${input.instrument ?? '-'}\n希望日時: ${input.preferredTimes || '-'}\n\n${input.message}\n\n管理画面の「体験」で日時を決めると、ご本人に確定のメールを送ります。`,
   });
   await ctx.notifier.send(
     'trial_request',
     { email: input.email },
     {
-      subject: '【はなまる音楽教室】体験レッスンのお申込を受け付けました',
-      body: `${input.name} 様\n\n体験レッスンのお申込ありがとうございます。日時を調整のうえ、教室からご連絡します。\n体験レッスンの料金は、当日教室でお支払いください。` + SIGNATURE,
+      subject: '【はなまる音楽教室】体験レッスンのお申し込みを受け付けました',
+      body: `${input.name} 様\n\n体験レッスンのお申し込みありがとうございます。日時を調整のうえ、教室からご連絡します。\n体験レッスンの料金は、当日教室でお支払いください。` + SIGNATURE,
     },
   );
   return { id: row!.id };
@@ -119,8 +119,8 @@ export async function bookTrialAsAdmin(
 ) {
   assertAdmin(actor);
   const [req] = await ctx.db.select().from(trialRequests).where(eq(trialRequests.id, requestId));
-  if (!req) throw notFound('申込が見つかりません');
-  if (req.status === 'cancelled') throw conflict('取り消された申込です');
+  if (!req) throw notFound('申し込みが見つかりません');
+  if (req.status === 'cancelled') throw conflict('取り消された申し込みです');
   const r = await ctx.db.transaction(async (tx) => {
     const slot = await findSlot(tx, input);
     if (!slot) throw ruleViolation('この枠は予約できません（空き時間外か、埋まっています）');

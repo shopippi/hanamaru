@@ -18,10 +18,10 @@ test('SR-06 講師には住所が表示されず、講師用備考を書ける',
 test('AV-01 講師の空き時間の画面', async ({ page }) => {
   await login(page, STAFF, 'teacher@example.test');
   await page.getByRole('navigation').getByRole('link', { name: '空き時間', exact: true }).click();
-  // カレンダーで日ごとに決め（AV-07）、毎週の型も持てる
+  // カレンダーで日ごとに決め（AV-07）、毎週の基本も持てる
   await expect(page.locator('.cal-title')).toBeVisible();
-  await page.getByRole('button', { name: '毎週の型' }).click();
-  await expect(page.getByRole('heading', { name: /曜日ごとの空き時間/ })).toBeVisible();
+  await page.getByRole('button', { name: '毎週の基本' }).click();
+  await expect(page.getByRole('heading', { name: '毎週の基本の空き時間' })).toBeVisible();
   await expect(page.getByRole('button', { name: '保存する' })).toBeDisabled();
 });
 
@@ -36,7 +36,7 @@ test('AU-06 / DB-01 管理者は二段階認証のあとダッシュボードを
 test('3.8 設定を変えて保存できる', async ({ page }) => {
   await loginAdmin(page);
   await adminNav(page, '設定');
-  const box = page.getByLabel('予約を管理者の承認制にする（承認まで「仮予約」）');
+  const box = page.getByLabel('予約は、管理者が承認してから確定する');
   const was = await box.isChecked();
   await box.setChecked(!was);
   await page.getByRole('button', { name: '設定を保存する' }).click();
@@ -72,7 +72,7 @@ test('OP-06 / OP-08 届けられなかった通知を、システムの状態の
   await row.getByRole('button', { name: '再送' }).click();
   await expect(page.getByText('通知を送り直しました')).toBeVisible();
   await expect(row).toHaveCount(0);
-  expect((await mails()).some((m) => m.to === email && m.subject.includes('体験レッスンのお申込'))).toBe(true);
+  expect((await mails()).some((m) => m.to === email && m.subject.includes('体験レッスンのお申し込み'))).toBe(true);
 });
 
 test('ST-01 Excel で保存した Shift_JIS の CSV も、文字化けせずに読み込める', async ({ page }) => {

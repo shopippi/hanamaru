@@ -57,7 +57,7 @@ export function Trials() {
   });
   return (
     <div>
-      <PageHeader title="体験" description="日時を決めると、申込者に確定のメールを送ります。" />
+      <PageHeader title="体験" description="日時を決めると、申し込んだ方に確定のメールを送ります。" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
         {([list, teachers, types]) =>
           list.length === 0 ? (
@@ -138,7 +138,7 @@ export function Trials() {
                                     onClick={() =>
                                       void act.run(
                                         () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
-                                        '予約しました。申込者に確定のメールを送りました',
+                                        '予約しました。申し込んだ方に確定のメールを送りました',
                                       )
                                     }
                                   >

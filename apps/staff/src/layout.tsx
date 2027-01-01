@@ -3,11 +3,12 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { IconCalendar, IconClock, IconInbox, IconLogout, IconUser, IconUsers, LogoMark, OfflineBanner, PortalTag, useAction, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
 
+/** label は言葉の切れ目で分けておく（文字を大きくしたときだけ、そこで折り返す） */
 const TABS = [
-  { to: '/', label: '担当レッスン', icon: IconCalendar, end: true },
-  { to: '/students', label: '担当生徒', icon: IconUsers, end: false },
-  { to: '/availability', label: '空き時間', icon: IconClock, end: false },
-  { to: '/reviews', label: 'レビュー', icon: IconInbox, end: false },
+  { to: '/', label: ['担当', 'レッスン'], icon: IconCalendar, end: true },
+  { to: '/students', label: ['担当', '生徒'], icon: IconUsers, end: false },
+  { to: '/availability', label: ['空き', '時間'], icon: IconClock, end: false },
+  { to: '/reviews', label: ['レビュー'], icon: IconInbox, end: false },
 ];
 
 /** レビューを確認したら、タブの印を付け直す */
@@ -43,7 +44,9 @@ export function Layout() {
                   <NavLink to={to} end={end}>
                     <Icon size={22} />
                     <span className="tab-label">
-                      {label}
+                      {label[0]}
+                      {label[1] && <wbr />}
+                      {label[1]}
                       {to === '/reviews' && unreadCount > 0 && (
                         <>
                           <span className="tab-dot" aria-hidden="true" />

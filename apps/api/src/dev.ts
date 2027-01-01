@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as schema from './db/schema.js';
 import pg from 'pg';
 import { connect, MIGRATIONS_DIR, type Db } from './db/client.js';
@@ -258,7 +258,18 @@ dev.post('/mail-failure', async (c) => {
   mailFailing = !!failing;
   return c.json({ failing: mailFailing });
 });
-// 画面の点検用に、1か月通っている教室の見本データを足す（通しテストでは使わない）
+// データを起動した直後の状態に戻す。{ "at": "2027-01-20T12:00:00+09:00" } を付けると、時計を合わせてから入れ直す
+dev.post('/reset', async (c) => {
+  const { at } = (await c.req.json().catch(() => ({}))) as { at?: string | null };
+  clockOffsetMs = at ? new Date(at).getTime() - Date.now() : 0;
+  mailFailing = false;
+  mails.length = 0;
+  const tables = (await db.execute(sql`select tablename from pg_tables where schemaname = 'public'`)) as unknown as { rows: { tablename: string }[] };
+  await db.execute(sql.raw(`truncate ${tables.rows.map((t) => `"${t.tablename}"`).join(', ')} restart identity cascade`));
+  await seed(db, ctx);
+  return c.json({ ok: true });
+});
+// 画面の点検用に、1か月通っている教室の見本データを足す（e2e/tests/stress.spec.ts と手元の確認で使う）
 dev.post('/demo', async (c) => {
   await addDemoData(ctx);
   return c.json({ ok: true });

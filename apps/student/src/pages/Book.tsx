@@ -210,8 +210,20 @@ export function Book() {
       <Loadable state={base.state} reload={base.reload} skeleton={<BookSkeleton />}>
         {([profiles, types, h]) => {
           const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '';
-          const stop = h.blocker ?? (changeId ? null : h.creditBlocker);
-          if (stop) return <Warning title={stop} />;
+          if (h.blocker) return <Warning title={h.blocker} />;
+          // 回数を使い切ったのは誤りではないので、警告にはしない
+          if (h.creditBlocker && !changeId) {
+            return (
+              <Empty
+                message={h.creditBlocker}
+                action={
+                  <Link className="btn btn-secondary" to="/reservations">
+                    予約一覧を見る
+                  </Link>
+                }
+              />
+            );
+          }
           if (changeId && !original?.canChange) {
             return (
               <Empty
@@ -240,34 +252,34 @@ export function Book() {
                 </dl>
               )}
               <div className="book-choices">
-              {profiles.length > 1 && activeTeacher && (
-                <Segmented
-                  label="講師を選ぶ"
-                  full
-                  many={profiles.length > 2}
-                  value={activeTeacher}
-                  options={profiles.map((p) => [p.teacherId, p.name, p.photo ?? undefined] as const)}
-                  onChange={(v) => {
-                    setTeacherId(v);
-                    setWeek(null);
-                  }}
-                />
-              )}
-                      {hasOnline && hasInPerson && (
-                        <div className="stack-sm">
-                          <Segmented
-                            label="受け方"
-                            full
-                            value={mode}
-                            options={[['inPerson', '対面（教室）'], ['online', 'オンライン']] as const}
-                            onChange={(v) => {
-                              setMode(v);
-                              setWeek(null);
-                            }}
-                          />
-                          {mode === 'online' && <p className="small muted">参加用のURLは、講師からご連絡します。</p>}
-                        </div>
-                      )}
+                {profiles.length > 1 && activeTeacher && (
+                  <Segmented
+                    label="講師を選ぶ"
+                    full
+                    many={profiles.length > 2}
+                    value={activeTeacher}
+                    options={profiles.map((p) => [p.teacherId, p.name, p.photo ?? undefined] as const)}
+                    onChange={(v) => {
+                      setTeacherId(v);
+                      setWeek(null);
+                    }}
+                  />
+                )}
+                  {hasOnline && hasInPerson && (
+                    <div className="stack-sm">
+                      <Segmented
+                        label="受け方"
+                        full
+                        value={mode}
+                        options={[['inPerson', '対面（教室）'], ['online', 'オンライン']] as const}
+                        onChange={(v) => {
+                          setMode(v);
+                          setWeek(null);
+                        }}
+                      />
+                      {mode === 'online' && <p className="small muted">参加用のURLは、講師からご連絡します。</p>}
+                    </div>
+                  )}
               </div>
               <Loadable state={slotsLoad.state} reload={slotsLoad.reload} skeleton={<BookSkeleton />}>
                 {() =>

@@ -35,12 +35,12 @@ async function audit(page: Page) {
     const visible = (e: Element) => {
       const r = e.getBoundingClientRect();
       const s = getComputedStyle(e);
-      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[aria-hidden="true"], .visually-hidden, dialog:not([open])');
+      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[aria-hidden="true"], .visually-hidden, dialog:not([open]), details:not([open]) > :not(summary)');
     };
-    // UI-01: 白・黒・グレーと、差し色のトークン（暗い青と未確認の赤い点）だけ。値はスタイルシートのトークンから読む
+    // UI-01: 決めた色だけを使う。値はスタイルシートのトークンから読む
     const root = getComputedStyle(document.documentElement);
     const allowed = new Set(
-      ['--accent', '--accent-hover', '--accent-soft', '--accent-line', '--dot'].map((t) => {
+      ['--ink', '--accent', '--accent-hover', '--text-muted', '--cell', '--wash', '--field', '--rule', '--rule-soft', '--disabled', '--red'].map((t) => {
         const hex = root.getPropertyValue(t).trim().replace('#', '');
         return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
       }),
@@ -48,6 +48,9 @@ async function audit(page: Page) {
     for (const e of document.querySelectorAll('body *')) {
       if (!visible(e)) continue;
       const s = getComputedStyle(e);
+      // 赤は、花丸と未確認の点だけ
+      if (s.backgroundColor === 'rgb(217, 42, 28)' && !e.matches('.unread-dot, .tab-dot')) problems.push(`UI-01 赤い背景 ${name(e)}`);
+      if (s.color === 'rgb(217, 42, 28)' && !e.closest('.hanamaru')) problems.push(`UI-01 赤い文字 ${name(e)}`);
       for (const prop of ['color', 'backgroundColor', 'borderTopColor'] as const) {
         const c = parse(s[prop]);
         if (c && c.a > 0 && !(c.r === c.g && c.g === c.b) && !allowed.has(`${c.r},${c.g},${c.b}`)) problems.push(`UI-01 ${prop} ${s[prop]} ${name(e)}`);
@@ -65,7 +68,7 @@ async function audit(page: Page) {
       }
     }
     // UI-04: 押せる場所は縦横44px以上（文章の中のリンクは除く）
-    for (const e of document.querySelectorAll('button, .btn, .choice, .tabbar a, .nav-link, .date-chip, .child-chip, .tabs button, .checkbox, select, input:not([type=checkbox]):not([type=radio]):not([type=file])')) {
+    for (const e of document.querySelectorAll('button, .btn, .choice, .slot, .tabbar a, .nav-link, .tabs button, .checkbox, select, input:not([type=checkbox]):not([type=radio]):not([type=file])')) {
       if (!visible(e)) continue;
       const r = e.getBoundingClientRect();
       if (r.width < 44 || r.height < 44) problems.push(`UI-04 ${Math.round(r.width)}x${Math.round(r.height)} ${name(e)}`);
@@ -108,7 +111,7 @@ test('UI-01 / UI-03 / UI-04 / UI-05 / UI-19 生徒の画面', async ({ page }) =
   }
   // 確認画面（ダイアログ）も
   await page.goto(`${STUDENT}/book`);
-  await page.locator('.slot-grid .choice').first().click();
+  await page.locator('.slot:enabled').first().click();
   await page.getByRole('dialog').waitFor();
   expect(await audit(page), 'dialog').toEqual([]);
 });
@@ -133,7 +136,7 @@ test('UI-01 / UI-03 / UI-04 / UI-05 / UI-19 管理の画面', async ({ page }) =
   }
   // 講師の詳細（プロフィールと写真: TC-06）
   await page.goto(`${MANAGE}/teachers`);
-  await page.getByRole('link', { name: 'プロフィール' }).first().click();
+  await page.locator('main .list-title').first().click();
   await page.getByRole('button', { name: 'プロフィールを保存' }).waitFor();
   await page.waitForTimeout(400);
   expect(await audit(page), '/teachers/:id').toEqual([]);
@@ -246,7 +249,7 @@ test('UI-13 / UI-14 予約のボタンは連打しても1回だけ送り、失�
     await route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'この枠は先に予約されました。ほかの時間を選んでください', code: 'rule' }) });
   });
   await page.goto(`${STUDENT}/book`);
-  await page.locator('.slot-grid .choice').first().click();
+  await page.locator('.slot:enabled').first().click();
   const confirm = page.getByRole('dialog').getByRole('button', { name: '予約する' });
   await confirm.click();
   await expect(page.getByRole('dialog').getByRole('button', { name: /処理中/ })).toBeDisabled();
@@ -269,9 +272,9 @@ test('UI-17 メール・電話は適したキーボードと自動入力に対�
 test('UI-18 日付は「10月20日（火）」、時刻は「15:00」の形', async ({ page }) => {
   await login(page, STUDENT, 'parent@example.test');
   await page.goto(`${STUDENT}/book`);
-  const option = (await page.locator('.date-chip').first().getAttribute('aria-label'))!;
-  expect(option).toMatch(/^\d{1,2}月\d{1,2}日（[日月火水木金土]）/);
-  expect(await page.locator('.slot-grid .choice').first().innerText()).toMatch(/^\d{2}:\d{2}$/);
+  const slot = page.locator('.slot:enabled').first();
+  expect(await slot.getAttribute('aria-label')).toMatch(/^\d{1,2}月\d{1,2}日（[日月火水木金土]）\d{2}:\d{2}〜\d{2}:\d{2} /);
+  expect(await page.locator('.timetable tbody th').first().innerText()).toMatch(/^\d{2}:\d{2}$/);
 });
 
 test('MB-02 生徒のトップの主な操作は1つ', async ({ page }) => {
@@ -283,7 +286,8 @@ test('MB-02 生徒のトップの主な操作は1つ', async ({ page }) => {
 test('MB-06 / PW-03 ホーム画面への追加は、在籍中で未追加のときだけ案内し、閉じたら出さない', async ({ page, browser }) => {
   await login(page, STUDENT, 'parent@example.test');
   await expect(page.getByText('ホーム画面に追加すると、アプリのようにすぐ開けます。')).toBeVisible();
-  await expect(page.getByText('iPhone では、ホーム画面から初めて開いたときにもう一度ログインが必要です。')).toBeVisible();
+  await page.getByText('追加のしかた').click();
+  await expect(page.getByText('ホーム画面から初めて開いたときは、もう一度ログインしてください。')).toBeVisible();
   await page.getByRole('button', { name: '今は追加しない' }).click();
   await page.reload();
   await page.locator('.big-number').waitFor();

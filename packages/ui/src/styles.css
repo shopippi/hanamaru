@@ -317,7 +317,7 @@ legend {
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--paper);
-  font-size: 0.75em;
+  font-size: max(0.75em, 11px);
   font-weight: 700;
   line-height: 1.6;
 }
@@ -389,9 +389,13 @@ legend {
 .tabbar button.current {
   color: var(--accent);
 }
+/* 文字を大きくして入りきらないときだけ、言葉の切れ目（<wbr>）で折り返す */
 .tab-label {
   position: relative;
-  white-space: nowrap;
+  max-width: 100%;
+  line-height: 1.25;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 /* 未確認の印（赤い点） */
 .tab-dot {
@@ -420,7 +424,7 @@ legend {
   }
   .tabbar li {
     flex: 1 1 0;
-    min-width: 0;
+    min-width: min-content;
   }
   .tabbar a,
   .tabbar button {
@@ -831,6 +835,7 @@ legend {
   border-bottom: 1px solid var(--rule);
 }
 .stamp {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -844,6 +849,11 @@ legend {
   text-align: center;
 }
 .stamp-date {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  max-width: 100%;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -889,8 +899,10 @@ legend {
 }
 .stamp.done .hanamaru {
   position: absolute;
-  width: 132%;
-  height: 132%;
+  /* マスの幅を超えて隣と重ならないようにする */
+  width: min(132%, 98cqw);
+  height: auto;
+  aspect-ratio: 1;
   max-width: none;
   transform: rotate(var(--r, 0deg));
 }
@@ -935,27 +947,19 @@ legend {
 
 .rows,
 .summary {
-  display: grid;
-  grid-template-columns: minmax(92px, max-content) minmax(0, 1fr);
   margin: 0;
   border-top: 1px solid var(--rule);
 }
+/* 左に項目、右に中身。文字を大きくして右が狭くなったら、自然に上下に並ぶ（MB-09） */
 .rows > *,
 .summary > div {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
+  display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--rule);
-}
-@supports not (grid-template-columns: subgrid) {
-  .rows > *,
-  .summary > div {
-    grid-template-columns: 104px minmax(0, 1fr);
-  }
 }
 .rows > * > :first-child,
 .summary dt {
-  max-width: 11em;
+  flex: 1 0 8em;
   padding: 13px 12px;
   background: var(--cell);
   font-size: var(--t-sm);
@@ -964,6 +968,7 @@ legend {
 }
 .rows > * > :last-child,
 .summary dd {
+  flex: 999 1 10.5em;
   margin: 0;
   padding: 11px 14px;
   min-width: 0;
@@ -993,6 +998,14 @@ legend {
     align-items: start;
   }
 }
+/* 日付と時刻は、ひとまとまりで折り返す。それでも入らないときだけ中で折り返す */
+.rows-value .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .rows-value {
   font-size: var(--t-lg);
   font-weight: 700;
@@ -1003,10 +1016,16 @@ legend {
   line-height: 1.6;
   color: var(--text-muted);
 }
+/* 値の下に置くボタンは、少し離す */
+.rows-value + .btn,
+.rows-sub + .btn {
+  margin-top: var(--s2);
+}
 /* 文字だけの操作（カードを変更する など） */
 .link-btn {
   display: inline-flex;
   align-items: center;
+  min-width: var(--tap);
   min-height: var(--tap);
   margin-bottom: -10px;
   padding: 0;
@@ -1069,6 +1088,7 @@ legend {
 }
 /* スマホでは左右いっぱいに広げ、1マスの幅を44px以上に保つ。もっと狭い画面では横に送る */
 .timetable-wrap {
+  position: relative; /* 読み上げ用の文字が枠の外へ出て、画面を広げないようにする */
   margin: 0 calc(-1 * var(--s4));
   overflow-x: auto;
   border-top: 2px solid var(--accent);
@@ -1114,6 +1134,7 @@ legend {
   width: 1%;
   min-width: 44px;
   padding: 0 4px;
+  white-space: nowrap;
   background: var(--cell);
   font-size: clamp(12px, var(--t-xs), 16px);
 }
@@ -1253,6 +1274,9 @@ legend {
   background: var(--paper);
   min-height: 48px;
 }
+.segmented.many:has(img) button {
+  justify-content: flex-start;
+}
 .segmented.many button[aria-pressed='true'] {
   background: var(--cell);
 }
@@ -1307,6 +1331,10 @@ legend {
   align-items: center;
   gap: var(--s1) var(--s3);
 }
+/* 行そのものを押せる一覧では、上下の余白を行の中に持たせる */
+.list > li:has(> a.list-row:only-child) {
+  padding: 0;
+}
 .list-row-main {
   flex: 1 1 9em;
   min-width: 0;
@@ -1315,6 +1343,13 @@ legend {
   display: block;
   font-weight: 700;
   line-height: 1.5;
+}
+/* 短い言葉は、入りきらないときに「（」や空白の前で折り返す（言葉の途中で切らない） */
+.choice .list-title,
+.segmented button,
+.warning li a {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .list-meta {
   display: block;
@@ -1555,15 +1590,27 @@ table.table {
     grid-area: 1 / 2;
     text-align: right;
   }
-  /* 操作は右下に置き、行の高さを増やさない */
-  .table.rows-sm td[data-m='action'] {
-    grid-area: 2 / 2 / span 2;
-    align-self: end;
-    text-align: right;
+  /* 操作のある行。1行目に名前と金額、2行目に残りと操作。入りきらなければ折り返す */
+  .table.rows-sm tr:has(> td[data-m='action']) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
   }
-  .table.rows-sm td[data-m='action'] ~ td,
-  .table.rows-sm tr:has(> td[data-m='action']) > td:not([data-m]) {
-    grid-column: 1;
+  .table.rows-sm tr:has(> td[data-m='action'])::before {
+    content: '';
+    order: -1;
+    flex: 0 0 100%;
+  }
+  .table.rows-sm tr:has(> td[data-m='action']) > td[data-m='title'] {
+    order: -2;
+    flex: 1 1 60%;
+  }
+  .table.rows-sm tr:has(> td[data-m='action']) > td[data-m='end'] {
+    order: -2;
+  }
+  .table.rows-sm td[data-m='action'] {
+    margin-left: auto;
+    text-align: right;
   }
   .table.rows-sm td[data-label]::before {
     content: attr(data-label) '\3000';
@@ -1588,7 +1635,9 @@ table.table {
   font-size: var(--t-sm);
   font-weight: 700;
   line-height: 1.65;
-  white-space: nowrap;
+  max-width: 100%;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 /* --- 入力（UI-03、UI-16、UI-17） ------------------------------------------------- */
@@ -2255,9 +2304,7 @@ details[open] > summary::after {
   display: block;
   font-size: 11px;
   line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .cal-line.strong {
@@ -2575,8 +2622,8 @@ details[open] > summary::after {
   margin: 0;
 }
 .table .link-btn {
+  margin: -8px 0;
   font-weight: 400;
-  min-height: 32px;
 }
 .break {
   overflow-wrap: anywhere;
@@ -2753,8 +2800,8 @@ fieldset {
   margin: 0;
 }
 .facts > div {
-  display: grid;
-  grid-template-columns: minmax(6em, 8em) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 0 var(--s3);
   padding: 9px 0;
 }
@@ -2762,20 +2809,19 @@ fieldset {
   border-top: 1px solid var(--rule-soft);
 }
 .facts dt {
+  flex: 0 0 7.5em;
   font-size: var(--t-sm);
   line-height: 1.85;
   color: var(--text-muted);
 }
 .facts dd {
+  flex: 1 1 10em;
   margin: 0;
   overflow-wrap: anywhere;
 }
-.facts.wide > div {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-}
 @media (min-width: 760px) {
-  .facts.wide > div {
-    grid-template-columns: 15em minmax(0, 1fr);
+  .facts.wide dt {
+    flex-basis: 15em;
   }
 }
 
@@ -2839,6 +2885,12 @@ fieldset {
 @media (min-width: 900px) {
   .save-bar.changed {
     bottom: 0;
+  }
+}
+/* キーボードが出ているときは、入力欄を隠さないように貼り付けない */
+@media (max-height: 480px) {
+  .save-bar.changed {
+    position: static;
   }
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { STUDENT, login } from './helpers.js';
+import { STUDENT, findSlot, login } from './helpers.js';
 
 test('ST-06 ログインしていなければログイン画面に移る', async ({ page }) => {
   await page.goto(`${STUDENT}/reservations`);
@@ -21,12 +21,11 @@ test('MB-01 / RS-01 / RS-04 / UI-15 トップで状況が分かり、予約し�
   await expect(remaining).toBeVisible();
   const before = Number((await remaining.innerText()).replace(/\D/g, ''));
   await expect(page.getByText('次の予約')).toBeVisible();
-  await expect(page.getByText(/お支払い状況/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'お支払い' })).toBeVisible();
 
   await page.getByRole('link', { name: '予約する' }).first().click();
   // キャンセルの締切は前日20時。時刻に左右されないよう、3つ目の日（明後日以降）を選ぶ
-  await page.locator('.date-chip').nth(2).click();
-  await page.locator('.slot-grid .choice').first().click();
+  await (await findSlot(page, { skipDays: 2 })).slot.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('この内容で予約しますか')).toBeVisible();
   await dialog.getByRole('button', { name: '予約する' }).click();
@@ -40,7 +39,7 @@ test('MB-01 / RS-01 / RS-04 / UI-15 トップで状況が分かり、予約し�
   await expect(page.getByText(/キャンセルしました/)).toBeVisible();
 
   await page.getByRole('link', { name: 'ホーム' }).click();
-  await expect(remaining).toHaveText(new RegExp(`^${before}`));
+  await expect(remaining).toHaveText(new RegExp(`^あと\\s*${before}\\s*回`));
 });
 
 test('TC-05 担当講師のプロフィールを見られる', async ({ page }) => {
@@ -57,10 +56,11 @@ test('TC-05 担当講師のプロフィールを見られる', async ({ page }) 
 test('PW-04 電波がないときは案内を出し、予約できない', async ({ page, context }) => {
   await login(page, STUDENT, 'parent@example.test');
   await page.getByRole('link', { name: '予約する' }).first().click();
-  await expect(page.locator('.slot-grid .choice').first()).toBeEnabled();
+  await expect(page.locator('.slot').first()).toBeEnabled();
   await context.setOffline(true);
   await expect(page.getByText('オフラインです。電波のある場所で開き直してください')).toBeVisible();
-  await expect(page.locator('.slot-grid .choice').first()).toBeDisabled();
+  await expect(page.locator('.slot').first()).toBeDisabled();
+  await expect(page.locator('.slot:enabled')).toHaveCount(0);
   await context.setOffline(false);
 });
 
@@ -76,8 +76,8 @@ test('RS-09 ピアノは予約のときに対面かオンラインを選べる',
   await page.goto(`${STUDENT}/book`);
   const mode = page.getByRole('group', { name: '受け方' });
   await expect(mode.getByRole('button', { name: '対面（教室）' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.slot-grid .choice').first()).toHaveAttribute('aria-label', /（対面）/);
+  await expect(page.locator('.slot').first()).toHaveAttribute('aria-label', /（対面）/);
   await mode.getByRole('button', { name: 'オンライン' }).click();
   await expect(page.getByText('参加用のURLは、講師からご連絡します。')).toBeVisible();
-  await expect(page.locator('.slot-grid .choice').first()).toHaveAttribute('aria-label', /（オンライン）/);
+  await expect(page.locator('.slot').first()).toHaveAttribute('aria-label', /（オンライン）/);
 });
