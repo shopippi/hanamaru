@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { availabilityRules, creditLedger, payments, students } from '../src/db/schema.js';
+import { eq, like } from 'drizzle-orm';
+import { availabilityRules, creditLedger, payments, schoolHours, students } from '../src/db/schema.js';
 import { bookAsStudent, cancelAsAdmin, slotsForStudent } from '../src/domain/booking.js';
 import { recordCashPayment } from '../src/domain/billing.js';
 import { lessonsOfTeacher } from '../src/domain/people.js';
@@ -126,7 +126,45 @@ describe('TR-01 体験の申し込みと予約は、いつも一緒に動く', (
   });
 });
 
+describe('TR-01 体験の申し込みの並び順', () => {
+  test('日時を決めるもの → 終わって記録するもの → これからのもの（早い順）→ 済んだもの、の順に並ぶ', async () => {
+    const { f, admin, visitor } = await trialWorld();
+    const ids: Record<string, string> = {};
+    for (const name of ['取り消し', '来週', '今週', '終わった', '新しい']) {
+      f.clock.now = new Date(f.clock.now.getTime() + 60_000);
+      await visitor.post('/trial/requests', { ...applicant, name });
+      ids[name] = (await admin.get('/trial-requests')).data.find((t: any) => t.name === name).id;
+    }
+    const book = (name: string, at: Date) => admin.post(`/trial-requests/${ids[name]}/reservations`, { teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: at.toISOString() });
+    expect((await book('来週', jst('2026-10-29', '15:00'))).status).toBe(201);
+    expect((await book('今週', jst('2026-10-24', '10:00'))).status).toBeLessThan(500);
+    expect((await book('終わった', jst('2026-10-21', '15:00'))).status).toBe(201);
+    await admin.post(`/trial-requests/${ids['取り消し']}/status`, { status: 'cancelled' });
+    if ((await admin.get('/trial-requests')).data.find((t: any) => t.name === '今週').status === 'new') expect((await book('今週', jst('2026-10-22', '15:00'))).status).toBe(201);
+    f.clock.now = jst('2026-10-21', '18:00');
+    expect((await admin.get('/trial-requests')).data.map((t: any) => t.name)).toEqual(['新しい', '終わった', '今週', '来週', '取り消し']);
+  });
+});
+
 describe('DB-01〜04 管理者のダッシュボード', () => {
+  test('DB-02 昨日までの、出欠が未入力の予約の件数と、いちばん早い日が「対応が必要なこと」に出る', async () => {
+    const { f, admin } = await trialWorld();
+    f.clock.now = jst('2026-10-19', '10:00');
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    for (const day of ['2026-10-21', '2026-10-22'])
+      await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(day, '15:00') });
+    expect((await admin.get('/dashboard')).data.todo).toMatchObject({ unmarked: 0, firstUnmarkedDate: null });
+    f.clock.now = jst('2026-10-23', '10:00');
+    expect((await admin.get('/dashboard')).data.todo).toMatchObject({ unmarked: 2, firstUnmarkedDate: '2026-10-21' });
+  });
+
+  test('AV-06 予約を公開している月に受付日が1日もないと、その月が「対応が必要なこと」に出る', async () => {
+    const { f, admin } = await trialWorld();
+    expect((await admin.get('/dashboard')).data.todo.monthWithoutHours).toBeNull();
+    await f.db.delete(schoolHours).where(like(schoolHours.date, '2026-11-%'));
+    expect((await admin.get('/dashboard')).data.todo.monthWithoutHours).toBe('2026-11');
+  });
+
   test('DB-01 状態別の人数が、生徒一覧の件数と一致する', async () => {
     const { f, admin } = await trialWorld();
     await f.mkStudent('在籍1');

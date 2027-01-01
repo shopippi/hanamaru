@@ -236,12 +236,13 @@ export async function requestPasswordReset(ctx: Ctx, portal: Role, email: string
 }
 
 /** 招待・再設定のリンクがまだ使えるか。期限が切れていたら、入力の前に案内する（AU-03） */
-export async function passwordTokenUsable(ctx: Ctx, token: string): Promise<boolean> {
-  const rows = await ctx.db
-    .select({ id: authTokens.id })
+export async function passwordTokenAccount(ctx: Ctx, token: string): Promise<Account | null> {
+  const [row] = await ctx.db
+    .select({ account: accounts })
     .from(authTokens)
+    .innerJoin(accounts, eq(accounts.id, authTokens.accountId))
     .where(and(eq(authTokens.tokenHash, sha256(token)), isNull(authTokens.usedAt), gt(authTokens.expiresAt, ctx.now())));
-  return rows.length > 0;
+  return row?.account ?? null;
 }
 
 /**

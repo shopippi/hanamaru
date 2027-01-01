@@ -90,6 +90,8 @@ export interface Slot {
   endsAt: string;
   /** 回数が戻るキャンセルの締切。もう過ぎていれば null */
   cancelDeadline: string | null;
+  /** 日時を変えられる締切。もう過ぎていれば null */
+  changeDeadline: string | null;
 }
 
 export interface Reservation {
@@ -104,6 +106,8 @@ export interface Reservation {
   cancelKind: string | null;
   attendance: string;
   mark: LessonMark | null;
+  /** 取り消して、回数が戻ったか */
+  refunded: boolean;
   canChange: boolean;
   canCancel: boolean;
   changeDeadline: string;

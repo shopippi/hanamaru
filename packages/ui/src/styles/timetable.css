@@ -1,0 +1,160 @@
+/* --- 予約の時間割 ----------------------------------------------------------- */
+
+/* 横が曜日。空いている時刻をそのまま押す。狭い画面や大きい文字では横に送る */
+.timetable-wrap {
+  position: relative; /* 読み上げ用の文字が枠の外へ出て、画面を広げないようにする */
+  overflow-x: auto;
+}
+/* 横に続きがある側の端を、うすくする */
+.timetable-wrap.more-right {
+  mask-image: linear-gradient(to left, transparent, #000 32px);
+}
+.timetable-wrap.more-left {
+  mask-image: linear-gradient(to right, transparent, #000 32px);
+}
+.timetable-wrap.more-left.more-right {
+  mask-image: linear-gradient(to right, transparent, #000 32px calc(100% - 32px), transparent);
+}
+.slot-lead {
+  margin: var(--s1) 0 var(--s2);
+}
+.pay-overdue {
+  margin-bottom: var(--s2);
+}
+.timetable {
+  width: 100%;
+  min-width: 288px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+  font-variant-numeric: tabular-nums;
+}
+.timetable th,
+.timetable td {
+  padding: 0;
+  text-align: center;
+  line-height: 1.25;
+}
+.timetable thead th {
+  width: 14.28%;
+  min-width: 2.2em;
+  padding: 6px 2px 10px;
+  border-bottom: 1px solid var(--rule);
+  font-size: clamp(12px, var(--t-xs), 16px);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.timetable thead th strong {
+  display: block;
+  font-size: clamp(18px, 1.125rem, 24px);
+  color: var(--ink);
+}
+.timetable thead th.off strong {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+/* 今日は、選べる時刻（塗った枠）と見間違えないように、下線で示す */
+.timetable thead th.today {
+  color: var(--accent);
+  font-weight: 700;
+}
+.timetable thead th.today strong {
+  width: fit-content;
+  min-width: 1.3em;
+  margin: 0 auto;
+  border-bottom: 2px solid var(--accent);
+  color: var(--accent);
+}
+.timetable thead th.past,
+.timetable thead th.past strong {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* 空きのない日。列の先頭に短い線を置き、読み落としでないことを示す */
+.timetable .no-slot {
+  color: var(--text-muted);
+}
+.timetable tbody td {
+  height: 52px;
+  padding: 3px 1px;
+}
+.timetable tbody tr:first-child > td {
+  padding-top: 8px;
+}
+.timetable tbody tr.gap > td {
+  padding-top: 14px;
+}
+.slot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 2.6em;
+  min-height: 46px;
+  padding: 0 0.12em;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--cell);
+  font: inherit;
+  font-size: max(13px, 0.875rem);
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms var(--ease);
+}
+.slot[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--paper);
+}
+.slot:disabled,
+.slot[aria-disabled='true'] {
+  background: none;
+  font-weight: 400;
+  color: var(--text-muted);
+  cursor: default;
+}
+@media (hover: hover) {
+  .slot:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent);
+    color: var(--paper);
+  }
+}
+/* 自分の予約が入っている時刻 */
+.slot.mine {
+  border: 1px solid var(--accent);
+  background: var(--paper);
+  font-size: max(12px, 0.75rem);
+  line-height: 1.3;
+  color: var(--accent);
+}
+@media (min-width: 760px) {
+  .timetable tbody td {
+    padding: 3px 5px;
+  }
+}
+
+/* 小さいスマホや、文字を大きくしたときは、時間割を画面の端まで広げて、枠を 44px より狭くしない（UI-04） */
+@container place (max-width: 20rem) {
+  .timetable-wrap {
+    margin-inline: calc(-1 * var(--s4));
+  }
+}
+/* 文字をとても大きくしたときは横に送る。隣の時刻とつながって見えないように、間を空ける */
+@container place (max-width: 14rem) {
+  .slot {
+    padding-inline: 0.3em;
+  }
+  .timetable tbody td {
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 350px) {
+  .timetable tbody td {
+    padding-inline: 0.5px;
+  }
+}
+
+.slot-note {
+  margin-top: var(--s3);
+}

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, Loadable, PasswordField, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, focusFirstError, useUnsaved } from '@hanamaru/ui';
+import { Button, Loadable, PasswordField, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, focusFirstError, useAction, useUnsaved } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -11,24 +11,10 @@ export function Register() {
   const [captchaToken, setCaptchaToken] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
-  useUnsaved(!done && !pending && Object.values(form).some(Boolean));
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    const local: Record<string, string> = {};
-    if (!form.studentName.trim()) local.studentName = '生徒の名前を入力してください';
-    if (!form.email.trim()) local.email = 'メールアドレスを入力してください';
-    else if (!form.email.includes('@')) local.email = 'メールアドレスの形式が正しくありません';
-    if (form.password.length < 8) local.password = 'パスワードは8文字以上にしてください';
-    if (!form.phone.trim()) local.phone = '電話番号を入力してください';
-    setErrors(local);
-    focusFirstError();
-    if (Object.keys(local).length) return;
-    setPending(true);
+  const register = useAction(async () => {
     setError(null);
     try {
       await api.post('/registration', { ...form, inviteCode: form.inviteCode || undefined, captchaToken });
@@ -38,13 +24,26 @@ export function Register() {
       setErrors(fields);
       focusFirstError();
       if (Object.keys(fields).length === 0) setError(err instanceof Error ? err.message : '登録できませんでした');
-    } finally {
-      setPending(false);
     }
+  });
+  const { pending } = register;
+  useUnsaved(!done && !pending && Object.values(form).some(Boolean));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const local: Record<string, string> = {};
+    if (!form.studentName.trim()) local.studentName = '生徒の名前を入力してください';
+    if (!form.email.trim()) local.email = 'メールアドレスを入力してください';
+    else if (!form.email.includes('@')) local.email = 'メールアドレスの形式が正しくありません';
+    if (form.password.length < 8) local.password = 'パスワードは8文字以上にしてください';
+    if (!form.phone.trim()) local.phone = '電話番号を入力してください';
+    setErrors(local);
+    focusFirstError();
+    if (Object.keys(local).length === 0) void register.run();
   };
 
   return (
-    <AuthFrame title="新規登録" links={<a href="/login">ログイン画面へ戻る</a>}>
+    <AuthFrame title={done ? '登録しました' : '新規登録'} links={<a href="/login">ログイン画面へ戻る</a>}>
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
           {(opt) =>
             !opt.enabled ? (
@@ -54,7 +53,7 @@ export function Register() {
               </div>
             ) : done ? (
               <div className="stack">
-                <p>登録しました。教室で確認したあと、予約できるようになります。</p>
+                <p>教室で確認したあと、予約できるようになります。</p>
                 <p>
                   ログインには <strong>{form.email}</strong> を使います。宛先が違うときは、教室にご連絡ください。
                 </p>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ConfirmDialog,
   DayCell,
@@ -18,6 +18,8 @@ import {
   useLoad,
   useOnline,
   useToast,
+  OFFLINE_RETRY,
+  PageHeader,
 } from '@hanamaru/ui';
 import { api, type Home, type Reservation } from '../api.js';
 import { canBook, nextText } from '../credit-text.js';
@@ -35,36 +37,45 @@ interface Preview {
 const CANCEL_LABEL: Record<string, string> = {
   student: 'キャンセル',
   student_late: '締切後のキャンセル',
-  teacher: '講師の都合で中止',
+  teacher: '講師の都合でお休み',
   school: '休講',
-  admin: '教室によるキャンセル',
-  rejected: '承認されませんでした',
-  unpaid: '未払いのためキャンセル',
-  rescheduled: '日時変更済み',
+  admin: '教室で取り消し',
+  rejected: 'お取りできませんでした',
+  unpaid: '未払いのため取り消し',
+  rescheduled: '別の日時に変更',
 };
 
+/** 過ぎた予約の結果と、回数がどうなったか。残り回数が合わないと感じたときに、ここで確かめられる */
+function pastResult(r: Reservation): [string, string] {
+  const cancelled = r.status === 'cancelled';
+  const result = r.mark === 'attended' ? '受講' : cancelled ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席';
+  if (r.cancelKind === 'rescheduled') return [result, ''];
+  return [result, r.refunded ? '回数は戻りました' : !cancelled || r.cancelKind === 'student_late' ? '1回使用' : ''];
+}
+
 /** 変更とキャンセルの締切。過ぎる前に知らせる（RS-04） */
-function Limits({ r }: { r: Reservation }) {
+function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約を入れる回数が残っているか */ spare: boolean }) {
   const refundable = new Date(r.cancelDeadline) > new Date();
   return (
     <div className="reservation-limit">
       <p>
         {r.canChange ? (
           <>
-            日時の変更　<span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span>
+            <strong className="nowrap num">{fmtDateTime(r.changeDeadline)}</strong>まで、日時を変更できます。
           </>
         ) : (
-          '日時の変更は締め切りました'
+          '日時の変更は締め切りました。'
         )}
-        {!r.canChange && refundable && '。日時を変えたいときは、キャンセルしてから予約し直してください'}
       </p>
+      {/* 先にキャンセルを勧めない。空きがなければ、レッスンだけがなくなる */}
+      {!r.canChange && refundable && <p>{spare ? '日時を変えたいときは、先に新しい日時を予約してから、この予約をキャンセルしてください。' : '日時を変えたいときは、キャンセルする前に、空いている日時を教室にご確認ください。'}</p>}
       <p>
         {refundable ? (
           <>
-            回数が戻るキャンセル　<span className="nowrap">{fmtDateTime(r.cancelDeadline)}まで</span>
+            <strong className="nowrap num">{fmtDateTime(r.cancelDeadline)}</strong>までにキャンセルすると、回数が戻ります。
           </>
         ) : (
-          '締切を過ぎたため、キャンセルしても回数は戻りません'
+          'キャンセルの締切を過ぎたため、キャンセルしても回数は戻りません。'
         )}
       </p>
     </div>
@@ -103,7 +114,10 @@ function PastList({ past }: { past: Reservation[] }) {
                 {r.teacherName}・{r.lessonTypeName}
               </span>
             </span>
-            <span className="small muted">{r.mark === 'attended' ? '受講' : r.status === 'cancelled' ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席'}</span>
+            <span className="past-result">
+              {pastResult(r)[0]}
+              {pastResult(r)[1] && <span className="list-meta">{pastResult(r)[1]}</span>}
+            </span>
           </li>
         ))}
       </ul>
@@ -127,6 +141,7 @@ export function Reservations() {
   // 予約の画面から来たときは、いま入れた（変えた）予約に印を付ける。読み込み直したら消す
   const location = useLocation();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [{ booked: justBooked, changed }] = useState(() => (location.state ?? {}) as { booked?: string; changed?: boolean });
   useEffect(() => {
     if (justBooked) void navigate({ search: location.search }, { replace: true, state: null });
@@ -161,17 +176,21 @@ export function Reservations() {
     }
   });
 
+  // 予約した週から続けられるようにする。お子さまを切り替えても、同じ週の空きが開く
+  const from = params.get('from');
   const last = state.kind === 'ready' ? state.data.filter((r) => r.mark === 'booked' || r.mark === 'pending').at(-1) : undefined;
   return (
-    <div className="stack">
-      <div className="spread">
-        <h1>予約一覧</h1>
-        {state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && last && (
-          <Link className="btn btn-secondary" to={`/book?from=${dateKey(last.startsAt)}`}>
-            続けて予約する
-          </Link>
-        )}
-      </div>
+    <div>
+      <PageHeader
+        title="予約一覧"
+        actions={
+          state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && last ? (
+            <Link className="btn btn-secondary" to={`/book?from=${from ?? dateKey(last.startsAt)}`}>
+              続けて予約する
+            </Link>
+          ) : undefined
+        }
+      />
       <Loadable state={state} reload={reload} skeleton={<ListSkeleton />}>
         {(list) => {
           const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now');
@@ -190,7 +209,7 @@ export function Reservations() {
                       </Link>
                     ) : (
                       current.status === 'active' && home.data && canBook(home.data) && (
-                        <Link className="btn btn-primary" to="/book">
+                        <Link className="btn btn-primary" to={from ? `/book?from=${from}` : '/book'}>
                           予約する
                         </Link>
                       )
@@ -214,7 +233,7 @@ export function Reservations() {
                         {r.canCancel && (
                           <div className="reservation-actions">
                             {r.canChange && (
-                              <Link className="link-btn" to={`/book?change=${r.id}`} aria-label={`${fmtDate(r.startsAt)}の予約の日時を変更する`} aria-disabled={!online || undefined} onClick={(e) => !online && e.preventDefault()}>
+                              <Link className="link-btn" to={`/book?change=${r.id}`} aria-label={`${fmtDate(r.startsAt)}の予約の日時を変更する`} aria-disabled={!online || undefined} onClick={(e) => !online && (e.preventDefault(), toast(OFFLINE_RETRY, 'error'))}>
                                 日時を変更する
                               </Link>
                             )}
@@ -222,14 +241,14 @@ export function Reservations() {
                               type="button"
                               className="link-btn quiet"
                               aria-disabled={!online || openCancel.pending || undefined}
-                              onClick={() => online && void openCancel.run(r.id)}
+                              onClick={() => (online ? void openCancel.run(r.id) : toast(OFFLINE_RETRY, 'error'))}
                               aria-label={`${fmtDate(r.startsAt)}の予約をキャンセルする`}
                             >
                               キャンセルする
                             </button>
                           </div>
                         )}
-                        {r.canCancel && <Limits r={r} />}
+                        {r.canCancel && <Limits r={r} spare={!!home.data && canBook(home.data) && (home.data.months.find((m) => m.month === monthKey(r.startsAt))?.remaining ?? 0) > 0} />}
                       </div>
                     </li>
                   ))}
@@ -245,6 +264,7 @@ export function Reservations() {
         title="この予約をキャンセルしますか"
         confirmLabel="予約をキャンセルする"
         cancelLabel="キャンセルしない"
+        keep
         pending={cancel.pending}
         onCancel={() => setPreview(null)}
         onConfirm={() => preview && void cancel.run(preview.reservationId)}

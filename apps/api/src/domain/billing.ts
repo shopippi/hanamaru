@@ -492,7 +492,7 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
       subject: '【はなまる音楽教室】お支払いを確認しました',
       body:
         `${student.name} 様\n\n${yen(payment.amount)}（税込）のお支払いを確認しました。` +
-        (payment.kind === 'one_off' ? '' : '\nレッスンの回数をお付けしました。予約画面からご予約ください。') +
+        (payment.kind === 'one_off' ? '' : '\nレッスンを予約できるようになりました。') +
         SIGNATURE,
     },
   });
@@ -1172,6 +1172,7 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
       paymentId: payments.id,
       studentId: students.id,
       studentName: students.name,
+      phone: students.phone,
       method: payments.method,
       amount: payments.amount,
       status: payments.status,

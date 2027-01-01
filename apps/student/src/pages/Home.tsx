@@ -62,7 +62,7 @@ const MARK_TEXT: Record<LessonMark, string> = {
   now: '受講中',
   attended: '受講',
   absent: '欠席',
-  late_cancel: 'キャンセル',
+  late_cancel: '取消',
 };
 
 /** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
@@ -81,23 +81,14 @@ function Ticket({ h }: { h: HomeData }) {
               <strong aria-hidden="true">{Number(dateKey(l.startsAt).slice(8))}</strong>
               <span className="wd">{weekday?.replace('）', '')}</span>
             </span>
-            <span className={MARK_TEXT[l.mark].length > 4 ? 'long' : undefined}>{MARK_TEXT[l.mark]}</span>
+            <span>{MARK_TEXT[l.mark]}</span>
           </li>
         );
       })}
       {Array.from({ length: h.remaining }, (_, i) => (
-        <li key={i} aria-hidden="true" />
-      ))}
-    </ul>
-  );
-}
-
-/** 入会前の面に置く、これから使う回数券。まだ何も入っていない */
-function EmptyTicket({ count }: { count: number }) {
-  return (
-    <ul className="ticket" aria-hidden="true" style={{ '--n': Math.min(5, Math.max(4, count)) } as CSSProperties}>
-      {Array.from({ length: count }, (_, i) => (
-        <li key={i} />
+        <li key={i} className="open">
+          未予約
+        </li>
       ))}
     </ul>
   );
@@ -138,7 +129,7 @@ function CreditPanel({ h }: { h: HomeData }) {
           )}
           {h.carriesOver && (
             <span>
-              {h.carried > 0 ? 'ほかの' : ''}使わなかった分は、{next}末まで使えます
+              {h.carried > 0 ? 'ほかの使わなかった分は' : `${fmtMonthShort(h.month)}に使わなかった分は`}、{next}分に足され、{next}末まで使えます
             </span>
           )}
           {h.expires && <span>使わなかった回数は、{fmtMonthShort(h.month)}の末日でなくなります</span>}
@@ -208,7 +199,7 @@ function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
-      {h.paymentDueBy && <p>{fmtDateKey(h.paymentDueBy)}までに確認できないと、入っている予約がキャンセルになり、新しい予約もできなくなります。</p>}
+      {h.paymentDueBy && <p>{fmtDateKey(h.paymentDueBy)}までに確認できないと、{month}の予約はキャンセルになり、新しい予約もできなくなります。</p>}
       {action}
       {(failed || h.blocker) && <Contact />}
     </div>
@@ -295,7 +286,7 @@ export function Home() {
           </Button>
         ) : h.cardPaymentDue ? (
           <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
-            カードを登録して{month}分を払う
+            <span>カードを登録して<wbr />{month}分を払う</span>
           </Button>
         ) : h.payment === 'failed' ? (
           <Button onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
@@ -322,7 +313,7 @@ export function Home() {
                     {fmtMonthShort(h.nextMonth.month)}分からは、毎月1日にカードで引き落とします。
                   </p>
                   <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="登録の画面へ移動しています…">
-                    {cardPays ? `カードを登録して${month}分を払う` : 'カードを登録する'}
+                    {cardPays ? <span>カードを登録して<wbr />{month}分を払う</span> : 'カードを登録する'}
                   </Button>
                 </div>
               </Warning>
@@ -348,7 +339,6 @@ export function Home() {
                       <h2 id="enroll-title">入会手続き</h2>
                     </div>
                     <p className="credit-lead">あと少しで予約できます</p>
-                    {h.course && <EmptyTicket count={h.course.lessonsPerMonth} />}
                     <p className="credit-text">{month}分のお支払いが済むと、レッスンを予約できます。</p>
                     <Link className="btn btn-primary btn-block" to="/enroll">
                       入会手続きへ進む
@@ -412,7 +402,7 @@ export function Home() {
                         <p>予約はまだありません</p>
                       )}
                     </Row>
-                    <Row id="pay-title" title="お支払い">
+                    <Row id="pay-title" title="月謝">
                       {h.overdue.map((o) => (
                         <div key={o.month} className="pay-overdue">
                           <p className="rows-value">
@@ -432,7 +422,7 @@ export function Home() {
                           <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
                             {portal.pending ? '開いています…' : 'カードを変更する'}
                           </button>
-                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます</p>
+                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます。領収書はメールでお送りします</p>
                         </>
                       )}
                     </Row>
@@ -496,7 +486,7 @@ function HomeTeachers({ studentId, reviews }: { studentId: string; reviews?: boo
         <TeacherCard key={t.teacherId} teacher={t} heading="h3">
           {reviews && (
             <p>
-              <Link to="/teachers">講師のページでレビューを書く</Link>
+              <Link to={`/teachers?open=${t.teacherId}`}>講師のページでレビューを書く</Link>
             </p>
           )}
         </TeacherCard>

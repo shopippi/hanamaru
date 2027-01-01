@@ -77,9 +77,11 @@ export async function listTrialRequests(ctx: Ctx, actor: Actor) {
     .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
     .where(and(isNotNull(reservations.trialRequestId), inArray(reservations.status, ['pending', 'confirmed'])));
   /** reservation は決まっている日時。取り消した予約は含めない */
-  // 日時を決めていない申し込みを先に出す（対応が要るもの）
-  const open = (r: (typeof rows)[number]) => (r.status === 'new' ? 0 : 1);
-  return rows.sort((a, b) => open(a) - open(b)).map((r) => ({ ...r, reservation: booked.find((b) => b.trialRequestId === r.id) ?? null }));
+  const now = ctx.now();
+  const list = rows.map((r) => ({ ...r, reservation: booked.find((b) => b.trialRequestId === r.id) ?? null }));
+  // 対応が要る順: 日時が未定、終わったのに「実施済み」にしていない、日時が決まっている（近い順）、済んだもの
+  const order = (r: (typeof list)[number]) => (r.status === 'new' ? 0 : r.status !== 'scheduled' ? 3 : r.reservation && r.reservation.endsAt > now ? 2 : 1);
+  return list.sort((a, b) => order(a) - order(b) || (order(a) === 2 ? a.reservation!.startsAt.getTime() - b.reservation!.startsAt.getTime() : 0));
 }
 
 export async function setTrialStatus(ctx: Ctx, actor: Actor, id: string, status: 'new' | 'scheduled' | 'done' | 'cancelled') {

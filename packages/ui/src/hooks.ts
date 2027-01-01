@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** 読み込み中の表示の決まり（UI-10、UI-11） */
 export const SKELETON_DELAY_MS = 300;
@@ -113,6 +113,21 @@ export function useAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>
     [fn],
   );
   return { run, pending };
+}
+
+/** 中身を置く場所（#main）が、文字の大きさに対して rem 以上の幅か。中身の組み立てごと変えるときだけ使い、並べ方の違いは CSS で書く */
+export function useRoomy(rem: number): boolean {
+  const [hit, setHit] = useState(false);
+  useLayoutEffect(() => {
+    const main = document.getElementById('main');
+    if (!main) return;
+    const update = () => setHit(main.clientWidth / parseFloat(getComputedStyle(document.documentElement).fontSize) >= rem);
+    update();
+    const watch = new ResizeObserver(update);
+    watch.observe(main);
+    return () => watch.disconnect();
+  }, [rem]);
+  return hit;
 }
 
 /** 電波の有無（PW-04） */
@@ -230,16 +245,19 @@ export function usePageEffects(pathname: string, site: string): void {
 
 /**
  * 中身が枠に入りきらないときだけ、枠に tight の印を付ける。文字だけを大きくするアプリ内ブラウザでは、
- * 幅や rem では分からないので、実際の大きさで決める。select: はみ出していないかを見るもの
+ * 幅や rem では分からないので、実際の大きさで決める。tight にしても入らなければ tighter も付ける。select: はみ出していないかを見るもの
  */
 export function useTight<T extends HTMLElement>(select: string) {
   const ref = useRef<T>(null);
   const check = useRef(() => {
     const box = ref.current;
     if (!box) return;
-    box.classList.remove('tight');
-    const over = [...box.querySelectorAll<HTMLElement>(select)].some((e) => e.offsetParent && e.parentElement && e.getBoundingClientRect().right > e.parentElement.getBoundingClientRect().right + 1);
-    box.classList.toggle('tight', over);
+    const over = () => [...box.querySelectorAll<HTMLElement>(select)].some((e) => e.offsetParent && e.parentElement && e.getBoundingClientRect().right > e.parentElement.getBoundingClientRect().right + 1);
+    box.classList.remove('tight', 'tighter');
+    if (!over()) return;
+    box.classList.add('tight');
+    // 短くしても入らないとき
+    if (over()) box.classList.add('tighter');
   });
   useEffect(() => check.current());
   useEffect(() => {

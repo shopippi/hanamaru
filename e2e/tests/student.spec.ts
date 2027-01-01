@@ -21,7 +21,7 @@ test('MB-01 / RS-01 / RS-04 / UI-15 トップで状況が分かり、予約し�
   await expect(remaining).toBeVisible();
   const before = Number((await remaining.innerText()).replace(/\D/g, ''));
   await expect(page.getByText('次の予約')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'お支払い' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '月謝' })).toBeVisible();
 
   await page.getByRole('link', { name: '予約する' }).first().click();
   // キャンセルの締切は前日20時。時刻に左右されないよう、3つ目の日（明後日以降）を選ぶ

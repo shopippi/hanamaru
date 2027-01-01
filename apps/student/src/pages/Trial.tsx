@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useLoad, AuthFrame, FieldError, MailText, useUnsaved } from '@hanamaru/ui';
+import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, MailText, useUnsaved } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -30,9 +30,7 @@ export function Trial() {
   const [all, setAll] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
   const [done, setDone] = useState<{ slot: PublicSlot | null } | null>(null);
-  useUnsaved(!done && !pending && Object.values(form).some(Boolean));
   const available = slots.data ?? [];
   const hasSlots = available.length > 0;
   const picked = available.find((s) => slotKey(s) === choice) ?? null;
@@ -49,9 +47,7 @@ export function Trial() {
     return Object.keys(local).length === 0;
   };
 
-  const send = async (slot: PublicSlot | null) => {
-    if (pending) return;
-    setPending(true);
+  const { run: send, pending } = useAction(async (slot: PublicSlot | null) => {
     setError(null);
     try {
       if (slot) {
@@ -73,10 +69,11 @@ export function Trial() {
       focusFirstError();
       slots.reload();
     } finally {
-      setPending(false);
       setConfirming(false);
     }
-  };
+  });
+
+  useUnsaved(!done && !pending && Object.values(form).some(Boolean));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -108,7 +105,7 @@ export function Trial() {
           <p>
             <strong>{form.email}</strong> に確認のメールをお送りしました。届かないときは、迷惑メールのフォルダもご確認ください。
           </p>
-          <p>体験レッスンの料金は当日、教室にて現金でお支払いください。</p>
+          <p>体験レッスンの料金は当日、教室で現金でお支払いください。</p>
           <p>宛先が違うときや、ご都合が変わったときは、教室にご連絡ください。</p>
           <Contact />
         </div>
@@ -125,7 +122,12 @@ export function Trial() {
   // 先の日時まで長く並べない。残りは押して出す
   const shown = all ? available : available.slice(0, FIRST_SLOTS);
   return (
-    <AuthFrame title="体験レッスンのお申し込み" description={`${hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}料金は当日、教室にて現金でお支払いください。`} links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
+    <AuthFrame title="体験レッスンのお申し込み" description={
+        <>
+          <p>{hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}</p>
+          <p>料金は当日、教室で現金でお支払いください。</p>
+        </>
+      } links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
       <form className="stack-lg" onSubmit={submit} noValidate>
         {hasSlots && (
           <fieldset aria-describedby={errors.slot ? 'slot-error' : undefined}>
@@ -207,27 +209,24 @@ export function Trial() {
                 </div>
               </>
             )}
-            <div>
-              <dt>お名前</dt>
-              <dd>{form.name}</dd>
-            </div>
-            <div>
-              <dt>メール</dt>
-              <dd>
-                <MailText>{form.email}</MailText>
-              </dd>
-            </div>
-            {!picked && (
-              <>
-                <div>
-                  <dt>電話番号</dt>
-                  <dd className="regular">{form.phone || 'なし'}</dd>
-                </div>
-                <div>
-                  <dt>ご希望の日時</dt>
-                  <dd className="regular pre">{form.preferredTimes || 'なし'}</dd>
-                </div>
-              </>
+            {(
+              [
+                ['レッスンを受ける方', form.name],
+                ['保護者', form.guardianName],
+                ['メールアドレス', <MailText>{form.email}</MailText>],
+                ['電話番号', form.phone],
+                ['習いたい楽器', form.instrument],
+                ['ご希望の日時', picked ? '' : form.preferredTimes.trim() || '書かれていません。教室から候補をご連絡します'],
+                ['ご質問など', form.message],
+              ] as const
+            ).map(
+              ([label, value]) =>
+                value && (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd className={label === 'レッスンを受ける方' || label === 'メールアドレス' ? undefined : 'regular pre'}>{value}</dd>
+                  </div>
+                ),
             )}
           </dl>
           <p>{picked ? '予約の確認を、このメールにお送りします。' : '日時は、このメールに教室からご連絡します。'}</p>

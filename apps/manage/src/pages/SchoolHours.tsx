@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
   ConfirmDialog,
@@ -52,7 +52,10 @@ const DEFAULT_WINDOW: Window = { startTime: '10:00', endTime: '21:00' };
 
 export function SchoolHours() {
   const toast = useToast();
-  const [month, setMonth] = useState(() => monthKey(new Date()));
+  // 「2月の受付日がまだ決まっていません」から来たときは、その月を開く（?month=）
+  const asked = useSearchParams()[0].get('month') ?? '';
+  const [month, setMonth] = useState(() => (/^\d{4}-\d{2}$/.test(asked) ? asked : monthKey(new Date())));
+  const editor = useRef<HTMLDivElement>(null);
   const { state, reload } = useLoad(() => api.get<Calendar>(`/school-hours?month=${month}`), [month], { hold: true });
   const [selected, setSelected] = useState<string[]>([]);
   const [windows, setWindowsRaw] = useState<Window[]>([DEFAULT_WINDOW]);
@@ -84,7 +87,7 @@ export function SchoolHours() {
 
   return (
     <div>
-      <PageHeader title="受付日" description="時間を入れていない日は、対面の予約を受け付けません。オンラインは、講師の空き時間で受け付けます。" />
+      <PageHeader title="受付日" description="受付時間を設定していない日は、対面の予約を受け付けません。オンラインは、講師の空き時間で受け付けます。" />
       <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
         {(cal) => {
           const byDate = new Map(cal.days.map((d) => [d.date, d]));
@@ -144,7 +147,7 @@ export function SchoolHours() {
                   <span>
                     マスの時刻は、予約を受け付ける時間です
                   </span>
-                  {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">件: 予約の数</span>}
+                  {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">「件」は予約の数です</span>}
                 </p>
                 <div className="stack-sm">
                   <p className="field-label">曜日でまとめて選ぶ</p>
@@ -164,6 +167,14 @@ export function SchoolHours() {
                   )}
                 </div>
               </div>
+              {/* スマホでは、時間の欄がカレンダーの下に隠れる。選んだことと、次に進む場所を画面の下に出す */}
+              {selected.length > 0 && (
+                <div className="pick-bar" role="status">
+                  <span>{selected.length}日を選択中</span>
+                  <Button onClick={() => (editor.current?.scrollIntoView({ block: 'start' }), editor.current?.querySelector('input')?.focus({ preventScroll: true }))}>時間を決める</Button>
+                </div>
+              )}
+              <div ref={editor} className="pick-target">
               <Panel title={selected.length ? `選んだ日（${selected.length}日）` : '日付を選んでください'}>
                 {selected.length === 0 ? (
                   <p>カレンダーの日付を押して選びます。何日でもまとめて選べます。</p>
@@ -211,6 +222,7 @@ export function SchoolHours() {
                   </div>
                 )}
               </Panel>
+              </div>
               <ConfirmDialog
                 open={!!pending}
                 title="予約が入っている時間があります"

@@ -22,7 +22,7 @@ export function InAppBrowserNotice() {
       {/Line\//i.test(navigator.userAgent) ? (
         <p>
           このままでは、お支払いがうまくいかないことがあります。
-          <a href={externalUrl()}>ブラウザで開き直す</a>
+          <a href={externalUrl()}>ブラウザで開く</a>
         </p>
       ) : (
         <p>このままでは、お支払いがうまくいかないことがあります。画面の端のメニュー（︙や…）から「ブラウザで開く」を選んでください。</p>

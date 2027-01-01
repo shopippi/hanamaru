@@ -23,7 +23,7 @@ export function Contact() {
   return (
     <p className="contact">
       {school.phone && (
-        <a href={`tel:${school.phone.replace(/[^0-9+]/g, '')}`}>教室に電話する<wbr />（<span className="nowrap">{school.phone}</span>）</a>
+        <a href={`tel:${school.phone.replace(/[^0-9+]/g, '')}`}>電話{'\u00a0'}<span className="nowrap num">{school.phone}</span></a>
       )}
       {school.email && <a href={`mailto:${school.email}`}>教室にメールする</a>}
     </p>

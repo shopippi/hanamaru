@@ -425,6 +425,7 @@ export function ConfirmDialog({
   cancelLabel = '戻る',
   pending,
   confirmDisabled,
+  keep,
   onConfirm,
   onCancel,
 }: {
@@ -435,6 +436,8 @@ export function ConfirmDialog({
   cancelLabel?: string;
   pending?: boolean;
   confirmDisabled?: boolean;
+  /** 取り消しの確認。「やめておく」側を主なボタンにする */
+  keep?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -444,6 +447,8 @@ export function ConfirmDialog({
   const titleId = useId();
   /** 下に続きがあるか（ボタンの上に線を出して、送れることを示す） */
   const [more, setMore] = useState(false);
+  /** 中身を送れるとき。キーボードでも送れるように、位置を置けるようにする */
+  const [long, setLong] = useState(false);
   /** 読むだけの窓なら、開いたときに中身も読み上げる。入力欄があるときは、欄の順に読んでもらう */
   const [readAll, setReadAll] = useState(false);
   const { failures, clear, setCovered } = useContext(FailureContext);
@@ -468,7 +473,7 @@ export function ConfirmDialog({
     const box = scroll.current;
     if (!open || !box || !content.current) return;
     setReadAll(!content.current.querySelector('input, select, textarea'));
-    const update = () => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 4);
+    const update = () => (setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 4), setLong(box.scrollHeight > box.clientHeight));
     update();
     const watch = new ResizeObserver(update);
     watch.observe(box);
@@ -484,7 +489,7 @@ export function ConfirmDialog({
     <dialog ref={ref} className="dialog" aria-labelledby={titleId} aria-describedby={readAll ? `${titleId}-body` : undefined} onCancel={(e) => (e.preventDefault(), !pending && close())}>
       <div className={more ? 'dialog-body more' : 'dialog-body'}>
         {/* 中身が長いときは、ここだけを送る。下のボタンはいつも見える */}
-        <div className="dialog-scroll" ref={scroll}>
+        <div className="dialog-scroll" ref={scroll} tabIndex={long ? 0 : undefined}>
           <h2 id={titleId}>{title}</h2>
           <div id={`${titleId}-body`} ref={content}>
             {children}
@@ -506,10 +511,10 @@ export function ConfirmDialog({
           )}
         </div>
         <div className="dialog-actions">
-          <Button variant="secondary" onClick={close} disabled={pending}>
+          <Button variant={keep ? 'primary' : 'secondary'} onClick={close} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
+          <Button variant={keep ? 'secondary' : 'primary'} onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
             {confirmLabel}
           </Button>
         </div>
@@ -571,7 +576,7 @@ export const LOGOUT_FAILED = 'ログアウトできませんでした。電波�
 
 // --- オフライン（PW-04） ---------------------------------------------------------
 
-const OFFLINE_RETRY = 'オフラインです。電波のある場所で、もう一度押してください';
+export const OFFLINE_RETRY = 'オフラインです。電波のある場所で、もう一度押してください';
 
 /** 電波が切れたときに読み上げられるよう、入れ物はいつも置いておく */
 export function OfflineBanner() {
@@ -609,16 +614,19 @@ export function PageHeader({
 }) {
   return (
     <header className="page-header">
-      <div className="page-header-text">
-        {back &&
-          (back.as ? (
+      {back && (
+        <div className="back-row">
+          {back.as ? (
             back.as({ to: back.to, className: 'back', children: <><IconChevronLeft size={16} />{back.label}</> })
           ) : (
             <a className="back" href={back.to}>
               <IconChevronLeft size={16} />
               {back.label}
             </a>
-          ))}
+          )}
+        </div>
+      )}
+      <div className="page-header-text">
         <h1>{title}</h1>
         {description && <p>{description}</p>}
       </div>

@@ -20,6 +20,7 @@
   text-decoration: none;
   /* 入りきらないときは、言葉の切れ目で折り返す */
   word-break: keep-all;
+  word-break: auto-phrase;
   overflow-wrap: anywhere;
   text-wrap: balance;
   text-align: center;
@@ -152,7 +153,12 @@
   gap: 6px;
 }
 .panel-header .link-btn,
-.section-title .link-btn,
+.section-title .link-btn {
+  margin: -10px 0;
+}
+.panel-header .btn:not(.btn-icon) {
+  margin: -6px 0;
+}
 .spread > .link-btn,
 .row > .link-btn {
   margin: 0;
@@ -182,8 +188,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s1) var(--s3);
-  min-height: 60px;
-  padding: var(--s1) 0;
+  padding: 0 0 var(--s3);
   border-bottom: 1px solid var(--rule);
 }
 .panel-body {

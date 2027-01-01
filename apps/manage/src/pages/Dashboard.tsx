@@ -47,6 +47,12 @@ interface Dash {
     newTrialRequests: number;
     /** 日時が過ぎたのに「実施済み」にしていない体験 */
     finishedTrials: number;
+    finishedTrialId: string | null;
+    /** 昨日までの、出欠が未入力の予約 */
+    unmarked: number;
+    firstUnmarkedDate: string | null;
+    /** 予約を公開しているのに、受付日を決めていない月（AV-06） */
+    monthWithoutHours: string | null;
     creditShortages: { studentId: string; studentName: string; month: string; shortBy: number }[];
     /** システムの状態の要確認（OP-08） */
     systemAttention: number;
@@ -95,13 +101,22 @@ export function Dashboard() {
               to: `/payments?month=${overdue.map((u) => u.month).sort()[0]}&unpaid=1`,
               label: '猶予を過ぎた未払い・決済失敗',
               count: `${new Set(overdue.map((u) => u.studentId)).size}人`,
-              note: '予約できない状態です。入金を確かめてください',
+              note: '予約が止まっています。カードの生徒には、お支払いのお願いをメールで送っています',
+              urgent: true,
+            },
+            !!d.todo.monthWithoutHours && {
+              key: 'h',
+              to: `/school-hours?month=${d.todo.monthWithoutHours}`,
+              label: `${fmtMonthShort(d.todo.monthWithoutHours)}の受付日がまだ決まっていません`,
+              count: '',
+              note: '決めるまで、対面の予約は受け付けません',
               urgent: true,
             },
             d.todo.pendingApproval > 0 && { key: 'a', to: '/students?pending=1', label: '承認待ちの生徒', count: `${d.todo.pendingApproval}人` },
             d.todo.pendingReservations > 0 && { key: 'r', to: `/calendar?date=${d.todo.firstPendingDate}`, label: '仮予約', count: `${d.todo.pendingReservations}件` },
             d.todo.newTrialRequests > 0 && { key: 't', to: '/trials', label: '新しい体験の申し込み', count: `${d.todo.newTrialRequests}件` },
-            d.todo.finishedTrials > 0 && { key: 'f', to: '/trials', label: '終わった体験', count: `${d.todo.finishedTrials}件`, note: '「実施済み」にしてください' },
+            d.todo.finishedTrials > 0 && { key: 'f', to: d.todo.finishedTrials === 1 ? `/trials#t-${d.todo.finishedTrialId}` : '/trials', label: '終わった体験', count: `${d.todo.finishedTrials}件`, note: '「実施済み」にしてください' },
+            d.todo.unmarked > 0 && { key: 'm', to: `/calendar?date=${d.todo.firstUnmarkedDate}`, label: '出欠が未入力の予約', count: `${d.todo.unmarked}件` },
             ...d.todo.creditShortages.map((s) => ({
               key: s.studentId + s.month,
               to: `/students/${s.studentId}`,
@@ -132,7 +147,7 @@ export function Dashboard() {
                               {t.note && <span className="list-meta">{t.note}</span>}
                             </span>
                           </span>
-                          <strong className="num">{t.count}</strong>
+                          {t.count && <strong className="num">{t.count}</strong>}
                           <IconChevronRight size={18} />
                         </Link>
                       </li>
@@ -232,7 +247,7 @@ export function Dashboard() {
                         レッスン
                       </th>
                       <th scope="col" className="num">
-                        講師の都合で中止
+                        講師の都合でお休み
                       </th>
                     </tr>
                   </thead>
@@ -241,7 +256,7 @@ export function Dashboard() {
                       <tr key={t.teacherId} role="row">
                         <td role="cell" data-m="title">{t.name}</td>
                         <td role="cell" data-label="レッスン" className="num">{t.lessons}回</td>
-                        <td role="cell" data-label="講師の都合で中止" className="num">{t.teacherCancels}回</td>
+                        <td role="cell" data-label="講師の都合でお休み" className="num">{t.teacherCancels}回</td>
                       </tr>
                     ))}
                   </tbody>

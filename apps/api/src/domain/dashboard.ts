@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gte, inArray, lt, min, ne } from 'drizzle-orm';
-import { lessonTypes, payments, reservations, rooms, students, teachers, trialRequests } from '../db/schema.js';
+import { lessonTypes, payments, reservations, rooms, schoolHours, students, teachers, trialRequests } from '../db/schema.js';
 import { addDays, addMonths, dateOf, DAY_MS, jst, monthOf, startOfMonth, weekdayOf, type Month } from '../lib/time.js';
 import { assertAdmin } from './access.js';
 import { creditShortages } from './booking.js';
@@ -66,13 +66,13 @@ export async function pendingReservations(ctx: Ctx, actor: Actor) {
 }
 
 /**
- * 先週までの、出欠がまだの予約（RS-05）。今週の分は予約の画面に出ているので数えない。
- * 古いものがいつまでも残らないよう、先月の1日から後だけを見る
+ * 出欠がまだの予約（RS-05）。予約の画面では、今週の分はその場に出ているので、先週までを数える。
+ * ホームでは、昨日までを数える（all）。古いものがいつまでも残らないよう、先月の1日から後だけを見る
  */
-export async function unmarkedReservations(ctx: Ctx, actor: Actor) {
+export async function unmarkedReservations(ctx: Ctx, actor: Actor, all = false) {
   assertAdmin(actor);
   const today = dateOf(ctx.now());
-  const monday = jst(addDays(today, -((weekdayOf(today) + 6) % 7)));
+  const until = jst(all ? today : addDays(today, -((weekdayOf(today) + 6) % 7)));
   const [r] = await ctx.db
     .select({ n: count(), first: min(reservations.startsAt) })
     .from(reservations)
@@ -81,10 +81,23 @@ export async function unmarkedReservations(ctx: Ctx, actor: Actor) {
         eq(reservations.status, 'confirmed'),
         eq(reservations.attendance, 'scheduled'),
         gte(reservations.startsAt, startOfMonth(addMonths(monthOf(ctx.now()), -1))),
-        lt(reservations.startsAt, monday),
+        lt(reservations.startsAt, until),
       ),
     );
   return { count: r?.n ?? 0, firstDate: r?.first ? dateOf(r.first) : null };
+}
+
+/** 予約を公開している月のうち、教室の受付時間を1日も決めていない最初の月（AV-06）。入れ忘れると、対面の予約が1件も入らない */
+async function monthWithoutHours(ctx: Ctx) {
+  const settings = await getSettings(ctx.db);
+  const now = ctx.now();
+  const last = monthOf(new Date(now.getTime() + settings.publishWeeks * 7 * DAY_MS));
+  for (let m = monthOf(now); m <= last; m = addMonths(m, 1)) {
+    // 今月は、今日からあとに1日もないときだけ
+    const from = m === monthOf(now) ? dateOf(now) : `${m}-01`;
+    if ((await ctx.db.select({ n: count() }).from(schoolHours).where(and(gte(schoolHours.date, from), lt(schoolHours.date, `${addMonths(m, 1)}-01`))))[0]!.n === 0) return m;
+  }
+  return null;
 }
 
 /** DB-03: 未払い・決済失敗の生徒と、猶予期間の残り日数。入金済みにすると消える */
@@ -121,7 +134,7 @@ export async function unpaidPayments(ctx: Ctx, actor: Actor) {
 export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } = {}) {
   assertAdmin(actor);
   const month = opts.month ?? monthOf(ctx.now());
-  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials, finishedTrials, cancelledToday] =
+  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials, finishedTrials, cancelledToday, unmarked, noHours] =
     await Promise.all([
       statusCounts(ctx),
       upcoming(ctx),
@@ -133,7 +146,7 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
       ctx.db.select({ n: count() }).from(trialRequests).where(eq(trialRequests.status, 'new')),
       // 日時が過ぎたのに「実施済み」にしていない体験（TR-01）
       ctx.db
-        .select({ n: count() })
+        .select({ id: trialRequests.id })
         .from(trialRequests)
         .innerJoin(reservations, and(eq(reservations.trialRequestId, trialRequests.id), eq(reservations.status, 'confirmed')))
         .where(and(eq(trialRequests.status, 'scheduled'), lt(reservations.endsAt, ctx.now()))),
@@ -142,6 +155,8 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
         .select({ n: count() })
         .from(reservations)
         .where(and(eq(reservations.status, 'cancelled'), ne(reservations.cancelKind, 'rescheduled'), gte(reservations.startsAt, jst(dateOf(ctx.now()))), lt(reservations.startsAt, jst(addDays(dateOf(ctx.now()), 1))))),
+      unmarkedReservations(ctx, actor, true),
+      monthWithoutHours(ctx),
     ]);
   return {
     studentCounts: counts,
@@ -155,7 +170,14 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
       /** いちばん早い仮予約の日。予約の画面を、その週で開く */
       firstPendingDate: pending.firstDate,
       newTrialRequests: newTrials[0]?.n ?? 0,
-      finishedTrials: finishedTrials[0]?.n ?? 0,
+      finishedTrials: finishedTrials.length,
+      /** 1件だけなら、その申し込みを直接開く */
+      finishedTrialId: finishedTrials[0]?.id ?? null,
+      /** 昨日までの、出欠がまだの予約 */
+      unmarked: unmarked.count,
+      firstUnmarkedDate: unmarked.firstDate,
+      /** 教室の受付時間をまだ決めていない月（AV-06） */
+      monthWithoutHours: noHours,
       creditShortages: shortages,
       // システムに要確認があること（OP-08）。中身は「システムの状態」の画面で見る
       systemAttention: await systemAttentionCount(ctx, actor),

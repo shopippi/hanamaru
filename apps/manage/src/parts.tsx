@@ -5,6 +5,30 @@ import { api, type LessonType, type Slot } from './api.js';
 
 // 管理の画面だけで使う小さな部品
 
+/** 教室の1日（受付時間と休講）。予約のない日に、休みなのか空いているのかを書き分ける */
+export interface SchoolDay {
+  date: string;
+  windows: { startTime: string; endTime: string }[];
+  closures: { startTime: string | null; endTime: string | null; reason: string }[];
+}
+
+/** その月の受付日（AV-06）。unset は、受付時間を1日も決めていない月。全部が「休み」なのではなく、決め忘れのことが多い */
+export async function loadSchoolDays(months: string[]): Promise<{ days: Map<string, SchoolDay>; unset: string[] }> {
+  const ms = await Promise.all(months.map(async (m) => ({ m, days: (await api.get<{ days: SchoolDay[] }>(`/school-hours?month=${m}`)).days })));
+  return { days: new Map(ms.flatMap((x) => x.days).map((d) => [d.date, d])), unset: ms.filter((x) => x.days.every((d) => d.windows.length === 0)).map((x) => x.m) };
+}
+
+/** 受付日をまだ決めていない月の知らせ。決める画面を、その月で開く */
+export const UnsetMonths = ({ months }: { months: string[] }) =>
+  months.length === 0 ? null : (
+    <Warning title={`${months.map(fmtMonthShort).join('・')}の受付日がまだ決まっていません`}>
+      <p>決めるまで、対面の予約は受け付けません。</p>
+      <p>
+        <Link to={`/school-hours?month=${months[0]}`}>{fmtMonthShort(months[0]!)}の受付日を決める</Link>
+      </p>
+    </Warning>
+  );
+
 /** 1つ上の一覧へ戻るリンク（PageHeader の back に渡す） */
 export const backTo = (to: string, label: string): NonNullable<Parameters<typeof PageHeader>[0]['back']> => ({
   to,
@@ -61,7 +85,7 @@ export function UnpaidNotice({ studentId, months, onRecord }: { /** 生徒の画
   if (months.length === 0) return null;
   return (
     <Warning title={`${months.map(fmtMonthShort).join('・')}分の月謝が未払いです`}>
-      <p>猶予を過ぎているため、{months.map(fmtMonthShort).join('・')}の予約は入れられません。先に入金を記録してください。</p>
+      <p>猶予を過ぎているため、{months.map(fmtMonthShort).join('・')}の予約は入れられません。カード払いは、引き落としが済むと自動で入金済みになります。現金を受け取ったときは、入金を記録してください。</p>
       {onRecord && (
         <div className="row">
           {months.map((m) => (
@@ -128,6 +152,7 @@ export function CashDialog({
   what,
   amount,
   effect,
+  card,
   note,
   blocked,
   pending,
@@ -141,8 +166,10 @@ export function CashDialog({
   /** 何の分か（「2027年1月分の月謝」など） */
   what?: string;
   amount: number | null;
-  /** 記録すると起きること */
-  effect: string;
+  /** 記録すると起きること。1つずつ、箇条書きで出す */
+  effect: string[];
+  /** カード払いの生徒。二重に受け取らないように知らせる */
+  card?: boolean;
   /** 生徒の取り違えに気づくための補足（きょうだい、同じ金額の未払い） */
   note?: ReactNode;
   /** 記録できない理由。あれば押せない */
@@ -163,7 +190,7 @@ export function CashDialog({
         ) : (
           amount !== null && (
             <>
-              <dl className="summary">
+              <dl className="summary cash">
                 <div>
                   <dt>生徒</dt>
                   <dd>{studentName}</dd>
@@ -180,8 +207,13 @@ export function CashDialog({
                 </div>
               </dl>
               {note && <p>{note}</p>}
-              <p>受け取った金額を確かめてください。{effect}</p>
-              <p>記録は、あとから取り消せません。間違えたときは、{effect.includes('回数') && '生徒の画面で回数を調整し、'}管理用備考に残してください。</p>
+              {card && <Warning title="カード払いの生徒です">お支払いのお願いはメールで送っています。カードで支払われると自動で入金済みになるので、現金を受け取ったときだけ記録してください。</Warning>}
+              <ul className="effects">
+                {effect.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+                <li>記録は取り消せません。入金の一覧とCSVにも残ります。</li>
+              </ul>
             </>
           )
         )}
@@ -233,6 +265,8 @@ export function SlotPicker({
   const [from, setFrom] = useState(today);
   const to = addDaysKey(from, 6);
   const { state, reload } = useLoad(() => api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${from}&to=${to}`), [from]);
+  const months = [...new Set([from.slice(0, 7), to.slice(0, 7)])];
+  const school = useLoad(() => loadSchoolDays(months), [months.join()]);
   const [pick, setPick] = useState<Slot | null>(null);
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '';
   const [all, setAll] = useState(!trial);
@@ -254,6 +288,7 @@ export function SlotPicker({
           onPrev={() => setFrom(addDaysKey(from, -7) < today ? today : addDaysKey(from, -7))}
           onNext={() => setFrom(addDaysKey(from, 7))}
         />
+        {school.data && <UnsetMonths months={school.data.unset} />}
         <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
           {(slots) => {
             const every = slots.filter((s) => s.booked < s.capacity && (only?.(s) ?? true));
@@ -374,4 +409,4 @@ export function SlotPicker({
 }
 
 /** お知らせの届き先（NT-02）。保護者のつもりで本人のアドレスを入れると、保護者に届かなくなる */
-export const STUDENT_EMAIL_HINT = '入れると、お知らせはこのアドレスだけに届きます。保護者に送るときは、空のままにしてください';
+export const STUDENT_EMAIL_HINT = '入力すると、お知らせのメールはこのアドレスだけに届きます。保護者に送るときは、空欄のままにしてください。';

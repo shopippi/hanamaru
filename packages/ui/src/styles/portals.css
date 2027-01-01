@@ -38,10 +38,6 @@
 .break {
   overflow-wrap: anywhere;
 }
-.table tr.off td {
-  color: var(--text-muted);
-}
-
 /* ダッシュボード */
 /* 対応が必要なこと。行のどこを押しても、その画面が開く */
 .todo-rows > li {
@@ -180,44 +176,6 @@
     text-decoration: underline;
   }
 }
-/* 予約（週）。左から時刻・だれ・操作。狭い幅では「時刻と操作」「だれ」の2段にする */
-.res-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s1) var(--s4);
-}
-.res-row .time-cell {
-  min-width: 7.5em;
-}
-@media (max-width: 599px) {
-  .res-row .time-cell {
-    min-width: 0;
-  }
-  .res-row > .list-row-main {
-    order: 3;
-    flex: 1 0 100%;
-  }
-  .res-row > .res-actions {
-    order: 2;
-    margin-left: auto;
-  }
-  /* ボタンが2つ以上並ぶとき（出欠と取り消し）は、名前の下に置く */
-  .res-row > .res-actions:has(> :nth-child(2)) {
-    order: 4;
-    flex: 1 0 100%;
-    justify-content: space-between;
-  }
-  .res-row > .res-actions:has(> .btn + .btn) {
-    justify-content: flex-start;
-    gap: var(--s2);
-  }
-  /* 操作が1つだけの行が、ほかの行より間延びしないようにする（押せる高さは保つ） */
-  .res-row > .res-actions > .link-btn:only-child {
-    margin-block: -10px;
-  }
-}
 /* 取り消した予約。なぜ空いたのかだけが分かればよいので、細く1行にする */
 .list > li.gone-row {
   display: flex;
@@ -249,16 +207,6 @@
   max-width: 100%;
   white-space: normal;
   text-align: left;
-}
-.filters {
-  gap: var(--s1) var(--s5);
-}
-.filters .week-nav {
-  flex: 1 1 18rem;
-  max-width: 22rem;
-}
-.filters .link-btn {
-  margin: 0;
 }
 .date-end {
   display: inline-flex;
@@ -299,6 +247,7 @@
 .dialog .summary + p {
   margin-top: var(--s4);
 }
+.stack > * + .effects,
 .summary + .effects {
   margin-top: var(--s4);
 }
@@ -458,109 +407,6 @@
   border-top: 1px solid var(--rule-soft);
 }
 
-/* 設定 */
-.settings {
-  max-width: 720px;
-}
-@media (min-width: 900px) {
-  .settings {
-    max-width: 820px;
-  }
-}
-/* 左に項目、右に入力。画面の幅ではなく、置いた場所の幅と文字の大きさで決める */
-@container place (min-width: 44rem) {
-  .settings .stack > .field {
-    display: grid;
-    grid-template-columns: 17em minmax(0, 1fr);
-    column-gap: var(--s4);
-    align-items: center;
-  }
-  .settings .stack > .field > .field-label {
-    margin: 0;
-    font-weight: 400;
-  }
-  .settings .stack > .field > :not(.field-label) {
-    grid-column: 2;
-  }
-  .settings .stack > .field > .select {
-    width: auto;
-    max-width: 100%;
-    justify-self: start;
-  }
-  .notify > fieldset {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .notify > fieldset > legend {
-    grid-column: 1 / -1;
-  }
-}
-@media (min-width: 900px) {
-  .page-narrow .btn-block {
-    width: auto;
-    min-width: 280px;
-  }
-}
-.save-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
-  padding: var(--s3) 0;
-  background: var(--paper);
-  border-top: 1px solid var(--rule);
-}
-/* 文が1段に入らず折り返しても、ボタンは右にそろえる */
-.save-bar > .row {
-  flex-wrap: nowrap;
-  margin-left: auto;
-}
-.save-bar > [role='status'] {
-  font-size: var(--t-sm);
-}
-/* 変えたところがあるときだけ、画面の下に付いてくる */
-.save-bar.changed {
-  position: sticky;
-  z-index: 5;
-  bottom: var(--tabbar-h, 58px);
-  margin-inline: calc(-1 * var(--s4));
-  padding-inline: var(--s4);
-  border-top: 1px solid var(--ink);
-  font-weight: 700;
-}
-@media (min-width: 900px) {
-  .save-bar.changed {
-    bottom: 0;
-    margin-inline: -4px;
-    padding-inline: 4px;
-  }
-}
-/* 縦の低い画面（アプリ内ブラウザなど）では、ボタンだけを残して1段にする。文は読み上げには残る */
-@media (max-width: 899px) and (max-height: 640px) {
-  .save-bar.changed {
-    justify-content: flex-end;
-    padding-block: var(--s2);
-  }
-  .save-bar.changed > [role='status'] {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-/* キーボードが出ているときと、文字をとても大きくしたときは、入力欄を隠さないように貼り付けない */
-html.large-text .save-bar.changed {
-  position: static;
-}
-@media (max-height: 480px) {
-  .save-bar.changed {
-    position: static;
-  }
-}
-
 .trial > .stack {
   padding: var(--s3) 0;
 }
@@ -571,26 +417,6 @@ html.large-text .save-bar.changed {
   gap: 0 var(--s5);
 }
 
-@media (min-width: 600px) {
-  .res-row {
-    align-items: baseline;
-  }
-}
-/* 幅があれば、名前と講師・種類を1行に並べ、1日の予約を多く見せる */
-@container place (min-width: 50rem) {
-  .days .res-row {
-    padding-block: 6px;
-  }
-  .days .res-row > .list-row-main {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 var(--s4);
-  }
-  .days .res-row .list-title {
-    min-width: 11em;
-  }
-}
 /* 開いている欄を出したボタン */
 .btn[aria-expanded='true'] {
   background: var(--cell);
@@ -649,20 +475,54 @@ html.large-text .save-bar.changed {
   max-width: 720px;
 }
 
-/* 幅のある場所では、週・月の名前を左端にそろえ、矢印をすぐ右に置く（3つの画面のどれも同じ） */
-@container place (min-width: 44rem) {
-  .week-nav,
-  .cal-head {
-    justify-content: flex-start;
+/* 生徒の詳細の「次の予約」。1件ずつ押せる */
+.next-at {
+  width: fit-content;
+}
+.overview dd:has(> .next-at) {
+  display: grid;
+  gap: var(--s1);
+}
+/* 入金の記録。だれの、いくらかを、いちばん大きく */
+.summary.cash dd {
+  font-size: var(--t-lg);
+}
+.quick-dates {
+  gap: 0 var(--s5);
+}
+.quick-dates .link-btn[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: none;
+}
+/* 受付日: 日付を選んだあと、次に進む場所を画面の下に出す（時間の欄がカレンダーの下に隠れるとき） */
+.pick-bar {
+  position: sticky;
+  z-index: 5;
+  bottom: var(--tabbar-h, 58px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-inline: calc(-1 * var(--s4));
+  padding: var(--s2) var(--s4);
+  border-top: 1px solid var(--ink);
+  background: var(--paper);
+  font-weight: 700;
+}
+html.large-text .pick-bar {
+  position: static;
+}
+@media (max-height: 480px) {
+  .pick-bar {
+    position: static;
   }
-  .week-nav > .week-nav-label,
-  .cal-head > .cal-title {
-    order: -1;
-    flex: 0 0 auto;
-    min-width: 9.5em;
-    text-align: left;
-  }
-  .week-nav.words {
-    gap: var(--s4);
+}
+.pick-target {
+  scroll-margin-top: 72px;
+}
+@container cal-area (min-width: 860px) {
+  .pick-bar {
+    display: none;
   }
 }

@@ -233,7 +233,7 @@ function ProfileForm({
               {/* 入力欄はラベルの中に置く。キーボードで選んだとき、ボタンの側に枠を出すため */}
               <label className="btn btn-secondary" aria-disabled={upload.pending || undefined}>
                 <IconUpload size={18} />
-                {upload.pending ? '保存しています…' : photo ? '写真を変える' : '写真を選ぶ'}
+                {upload.pending ? '保存しています…' : photo ? '写真を変更する' : '写真を選ぶ'}
                 <input
                   ref={fileRef}
                   type="file"

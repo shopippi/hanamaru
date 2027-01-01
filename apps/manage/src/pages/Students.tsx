@@ -258,6 +258,14 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
   );
 }
 
+/** CSV の1行を、欄ごとに分ける（「"」で囲んだ欄の中の「,」は区切りにしない） */
+const cells = (line: string) => (line.replace(/^\uFEFF/, '').match(/("([^"]|"")*"|[^,]*)(,|$)/g) ?? []).map((c) => c.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+
+/** 見本の CSV。Excel で開いても文字化けしないように、先頭に印（BOM）を付ける */
+const SAMPLE_CSV = `data:text/csv;charset=utf-8,${encodeURIComponent(
+  '\uFEFFログインメール,保護者名,生徒名,電話番号,生徒のメール,住所,月額コース,担当講師\r\nparent@example.com,見本 花子,見本 太郎,090-0000-0000,,,,\r\n',
+)}`;
+
 function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   useReturnFocus();
@@ -266,9 +274,13 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
   // 見出しの行を除いた、空でない行の数
   const lines = csv.split(/\r?\n/).filter((l) => l.replace(/,/g, '').trim());
   const count = Math.max(0, lines.length - 1);
-  // 確かめる画面に、はじめの数人の名前を出す（違うファイルに気づけるように）
-  const nameAt = (lines[0] ?? '').split(',').findIndex((h) => h.replace(/["\uFEFF]/g, '').trim() === '生徒名');
-  const names = nameAt < 0 ? [] : lines.slice(1, 4).map((l) => (l.split(',')[nameAt] ?? '').replace(/"/g, '').trim()).filter(Boolean);
+  // 確かめる画面に、はじめの数人を出す（違うファイルや、列のずれに気づけるように）
+  const head = cells(lines[0] ?? '');
+  const first = lines.slice(1, 4).map((l) => {
+    const row = cells(l);
+    const at = (name: string) => row[head.indexOf(name)] ?? '';
+    return { name: at('生徒名'), email: at('ログインメール'), course: at('月額コース') };
+  });
   const [result, setResult] = useState<{ created: number; errors: { line: number; message: string }[] } | null>(null);
   const run = useAction(async () => {
     try {
@@ -292,13 +304,16 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         </button>
       </div>
       <div className="panel-body stack">
-      <p className="small secondary">
-        1行目の見出し: <code>ログインメール,保護者名,生徒名,電話番号,生徒のメール,住所</code>
-      </p>
-      <p className="small secondary">
-        続けて <code>月額コース,担当講師</code> の列を置くと、コースと担当講師もまとめて入ります（名前で書きます。担当講師が複数なら「、」で区切ります）。「生徒のメール」を入れた生徒へのお知らせは、そのアドレスだけに届きます。同じログインメールの行は、同じ家庭のきょうだいとして登録します。
-      </p>
-      <label className="btn btn-secondary">
+      <ul className="effects">
+        <li>1行目は見出しです。見本のファイルに書き足すと、列の順番を間違えません。</li>
+        <li>コースと担当講師は名前で書きます。担当講師が複数のときは「、」で区切ります。空欄のままでも登録できます。</li>
+        <li>同じログインメールの行は、同じ家庭のきょうだいとして登録します。「生徒のメール」は、保護者と別のアドレスに知らせるときだけ書きます。</li>
+      </ul>
+      <div className="row">
+        <a className="btn btn-secondary" href={SAMPLE_CSV} download="生徒の登録の見本.csv">
+          見本をダウンロードする
+        </a>
+        <label className="btn btn-secondary">
         <IconUpload size={18} />
         ファイルを選ぶ
         <input
@@ -311,10 +326,11 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
             if (f) setCsv(await readTextFile(f));
           }}
         />
-      </label>
+        </label>
+      </div>
       <TextArea label="CSVの内容" value={csv} onChange={(e) => setCsv(e.target.value)} />
       {result && result.errors.length > 0 && (
-        <Warning title="誤りがあるため、登録していません">
+        <Warning live title="誤りがあるため、登録していません">
           <ul className="todo-list">
             {result.errors.map((e) => (
               <li key={e.line}>
@@ -331,12 +347,20 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         </Button>
       </div>
       <ConfirmDialog open={confirming} title={`${count}人を登録しますか`} confirmLabel="登録して招待メールを送る" pending={run.pending} onCancel={() => setConfirming(false)} onConfirm={() => void run.run()}>
-        {names.length > 0 && (
-          <p className="strong">
-            {names.join('、')}
-            {count > names.length && `、ほか${count - names.length}人`}
-          </p>
+        {head.includes('生徒名') && (
+          <dl className="summary">
+            {first.map((f, i) => (
+              <div key={i}>
+                <dt>{f.name || '（名前なし）'}</dt>
+                <dd className="regular">
+                  {f.email || 'ログインメールなし'}
+                  <span className="summary-note">{f.course || 'コースなし'}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
         )}
+        {count > first.length && <p>ほか{count - first.length}人</p>}
         <ul className="effects">
           <li>全員が「入会手続き中」・カード払いで登録されます。</li>
           <li>登録するとすぐに、それぞれのログインメールへ招待を送ります。</li>

@@ -18,13 +18,19 @@
   .slot,
   .credit,
   .ticket > li,
-  .cal-day.today .cal-day-num {
+  .cal-day.today .cal-day-num,
+  .timetable thead th.today strong,
+  .day.today > .day-cell strong,
+  .wg-item,
+  .mini-ticket > span {
     border: 1px solid;
   }
   .segmented button[aria-pressed='true'],
   .tabs button[aria-pressed='true'],
   .cal-day[aria-pressed='true'],
-  .slot[aria-pressed='true'] {
+  .slot[aria-pressed='true'],
+  .wg-item[aria-pressed='true'],
+  .mini-ticket > .used {
     border: 2px solid Highlight;
   }
   .tabbar a[aria-current='page'],

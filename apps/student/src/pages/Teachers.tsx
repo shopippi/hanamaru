@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { Empty, Loadable, Skeleton, useLoad } from '@hanamaru/ui';
 import { api, type TeacherProfile } from '../api.js';
 import { TeacherReviews, type MyReviews } from '../reviews.js';
@@ -8,6 +9,8 @@ import { TeacherCard } from '../teacher-card.js';
 
 export function Teachers() {
   const { current } = useStudent();
+  // ホームの「レビューを書く」から来たときは、その講師を開いておく
+  const open = useSearchParams()[0].get('open');
   const { state, reload } = useLoad(
     () => Promise.all([api.get<TeacherProfile[]>(`/students/${current.id}/teachers`), api.get<MyReviews>(`/students/${current.id}/reviews`)]),
     [current.id],
@@ -22,7 +25,7 @@ export function Teachers() {
           ) : (
             <div>
               {list.map((t) => (
-                <TeacherCard key={t.teacherId} teacher={t} defaultOpen={false}>
+                <TeacherCard key={t.teacherId} teacher={t} defaultOpen={t.teacherId === open}>
                   <TeacherReviews studentId={current.id} teacherId={t.teacherId} teacherName={t.name} data={reviews} onChanged={reload} />
                 </TeacherCard>
               ))}

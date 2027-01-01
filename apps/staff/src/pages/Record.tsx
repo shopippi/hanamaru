@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
+import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useAction, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
 import { api, type Lesson, type StudentDetail } from '../api.js';
 
 // レッスン記録の入力（SR-04）。レッスンの内容と、進み具合
@@ -46,19 +46,10 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
   const [progress, setProgress] = useState(existing?.progress ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  useUnsaved(!pending && (content !== (existing?.content ?? '') || progress !== (existing?.progress ?? '')));
   const last = student.lessonRecords.filter((r) => r.reservationId !== reservationId && new Date(r.startsAt) < new Date(lesson.startsAt)).at(-1);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    if (!content.trim()) {
-      setErrors({ content: 'レッスンの内容を入力してください' });
-      focusFirstError();
-      return;
-    }
-    setPending(true);
+  const changed = content !== (existing?.content ?? '') || progress !== (existing?.progress ?? '');
+  const save = useAction(async () => {
     setError(null);
     try {
       await api.put(`/lessons/${reservationId}/record`, { content, progress });
@@ -68,9 +59,14 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
       setErrors(fields);
       focusFirstError();
       if (Object.keys(fields).length === 0) setError(err instanceof Error ? err.message : '記録を保存できませんでした。もう一度お試しください');
-    } finally {
-      setPending(false);
     }
+  });
+  useUnsaved(!save.pending && changed);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (content.trim()) return void save.run();
+    setErrors({ content: 'レッスンの内容を入力してください' });
+    focusFirstError();
   };
 
   return (
@@ -100,8 +96,8 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
       <TextArea label="レッスンの内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
       <TextArea label="進み具合" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
       {error && <Warning live title={error} />}
-      <Button type="submit" block pending={pending}>
-        保存する
+      <Button type="submit" block pending={save.pending} disabled={!changed}>
+        記録を保存する
       </Button>
     </form>
   );

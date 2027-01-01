@@ -1,3 +1,15 @@
+/* 画面の部品が届くまで出しておく、教室の名前（index.html） */
+.boot {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--accent);
+  font-family: var(--mincho);
+  font-size: 1.25rem;
+  letter-spacing: 0.06em;
+}
+
 /* --- アプリの枠: 生徒・講師 ----------------------------------------------------- */
 
 .app {
@@ -147,7 +159,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: clamp(12px, var(--t-xs), 18px);
+  font-size: clamp(12px, var(--t-xs), 24px);
   line-height: 1.4;
   text-align: center;
   text-decoration: none;
@@ -395,7 +407,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--s3) var(--s4);
-  margin-bottom: var(--s5);
+  margin-bottom: var(--s6);
 }
 /* ボタンは見出しの1行目の高さにそろえる */
 .page-header > .row {
@@ -410,6 +422,11 @@
 .page-header p {
   color: var(--text-muted);
   font-size: var(--t-base);
+}
+/* 1つ上へ戻る。見出しの上の段に置き、右のボタンは見出しの高さにそろえる */
+.page-header > .back-row {
+  flex: 1 0 100%;
+  margin-bottom: calc(-1 * var(--s3));
 }
 .page-header .back,
 .back {
@@ -426,5 +443,5 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s1) var(--s3);
-  margin-bottom: var(--s2);
+  margin-bottom: var(--s3);
 }

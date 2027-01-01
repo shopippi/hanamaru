@@ -12,6 +12,7 @@ import {
   dateKey,
   focusSoon,
   fmtDate,
+  fmtDateKey,
   fmtDateTime,
   fmtDayRange,
   fmtMonthShort,
@@ -23,6 +24,7 @@ import {
   useOnline,
   useSideScroll,
   useToast,
+  OFFLINE_RETRY,
   weekdayOfKey,
   WEEKDAY_LABELS,
 } from '@hanamaru/ui';
@@ -60,9 +62,12 @@ function Timetable({
   typeName,
   monthBlocker,
   online,
+  until,
   onPick,
 }: {
   today: string;
+  /** 予約を受け付けている最後の日（RS-03）。その先は「空きなし」と書かない */
+  until: string;
   days: string[];
   byDay: Map<string, Slot[]>;
   /** この子の、これからの予約。空きと一緒に出して、予約済みの日が分かるようにする */
@@ -79,6 +84,7 @@ function Timetable({
   const times = [...new Set([...days.flatMap((d) => (byDay.get(d) ?? []).map((s) => fmtTime(s.startsAt))), ...own.map((r) => fmtTime(r.startsAt))])].sort();
   // 文字を大きくして1週間が入りきらないとき、横に続きがあることを示す
   const side = useSideScroll<HTMLDivElement>([days[0]]);
+  const toast = useToast();
   return (
     <>
     {(side.left || side.right) && (
@@ -123,12 +129,12 @@ function Timetable({
                   return (
                     <td key={d}>
                       {/* 1つも空きのない日は、先頭に短い線を置く */}
-                      {i === 0 && !byDay.has(d) && !ownAt(d) && d >= today && (
+                      {i === 0 && !byDay.has(d) && !ownAt(d) && d >= today && d <= until && (
                         <span className="no-slot" aria-hidden="true">
                           −
                         </span>
                       )}
-                      <span className="visually-hidden">空きなし</span>
+                      <span className="visually-hidden">{d > until ? '受付前' : '空きなし'}</span>
                     </td>
                   );
                 }
@@ -141,7 +147,7 @@ function Timetable({
                       aria-label={`${fmtDate(slot.startsAt)}${fmtTimeRange(slot.startsAt, slot.endsAt)} ${typeName(slot.lessonTypeId)}${blocked ? `（${blocked}）` : ''}`}
                       disabled={!!blocked}
                       aria-disabled={!online || undefined}
-                      onClick={() => online && onPick(slot)}
+                      onClick={() => (online ? onPick(slot) : toast(OFFLINE_RETRY, 'error'))}
                     >
                       {t}
                     </button>
@@ -269,7 +275,7 @@ export function Book() {
       toast(res.status === 'pending' ? `${when}を仮予約しました。教室の確認後に確定します` : changeId ? `${when}に変更しました` : `${when}を予約しました${left}`);
       // 戻る操作をしても、確認の画面が残らないようにする
       setPick(null);
-      navigate('/reservations', { state: { booked: res.id, changed: !!changeId } });
+      navigate(`/reservations?from=${dateKey(slot.startsAt)}`, { state: { booked: res.id, changed: !!changeId } });
     } catch (e) {
       // 理由を見たまま、別の時刻を選び直せるように、窓を閉じてから出す
       setPick(null);
@@ -314,7 +320,7 @@ export function Book() {
                 text={
                   <>
                     {nextText(h)}
-                    {h.nextReservation && (
+                    {base.data![3].some((r) => r.canChange) && (
                       <>
                         {nextText(h) && <br />}
                         日時を変えたいときは、予約一覧から変更できます。
@@ -350,8 +356,7 @@ export function Book() {
           const compact = canChoose && known && !choosing;
           const chosenLabel = [
             profiles.find((p) => p.teacherId === activeTeacher)?.name,
-            hasOnline && hasInPerson && (mode === 'online' ? 'オンライン' : '対面'),
-            typeName(typeId ?? '').replace(/（(対面|オンライン)）/, ''),
+            typeName(typeId ?? ''),
           ]
             .filter(Boolean)
             .join('・');
@@ -382,8 +387,8 @@ export function Book() {
               {compact ? (
                 <p className="book-line">
                   <span className="list-title">{chosenLabel}</span>
-                  <button type="button" className="link-btn" aria-label="講師やレッスンを変える" onClick={() => (setChoosing(true), focusSoon(() => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]')))}>
-                    変える
+                  <button type="button" className="link-btn" aria-label="講師やレッスンを変更する" onClick={() => (setChoosing(true), focusSoon(() => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]')))}>
+                    変更する
                   </button>
                 </p>
               ) : (
@@ -484,8 +489,14 @@ export function Book() {
                               typeName={typeName}
                               monthBlocker={monthBlocker}
                               online={online}
+                              until={h.publishUntil}
                               onPick={setPick}
                             />
+                            {days[6]! > h.publishUntil && (
+                              <p className="small muted slot-note">
+                                <span className="nowrap">{fmtDateKey(addDaysKey(h.publishUntil, 1))}</span>から先は、まだ予約を受け付けていません。毎日1日ずつ、先の日を予約できるようになります。
+                              </p>
+                            )}
                             {h.reserveDeadlineHours > 0 && (
                               <p className="small muted slot-note">{changeId ? `今から${h.reserveDeadlineHours}時間以上先の時間に変更できます。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`}</p>
                             )}
@@ -586,10 +597,19 @@ export function Book() {
                     {h.approvalRequired && (
                       <p>{original ? '今の予約はキャンセルになり、新しい日時は教室の確認後に確定します。' : '仮予約になります。教室の確認後に確定します。'}</p>
                     )}
-                    {pick.cancelDeadline && (
-                      <p>
-                        <span className="nowrap">{fmtDateTime(pick.cancelDeadline)}</span>までにキャンセルすると、回数が戻ります。
-                      </p>
+                    {(pick.changeDeadline || pick.cancelDeadline) && (
+                      <div>
+                        {pick.changeDeadline && (
+                          <p>
+                            <strong className="nowrap num">{fmtDateTime(pick.changeDeadline)}</strong>まで、日時を変更できます。
+                          </p>
+                        )}
+                        {pick.cancelDeadline && (
+                          <p>
+                            <strong className="nowrap num">{fmtDateTime(pick.cancelDeadline)}</strong>までにキャンセルすると、回数が戻ります。
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

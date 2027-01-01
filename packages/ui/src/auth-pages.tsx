@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { ApiError, fieldErrors, type Api } from './api.js';
-import { Button, OfflineBanner, TextField, Warning } from './components.js';
-import { focusFirstError, useLoad, useTight } from './hooks.js';
+import { Button, MailText, OfflineBanner, TextField, Warning } from './components.js';
+import { focusFirstError, useAction, useLoad, useTight } from './hooks.js';
 import { InitialMark, Wordmark } from './icons.js';
 
 // ログイン・パスワード再設定・招待（3.1、ST-01）。3つのポータルで共通の画面
@@ -18,6 +18,8 @@ declare global {
 /** フォームのボット対策（NF-06）。サイトキーがなければ（開発時）何も出さない */
 export function Turnstile({ siteKey, onToken }: { siteKey: string | undefined; onToken: (token: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!siteKey || !ref.current) return;
     const el = ref.current;
@@ -30,9 +32,26 @@ export function Turnstile({ siteKey, onToken }: { siteKey: string | undefined; o
     s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     s.async = true;
     s.onload = render;
+    // 読み込めないと送れないので、理由を出す。入力した内容は残る
+    s.onerror = () => (s.remove(), setFailed(true));
     document.head.appendChild(s);
-  }, [siteKey, onToken]);
-  return siteKey ? <div ref={ref} /> : null;
+  }, [siteKey, onToken, tries]);
+  if (!siteKey) return null;
+  return (
+    <div>
+      <div ref={ref} />
+      {failed && (
+        <Warning live title="送信前の確認を読み込めませんでした">
+          <div className="stack-sm">
+            <p>電波のある場所で、もう一度お試しください。</p>
+            <Button variant="secondary" onClick={() => (setFailed(false), setTries((n) => n + 1))}>
+              もう一度読み込む
+            </Button>
+          </div>
+        </Warning>
+      )}
+    </div>
+  );
 }
 
 /** パスワードの欄。打ち間違いに気づけるよう、下のチェックで文字を見せる */
@@ -82,6 +101,15 @@ export function AuthFrame({
   hero?: boolean;
   portal?: string;
 }) {
+  // 同じ画面のまま中身が替わったら（送信したあとなど）、新しい見出しへ移って読み上げる
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(title);
+  useEffect(() => {
+    if (shown.current === title) return;
+    shown.current = title;
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, [title]);
   return (
     <div className={hero ? 'auth hero' : 'auth'}>
       <a className="auth-brand" href="/">
@@ -90,8 +118,10 @@ export function AuthFrame({
         {portal && <PortalTag>{portal}</PortalTag>}
       </a>
       <main className="auth-main" id="main" tabIndex={-1}>
-        <h1 className="page">{title}</h1>
-        {description && <p className="auth-description">{description}</p>}
+        <h1 className="page" ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+        {description && <div className="auth-description">{description}</div>}
         <div className="stack-lg">
           <OfflineBanner />
           {children}
@@ -100,6 +130,27 @@ export function AuthFrame({
       </main>
     </div>
   );
+}
+
+const emailError = (email: string): Record<string, string> =>
+  !email.trim() ? { email: 'メールアドレスを入力してください' } : !email.includes('@') ? { email: 'メールアドレスの形式が正しくありません' } : {};
+
+// パスワードを決めた直後のログインで、アドレスを入れ直さなくてよいように、このタブのあいだだけ覚える
+const LOGIN_KEY = 'hanamaru.login';
+function justSet(): string {
+  try {
+    return sessionStorage.getItem(LOGIN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+function rememberLogin(email: string | null): void {
+  try {
+    if (email) sessionStorage.setItem(LOGIN_KEY, email);
+    else sessionStorage.removeItem(LOGIN_KEY);
+  } catch {
+    // 保存できない端末では、アドレスを入れてもらう
+  }
 }
 
 export function LoginPage({
@@ -119,23 +170,27 @@ export function LoginPage({
   /** 講師・管理の画面の札。生徒の画面では付けない */
   portal?: string;
 }) {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(justSet);
   const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    setPending(true);
+  const { run, pending } = useAction(async () => {
     setError(null);
     try {
-      onLoggedIn(await api.post<{ mfa: 'none' | 'verify' | 'setup' }>('/auth/login', { email, password }));
+      const result = await api.post<{ mfa: 'none' | 'verify' | 'setup' }>('/auth/login', { email, password });
+      rememberLogin(null);
+      onLoggedIn(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ログインできませんでした');
-    } finally {
-      setPending(false);
     }
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const local = { ...emailError(email), ...(password ? {} : { password: 'パスワードを入力してください' }) };
+    setErrors(local);
+    focusFirstError();
+    if (Object.keys(local).length === 0) void run();
   };
 
   return (
@@ -161,6 +216,7 @@ export function LoginPage({
           autoCapitalize="none"
           required
           value={email}
+          error={errors.email}
           onChange={(e) => setEmail(e.target.value)}
         />
         <PasswordField
@@ -168,6 +224,7 @@ export function LoginPage({
           autoComplete="current-password"
           required
           value={password}
+          error={errors.password}
           onChange={(e) => setPassword(e.target.value)}
         />
         <Button type="submit" block pending={pending} pendingLabel="ログインしています…">
@@ -182,22 +239,24 @@ export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; capt
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
   const [sent, setSent] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    setPending(true);
+  const { run, pending } = useAction(async () => {
     setError(null);
     try {
       await api.post('/auth/password-reset', { email, captchaToken: token || undefined });
       setSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : '送信できませんでした');
-    } finally {
-      setPending(false);
     }
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const local: Record<string, string> = emailError(email);
+    setErrors(local);
+    focusFirstError();
+    if (Object.keys(local).length === 0) void run();
   };
 
   if (sent) {
@@ -228,11 +287,12 @@ export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; capt
           autoCapitalize="none"
           required
           value={email}
+          error={errors.email}
           onChange={(e) => setEmail(e.target.value)}
         />
         <Turnstile siteKey={captchaSiteKey} onToken={setToken} />
         <Button type="submit" block pending={pending}>
-          再設定のリンクを送る
+          <span>再設定のリンクを<wbr />送る</span>
         </Button>
       </form>
     </AuthFrame>
@@ -243,43 +303,42 @@ export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; capt
 export function SetPasswordPage({ api, mode, help }: { api: Api; mode: 'invite' | 'reset'; /** 困ったときの連絡先 */ help?: ReactNode }) {
   const token = new URLSearchParams(location.search).get('token') ?? '';
   // 期限が切れたリンクなら、パスワードを決めてもらう前に知らせる。確かめられないときは、そのまま進める
-  const check = useLoad(() => (token ? api.post<{ usable: boolean }>('/auth/password/check', { token }).catch(() => ({ usable: true })) : Promise.resolve({ usable: false })), [token]);
+  const check = useLoad(() => (token ? api.post<{ usable: boolean; email: string | null }>('/auth/password/check', { token }).catch(() => ({ usable: true, email: null })) : Promise.resolve({ usable: false, email: null })), [token]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [pending, setPending] = useState(false);
+  const email = check.data?.email ?? null;
+  const { run, pending } = useAction(async () => {
+    setError(null);
+    try {
+      await api.post('/auth/password', { token, password });
+      rememberLogin(email);
+      setDone(true);
+    } catch (err) {
+      setErrors(fieldErrors(err));
+      focusFirstError();
+      setError(err instanceof ApiError ? err.message : '設定できませんでした');
+    }
+  });
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (pending) return;
     // 送信前に欄の下に理由を出す。入力した内容は消さない（UI-16）
     const local: Record<string, string> = {};
     if (password.length < 8) local.password = 'パスワードは8文字以上にしてください';
     if (password !== confirm) local.confirm = '確認用のパスワードが一致しません';
     setErrors(local);
     focusFirstError();
-    if (Object.keys(local).length) return;
-    setPending(true);
-    setError(null);
-    try {
-      await api.post('/auth/password', { token, password });
-      setDone(true);
-    } catch (err) {
-      setErrors(fieldErrors(err));
-      focusFirstError();
-      setError(err instanceof ApiError ? err.message : '設定できませんでした');
-    } finally {
-      setPending(false);
-    }
+    if (Object.keys(local).length === 0) void run();
   };
 
   const title = mode === 'invite' ? 'パスワードの設定' : '新しいパスワードの設定';
   if (done) {
     return (
       <AuthFrame title="設定しました">
-        <p>{mode === 'invite' ? '招待メールが届いたメールアドレスと、いま決めたパスワードでログインしてください。' : '新しいパスワードでログインしてください。'}</p>
+        <p>{email ? <><strong><MailText>{email}</MailText></strong> と、いま決めたパスワードでログインしてください。</> : '招待や再設定のメールが届いたメールアドレスと、いま決めたパスワードでログインしてください。'}</p>
         <a className="btn btn-primary btn-block" href="/login">
           ログイン画面へ
         </a>
@@ -306,9 +365,11 @@ export function SetPasswordPage({ api, mode, help }: { api: Api; mode: 'invite' 
     );
   }
   return (
-    <AuthFrame title={title} links={help && <div className="auth-help"><p>うまくいかないときは、教室にご連絡ください。</p>{help}</div>} description={mode === 'invite' ? 'ログインに使うパスワードを決めてください。メールアドレスは、招待メールが届いたものを使います。' : undefined}>
+    <AuthFrame title={title} links={help && <div className="auth-help"><p>うまくいかないときは、教室にご連絡ください。</p>{help}</div>} description={mode === 'invite' ? 'ログインに使うパスワードを決めてください。' : undefined}>
       <form className="stack" onSubmit={submit} noValidate>
         {error && <Warning live title={error} />}
+        {/* どのアドレスでログインするかを見せ、端末のパスワード帳にも、アドレスと一緒に覚えさせる */}
+        {email && <TextField label="ログインに使うメールアドレス" type="email" autoComplete="username" readOnly value={email} />}
         <PasswordField
           label="パスワード"
           hint="8文字以上"

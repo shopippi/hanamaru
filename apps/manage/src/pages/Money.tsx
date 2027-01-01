@@ -38,6 +38,7 @@ interface PaymentRow {
   paymentId: string;
   studentId: string;
   studentName: string;
+  phone: string | null;
   method: string;
   amount: number;
   status: string;
@@ -169,7 +170,15 @@ export function Payments() {
                             {p.paidAt && <span className="muted">{fmtDateTime(p.paidAt)}</span>}
                           </span>
                         ) : (
-                          <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
+                          <>
+                            <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
+                            {/* 連絡しないと進まない行だけ、電話を出す */}
+                            {(p.status === 'failed' || p.graceDaysLeft === 0) && p.phone && (
+                              <span className="list-meta">
+                                電話 <a href={`tel:${p.phone}`}>{p.phone}</a>
+                              </span>
+                            )}
+                          </>
                         )}
                       </td>
                       <td role="cell" data-m="action" className="right">
@@ -207,7 +216,8 @@ export function Payments() {
         studentName={target?.studentName ?? ''}
         what={target ? `${fmtMonth(target.month)}分の月謝` : ''}
         amount={target?.amount ?? null}
-        effect="記録すると、回数が付き、生徒に確認のメールが届きます。カードの請求が残っていれば取り消します。"
+        effect={['回数が付き、生徒に確認のメールが届きます。', ...(target?.method === 'card' ? ['カードの請求は取り消します。'] : [])]}
+        card={target?.method === 'card'}
         note={same.length > 0 ? `同じ金額の未払いが、${same.slice(0, 3).join('、')}${same.length > 3 ? `、ほか${same.length - 3}人` : ''}にもあります。生徒を取り違えていないか確かめてください。` : undefined}
         pending={cash.pending}
         onCancel={() => setTarget(null)}
@@ -305,7 +315,7 @@ function ChargeItems({ chargeId, title, onChanged }: { chargeId: string; title: 
               )}
             </li>
           ))}
-          <CashDialog open={!!target} studentName={target?.studentName ?? ''} what={title} amount={target?.amount ?? null} effect="" pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)} />
+          <CashDialog open={!!target} studentName={target?.studentName ?? ''} what={title} amount={target?.amount ?? null} effect={[]} pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)} />
         </ul>
       )}
     </Loadable>
@@ -395,7 +405,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
             <dd className="num">{dueDate && fmtDateKey(dueDate)}</dd>
           </div>
         </dl>
-        <p>作ったあとで、金額や生徒は直せません。生徒にメールは送らないので、別にお知らせください。</p>
+        <p>作ったあとで、金額や生徒は変更できません。生徒にメールは送らないので、別にお知らせください。</p>
       </ConfirmDialog>
     </Panel>
   );
@@ -409,7 +419,8 @@ export function Pricing() {
   const [revise, setRevise] = useState<{ courseId: string; name: string; current: number | null; amount: string; applyToExisting: boolean; effectiveMonth: string } | null>(null);
   // 料金の改定は、数字を入れたあとに、だれの月謝がいくらに変わるかをもう一度見せる
   const [revising, setRevising] = useState(false);
-  const students = useLoad(() => api.get<StudentRow[]>('/students?status=active'), []);
+  // 改定は、休会中の生徒にも当てはまる（再開したときの月謝になる）
+  const students = useLoad(() => api.get<StudentRow[]>('/students').then((l) => l.filter((s) => s.status === 'active' || s.status === 'suspended')), []);
   const run = useAction(async (fn: () => Promise<unknown>, message: string) => {
     try {
       await fn();
@@ -420,6 +431,11 @@ export function Pricing() {
     }
   });
   const num = (s: string) => Number(s.replace(/\D/g, ''));
+  const peopleOf = (courseId: string) => {
+    const all = (students.data ?? []).filter((s) => s.courseId === courseId);
+    const away = all.filter((s) => s.status === 'suspended').length;
+    return `${all.length}人${away > 0 ? `（休会中の${away}人を含む）` : ''}`;
+  };
   const [adding, setAdding] = useState<'package' | 'course' | null>(null);
   const number = (v: string) => v.replace(/\D/g, '');
   return (
@@ -638,7 +654,7 @@ export function Pricing() {
               </div>
               <div>
                 <dt>今の生徒</dt>
-                <dd>{revise.applyToExisting ? `${(students.data ?? []).filter((s) => s.courseId === revise.courseId).length}人が${fmtMonth(revise.effectiveMonth)}分から新しい料金` : '変わりません'}</dd>
+                <dd>{revise.applyToExisting ? `${peopleOf(revise.courseId)}が${fmtMonth(revise.effectiveMonth)}分から新しい料金` : '変わりません'}</dd>
               </div>
             </dl>
             {revise.applyToExisting && <p>生徒へのお知らせは送りません。別にお伝えください。</p>}
@@ -673,9 +689,9 @@ export function Pricing() {
               </div>
             </fieldset>
             {revise.applyToExisting && (
-              <MonthSelect label="適用する月" from={1} to={12} hint="この月の月謝から、新しい料金になります。" value={revise.effectiveMonth} onChange={(m) => setRevise({ ...revise, effectiveMonth: m })} />
+              <MonthSelect label="適用する月" from={1} to={12} hint="この月の月謝から、新しい料金になります" value={revise.effectiveMonth} onChange={(m) => setRevise({ ...revise, effectiveMonth: m })} />
             )}
-            <p className="small muted">入会セットの金額は変わりません。変えるときは、新しいセットを追加して、古いセットを非表示にしてください。</p>
+            <p className="small muted">入会セットの金額は変わりません。変更するときは、新しいセットを追加して、古いセットを非表示にしてください。</p>
           </div>
         )}
       </ConfirmDialog>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, RowsSkeleton, SaveBar, Segmented, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
@@ -181,10 +181,13 @@ function WeeklyEditor({
                             <select aria-label={`${at}のレッスンの種類`} className="select type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
                               {types.map((t) => (
                                 <option key={t.id} value={t.id}>
-                                  {typeOption(t.name)}
+                                  {t.name}
                                 </option>
                               ))}
                             </select>
+                            <span className="type-full" aria-hidden="true">
+                              {types.find((t) => t.id === r.lessonTypeId)?.name}
+                            </span>
                             {allowTrial && (
                               <label className="checkbox">
                                 <input type="checkbox" checked={r.forTrial} onChange={(e) => update(i, { forTrial: e.target.checked })} />
@@ -231,7 +234,7 @@ function WeeklyEditor({
                                 {r.startTime}〜{r.endTime}
                               </strong>
                               <span>
-                                {typeOption(lessonTypes.find((t) => t.id === r.lessonTypeId)?.name ?? '')}
+                                {lessonTypes.find((t) => t.id === r.lessonTypeId)?.name}
                                 {r.forTrial && '（体験専用）'}
                               </span>
                             </li>
@@ -240,10 +243,10 @@ function WeeklyEditor({
                       <button
                         type="button"
                         className="link-btn"
-                        aria-label={`${WEEKDAY_LABELS[wd]}曜日の時間を直す`}
+                        aria-label={`${WEEKDAY_LABELS[wd]}曜日の時間を編集する`}
                         onClick={() => (setEditing([...editing, wd]), focusSoon(() => document.querySelector<HTMLElement>(`[data-wd="${wd}"] input`)))}
                       >
-                        直す
+                        編集する
                       </button>
                     </dd>
                   </div>
@@ -281,9 +284,6 @@ function WeeklyEditor({
   );
 }
 
-/** 選ぶ欄での名前。「ポピュラーピアノ（オンライン）60分」を、狭くて途中で切れても見分けられる順にする */
-const typeOption = (name: string) => name.replace(/^(.+?)（(対面|オンライン)）\s*/, '$2 $1 ');
-
 /** 1日の時間帯を、開始・終了・レッスンの種類で編集する */
 function DayWindowRows({
   windows,
@@ -311,10 +311,13 @@ function DayWindowRows({
           <select aria-label={`時間帯${i + 1}のレッスンの種類`} className="select type" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
             {types.map((t) => (
               <option key={t.id} value={t.id}>
-                {typeOption(t.name)}
+                {t.name}
               </option>
             ))}
           </select>
+          <span className="type-full" aria-hidden="true">
+            {types.find((t) => t.id === w.lessonTypeId)?.name}
+          </span>
           {allowTrial && (
             <label className="checkbox">
               <input type="checkbox" checked={w.forTrial} onChange={(e) => update(i, { forTrial: e.target.checked })} />
@@ -372,6 +375,13 @@ function CalendarEditor({
     return () => onDirty(false);
   }, [dirty, onDirty]);
   const open = (date: string | null, windows: AvDayWindow[] = []) => (setPicked(date), setDraft(windows), setSaved(windows));
+  // スマホでは、時間の欄がカレンダーの下に隠れる。選んだ日の見出しが見えるところまで送る
+  const panel = useRef<HTMLDivElement>(null);
+  const showPanel = () =>
+    requestAnimationFrame(() => {
+      const top = panel.current?.getBoundingClientRect().top ?? 0;
+      if (top > window.innerHeight * 0.6) panel.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
   const [pending, setPending] = useState<{ input: AvDayInput; affected: AvResult['affected'] } | null>(null);
 
   const submit = useAction(async (input: AvDayInput, confirm: boolean) => {
@@ -420,7 +430,7 @@ function CalendarEditor({
                 isSelected={(d) => d === picked}
                 isMuted={(d) => (byDate.get(d)?.school.length ?? 0) === 0}
                 describeDay={describe}
-                onPick={(d) => d !== picked && okToDiscard(dirty) && open(d, byDate.get(d)?.windows ?? [])}
+                onPick={(d) => d !== picked && okToDiscard(dirty) && (open(d, byDate.get(d)?.windows ?? []), showPanel())}
                 renderDay={(d) => {
                   const x = byDate.get(d);
                   if (!x) return null;
@@ -445,11 +455,12 @@ function CalendarEditor({
               />
               {/* 略して書いているスマホでだけ、読み方を説明する */}
               <p className="cal-legend">
-                {cal.days.some((x) => x.windows.length > 0) && <span className="cal-short">数字: 空いている時間（時）</span>}
-                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">件: 予約の数</span>}
+                {cal.days.some((x) => x.windows.length > 0) && <span className="cal-short">マスの時刻は、空いている時間です</span>}
+                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">「件」は予約の数です</span>}
               </p>
             </div>
-            <Panel title={day ? fmtDateKey(day.date) : '日ごとの空き時間'}>
+            <div ref={panel} className="pick-target">
+            <Panel title={<span aria-live="polite">{day ? fmtDateKey(day.date) : '日ごとの空き時間'}</span>}>
               {!day ? (
                 <p>カレンダーの日付を押すと、その日だけの空き時間を決められます。</p>
               ) : (
@@ -468,7 +479,7 @@ function CalendarEditor({
                   {draft.length === 0 && <p className="small secondary">時間帯がないまま保存すると、この日は空いていない日になります。</p>}
                   <div className="stack-sm">
                     <Button block onClick={() => void submit.run({ date: day.date, windows: draft }, false)} pending={submit.pending}>
-                      この日の空き時間を保存する
+                      <span>この日の空き時間を<wbr />保存する</span>
                     </Button>
                     {draft.length > 0 && (
                       <Button variant="secondary" block onClick={() => void submit.run({ date: day.date, windows: [] }, false)} disabled={submit.pending}>
@@ -484,6 +495,7 @@ function CalendarEditor({
                 </div>
               )}
             </Panel>
+            </div>
             <ConfirmDialog
               open={!!pending}
               title="予約が入っている時間帯があります"

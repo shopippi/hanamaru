@@ -45,15 +45,17 @@
 
   /* 文字の大きさ。太さは 400 と 700 の2つだけ（端末の書体で差が確かに出るもの） */
   --t-xs: 0.75rem; /* 12 */
-  --t-sm: 0.8125rem; /* 13 */
-  --t-base: 0.9375rem; /* 15 */
-  --t-md: 1rem; /* 16 */
+  --t-sm: 0.875rem; /* 14 補足 */
+  --t-base: 1rem; /* 16 本文 */
+  --t-md: 1rem; /* 16 小見出し（太字） */
   --t-lg: 1.125rem; /* 18 */
   --t-xl: 1.5rem; /* 24 */
 
   /* 日本でなじみのあるゴシック体（UI-03）。英数字も同じ書体でそろえる。
      iPhone・Mac: ヒラギノ角ゴ / Windows: メイリオ / Android: Noto Sans JP（端末の標準） */
   --font: 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Meiryo', 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif;
+  /* ロゴと同じ明朝。写真のない講師の1文字にだけ使う */
+  --mincho: 'Hiragino Mincho ProN', 'Yu Mincho', 'YuMincho', 'Noto Serif JP', 'Noto Serif CJK JP', serif;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
   color-scheme: light;
@@ -86,13 +88,20 @@ body {
   /* 長い URL や英数字の続きが枠からはみ出さないように折り返す */
   overflow-wrap: anywhere;
 }
-/* 画面を移ったとき、ここから読み上げる（枠は出さない） */
 /* 保存の帯が付いてくるあいだは、その分も空ける */
 html:has(.save-bar.changed) {
   scroll-padding-bottom: calc(var(--tabbar-h, 58px) + 142px);
 }
-#main:focus {
+/* 画面を移ったとき、ここから読み上げる（枠は出さない） */
+#main:focus,
+h1:focus {
   outline: none;
+}
+/* 確認の窓や引き出しを開いているあいだは、後ろの画面を動かさない */
+@media (max-width: 899px) {
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
 }
 .skip-link {
   position: absolute;
@@ -147,7 +156,7 @@ summary,
   text-wrap: pretty;
 }
 /* 1行に十数文字しか入らない幅では、行の端まで詰めて組む（言葉の切れ目で折ると、半分しか入らない行ができる） */
-@container place (max-width: 19rem) {
+@container place (max-width: 20rem) {
   p,
   li,
   dt,
@@ -167,6 +176,14 @@ summary,
 .summary dd {
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+/* 文字をとても大きくして1行に十数文字も入らないときは、名前も行の端まで詰める（「、」だけが次の行に落ちない） */
+@container place (max-width: 14rem) {
+  .list-title,
+  .rows-sub,
+  .summary dd {
+    word-break: normal;
+  }
 }
 /* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
 .prose-text {

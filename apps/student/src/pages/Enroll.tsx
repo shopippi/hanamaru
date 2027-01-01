@@ -118,7 +118,7 @@ export function Enroll() {
                     ))}
                   </div>
                 )}
-                <p className="small muted">現金でのお支払いをご希望の方は、教室にご相談ください。</p>
+                <p className="small muted">現金でのお支払いをご希望の方は、教室にご連絡ください。</p>
                 <Contact />
               </fieldset>
               <section className="stack-sm" aria-labelledby="terms-title">
@@ -150,7 +150,7 @@ export function Enroll() {
                   {o.terms.changeDeadlineHours > 0 && (
                     <div>
                       <dt>日時の変更</dt>
-                      <dd>レッスンの{o.terms.changeDeadlineHours}時間前まで、変更できます。</dd>
+                      <dd>レッスンの{o.terms.changeDeadlineHours}時間前まで変更できます。</dd>
                     </div>
                   )}
                   <div>

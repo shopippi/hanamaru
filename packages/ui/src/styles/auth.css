@@ -94,6 +94,9 @@
   margin: calc(-1 * var(--s2)) 0 var(--s5);
   color: var(--text-muted);
 }
+.auth-description > p + p {
+  margin-top: var(--s2);
+}
 .auth-links {
   margin-top: var(--s2);
 }

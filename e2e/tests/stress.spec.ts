@@ -61,7 +61,7 @@ const SCREENS: Screen[] = [
   ['講師 記録', STAFF, '/', 'teacher', (p) => p.locator('a[href*="/record"]').first().click()],
   ['講師 空き時間', STAFF, '/availability', 'teacher', (p) => p.locator('.cal-day:enabled').nth(3).click()],
   ['講師 毎週の基本', STAFF, '/availability', 'teacher', click('button', /^毎週/)],
-  ['講師 毎週の基本を直す', STAFF, '/availability', 'teacher', async (p) => (await click('button', /^毎週/)(p), await click('button', '月曜日の時間を直す')(p))],
+  ['講師 毎週の基本を直す', STAFF, '/availability', 'teacher', async (p) => (await click('button', /^毎週/)(p), await click('button', '月曜日の時間を編集する')(p))],
   ['講師 レビュー', STAFF, '/reviews', 'teacher'],
   ['講師 プロフィール', STAFF, '/profile', 'teacher'],
   ['管理 ホーム', MANAGE, '/', 'admin'],
@@ -86,7 +86,12 @@ const SCREENS: Screen[] = [
     await p.getByRole('button', { name: '内容を確かめる' }).click();
     await p.getByRole('dialog').waitFor();
   }],
-  ['管理 予約の取り消し', MANAGE, '/calendar', 'admin', click('button', '取り消す')],
+  ['管理 予約の取り消し', MANAGE, '/calendar', 'admin', async (p) => {
+    // 広い画面では週の表から選ぶ
+    await p.locator('.wg-item, .res-row').first().waitFor();
+    if (await p.locator('.wg-item').count()) await p.locator('.wg-item').last().click();
+    await click('button', '取り消す')(p);
+  }],
   ['管理 生徒', MANAGE, '/students', 'admin'],
   ['管理 生徒の登録', MANAGE, '/students', 'admin', async (p) => (await click('button', '生徒を登録')(p), await click('button', /^登録して招待/)(p))],
   ['管理 CSV', MANAGE, '/students', 'admin', click('button', 'CSVで登録')],
@@ -94,8 +99,8 @@ const SCREENS: Screen[] = [
   ['管理 基本情報の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '基本情報を編集する')(p))],
   ['管理 回数の調整', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '回数を調整する')(p))],
   ['管理 備考の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '備考を編集する')(p))],
-  ['管理 ログインメールの変更', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', 'ログインメールを変える')(p))],
-  ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '状態を変える')(p), await p.getByLabel('新しい状態').selectOption('suspended'))],
+  ['管理 ログインメールの変更', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', 'ログインメールを変更する')(p))],
+  ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '状態を変更する')(p), await p.getByLabel('新しい状態').selectOption('suspended'))],
   ['管理 コース変更の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '基本情報を編集する')(p), await p.getByLabel('月額コース').selectOption({ index: 1 }), await p.getByLabel('支払い方法').selectOption('cash'), await p.getByRole('button', { name: '保存する', exact: true }).click())],
   ['管理 生徒の現金の記録', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '現金の入金を記録する')(p))],
   ['管理 承認待ち', MANAGE, '/students?pending=1', 'admin', (p) => p.locator('tbody a').first().click()],
@@ -150,13 +155,13 @@ const DATA: Screen[] = [
   ['退会の予定', STUDENT, '/', 'parent', sees(/から退会となります/), patch(HOME, (h) => ({ ...h, student: { ...h.student, scheduledStatus: 'withdrawn', scheduledStatusAt: '2027-02-01T00:00:00+09:00' } }))],
   ['翌年の予約', STUDENT, '/', 'parent', sees(/2028年1月5日/), patch(HOME, (h) => ({ ...h, nextReservation: { ...h.nextReservation, startsAt: '2028-01-05T16:00:00+09:00', endsAt: '2028-01-05T17:00:00+09:00', status: 'pending' } }))],
   ['きょうだい5人', STUDENT, '/', 'parent', undefined, patch(/\/api\/students$/, (l) => [...l, ...many(4, (i) => ({ id: `s${i}`, name: i ? `山田 ${'二三四'[i - 1]}郎` : LONG, status: 'active' }))])],
-  ['講師6人の予約', STUDENT, '/book', 'parent', click('button', '講師やレッスンを変える'), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
+  ['講師6人の予約', STUDENT, '/book', 'parent', click('button', '講師やレッスンを変更する'), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
   ['講師6人', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').nth(2).click(), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG, instruments: many(8, () => 'アコースティックギター'), career: '経歴が長い場合の確認です。'.repeat(40), message: '🎹🎸 ＡＢＣ１２３ '.repeat(12) }))])],
   ['予約が1件もない', STUDENT, '/reservations', 'parent', sees('予約はまだありません'), patch(/\/api\/.*reservations$/, () => [])],
   ['レビュー50件', STAFF, '/reviews', 'teacher', undefined, patch(/\/api\/.*reviews$/, () => ({ unread: 25, reviews: many(50, (i) => ({ id: `r${i}`, authorName: i % 5 ? '佐藤 結衣' : LONG, body: i % 3 ? '楽しかったです😊' : `${'とても丁寧に教えていただきました。'.repeat(12)}https://example.test/a/very/long/url/without/any/break/points`, createdAt: '2026-12-30T10:00:00+09:00', edited: i % 4 === 0, checked: i % 2 === 0 })) }))],
   ['生徒200人', MANAGE, '/students', 'admin', undefined, patch(/\/api\/students\?/, (l) => many(200, (i) => ({ ...l[i % l.length], id: `s${i}`, name: i % 7 ? l[i % l.length].name : LONG, guardianName: i % 7 ? l[i % l.length].guardianName : LONG })))],
   ['入金200件', MANAGE, '/payments', 'admin', undefined, patch(/\/api\/payments\?/, (l) => many(200, (i) => ({ ...l[i % l.length], id: `p${i}`, studentName: i % 7 ? l[i % l.length].studentName : LONG })))],
-  ['取り消しの多い週', MANAGE, '/calendar', 'admin', (p) => p.locator('.gone-row').first().waitFor(), patch(/\/api\/reservations\?/, (l) => l.map((r, i) => (i % 2 ? r : { ...r, status: 'cancelled', studentName: i % 4 ? r.studentName : LONG, cancelKind: ['student_late', 'school', 'teacher', 'admin'][(i / 2) % 4] })))],
+  ['取り消しの多い週', MANAGE, '/calendar', 'admin', (p) => p.locator('.gone-row').first().waitFor(), patch(/\/api\/reservations\?/, (l) => l.map((r: any, i: number) => (i % 2 ? r : { ...r, status: 'cancelled', studentName: i % 4 ? r.studentName : LONG, cancelKind: ['student_late', 'school', 'teacher', 'admin'][(i / 2) % 4] })))],
   ['何もないダッシュボード', MANAGE, '/', 'admin', sees('対応が必要なことはありません'), patch(/\/api\/dashboard/, (d) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Array.isArray(v) ? [] : v && typeof v === 'object' && k !== 'teacherStats' ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, typeof b === 'number' ? 0 : Array.isArray(b) ? [] : b])) : v])))],
 ];
 const DATA_CASES: Case[] = [

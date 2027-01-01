@@ -24,7 +24,7 @@ test('AV-01 講師の空き時間の画面', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '毎週の基本の空き時間' })).toBeVisible();
   // ふだんは読むだけ。直したい曜日だけを開く
   await expect(page.getByLabel(/の開始$/)).toHaveCount(0);
-  await page.getByRole('button', { name: '月曜日の時間を直す' }).click();
+  await page.getByRole('button', { name: '月曜日の時間を編集する' }).click();
   await expect(page.getByRole('button', { name: '保存する' })).toBeDisabled();
 });
 

@@ -29,6 +29,10 @@ const CANCEL_LEAD: Record<CancelStory, string> = {
   退会: '退会のため、次のレッスンの予約を取り消しました。',
 };
 
+/** 教室か講師の都合で休みになった。本人の操作の控えと取り違えないよう、件名で日付と「お休み」を伝える */
+const off = (story: CancelStory) => story === 'school' || story === 'teacher';
+const offSubject = (r: R, what: string) => `${formatJa(r.startsAt, false)}の${what}がお休みになりました`;
+
 export const messages = {
   reservationConfirmed: (r: R, pending: boolean): Message => ({
     subject: subject(pending ? '仮予約を受け付けました' : 'レッスンの予約が確定しました'),
@@ -49,14 +53,17 @@ export const messages = {
   }),
   /** credits: 回数がどうなったか。お支払いの前の月や休会・退会のように、使える回数が変わらないときは別の一文か、何も書かない */
   reservationCancelled: (r: R, story: CancelStory, credits: string | null): Message => ({
-    subject: subject(story === 'rejected' ? 'ご希望の日時で予約をお取りできませんでした' : 'レッスンの予約をキャンセルしました'),
+    subject: subject(story === 'rejected' ? 'ご希望の日時で予約をお取りできませんでした' : off(story) ? offSubject(r, 'レッスン') : story === 'student' ? 'レッスンの予約をキャンセルしました' : 'レッスンの予約を取り消しました'),
     body: `${dear(r)}${CANCEL_LEAD[story]}\n\n` + lesson(r) + (credits ? `\n\n${credits}` : '') + SIGNATURE,
   }),
   trialCancelled: (r: R, story: CancelStory): Message => ({
-    subject: subject('体験レッスンの予約をキャンセルしました'),
+    subject: subject(off(story) ? offSubject(r, '体験レッスン') : '体験レッスンの予約を取り消しました'),
+    // 申し込んだ方の希望で日時を決め直すときにも届くので、休講と講師の都合のほかは、おわびも理由も書かない
     body:
-      `${dear(r)}${story === 'teacher' ? '講師の都合により' : '教室の都合により'}、次の体験レッスンはお休みになりました。予約は取り消しています。\n` +
-      `ご迷惑をおかけし申し訳ありません。日程の調整は教室からご連絡します。\n\n` +
+      dear(r) +
+      (off(story)
+        ? `${story === 'teacher' ? '講師の都合により' : '教室の都合により'}、次の体験レッスンはお休みになりました。予約は取り消しています。\nご迷惑をおかけし申し訳ありません。新しい日時は、教室からご連絡します。\n\n`
+        : '次の体験レッスンの予約を取り消しました。新しい日時は、教室からあらためてご連絡します。\n\n') +
       lesson(r) +
       SIGNATURE,
   }),

@@ -36,7 +36,7 @@ export function mergeRanges(list: readonly { startTime: string; endTime: string 
 
 /** マスの中の1行。スマホでは短い書き方（short）を出す。short を渡さなければ、広いマスにだけ出す。count は予約の件数（下の端に太字） */
 export function CalLine({ full, short, count, time }: { full: string; short?: string; count?: boolean; time?: boolean }) {
-  // 入りきらないときは「〜」のあとで折り返す（数字の途中で切らない）
+  // 広いマスでは「〜」のあとで折り返してよい。狭いマスの短い書き方は折り返さず、入らなければ始まりだけにする
   const text = (s: string) => s.split(/(?<=〜)/).map((part, i) => (
     <Fragment key={i}>
       {i > 0 && <wbr />}
@@ -46,14 +46,14 @@ export function CalLine({ full, short, count, time }: { full: string; short?: st
   return (
     <span className={count ? 'cal-line count' : time ? 'cal-line time' : 'cal-line'}>
       <span className="cal-full">{text(full)}</span>
-      {short && <span className="cal-short">{text(short)}</span>}
+      {short && <span className="cal-short">{short}</span>}
     </span>
   );
 }
 
 /**
- * マスの中の時間帯。スマホでは2行まで（3つ以上は「ほか2」）、パソコンでは2つまで。
- * 文字を大きくして時刻が入らなくなったら、mini（「空き」「受付」）だけにする。くわしい時刻は、日を選ぶと大きく出る
+ * マスの中の時間帯。スマホでは1つめと「ほか1」、パソコンでは2つまで。
+ * 時刻が入らなくなったら始まりだけ（「15〜」）、それも入らなければ mini（「空き」「受付」）だけにする。くわしい時刻は、日を選ぶと大きく出る
  */
 export function CalTimes({ spans, mini }: { spans: readonly { startTime: string; endTime: string }[]; mini: string }) {
   const range = (s: { startTime: string; endTime: string }) => <CalLine key={s.startTime} time full={`${s.startTime}〜${s.endTime}`} short={hourRange(s.startTime, s.endTime)} />;
@@ -61,9 +61,12 @@ export function CalTimes({ spans, mini }: { spans: readonly { startTime: string;
   return (
     <>
       {range(spans[0]!)}
-      {spans.length === 2 && range(spans[1]!)}
+      {spans.length === 2 && <CalLine time full={`${spans[1]!.startTime}〜${spans[1]!.endTime}`} short="ほか1" />}
       {spans.length > 2 && <CalLine time full={`ほか${spans.length - 1}つ`} short={`ほか${spans.length - 1}`} />}
-      <span className="cal-line mini">{mini}</span>
+      <span className="cal-line mini">
+        <span className="cal-from">{shortTime(spans[0]!.startTime)}〜</span>
+        <span className="cal-word">{mini}</span>
+      </span>
     </>
   );
 }
@@ -95,7 +98,7 @@ export function MonthCalendar({
   busy?: boolean;
 }) {
   // 文字を大きくして時刻がマスに入らないときは、「空き」とだけ書く
-  const tight = useTight<HTMLDivElement>('.cal-line.time > span, .cal-day-num');
+  const tight = useTight<HTMLDivElement>('.cal-line.time > span, .cal-day-num, .cal-from');
   const dates = datesOfMonth(month);
   const lead = weekdayOfKey(dates[0]!);
   const tail = (7 - ((lead + dates.length) % 7)) % 7;

@@ -25,15 +25,14 @@ function WeekSkeleton() {
 /** 終わったのに、まだ記録がないレッスン */
 const needsRecord = (l: Lesson, now: Date) => !!l.studentId && l.status !== 'pending' && !l.hasRecord && l.attendance !== 'no_show' && new Date(l.endsAt) <= now;
 
-/** 記録への入り口。「書く」はボタン、「見る・直す」は文字にする */
+/** 記録への入り口。「書く」はボタン、済んだものは文字にする */
 function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   const now = new Date();
   // まだ始まっていないレッスンには出さない
   if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
   return (
-    // 欠席のレッスンは、書かなくてもよいので控えめにする
-    <Link className={lesson.hasRecord ? 'link-btn' : lesson.attendance === 'no_show' ? 'link-btn quiet' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
-      {lesson.hasRecord ? '記録を見る・直す' : '記録を書く'}
+    <Link className={lesson.hasRecord ? 'link-btn' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
+      {lesson.hasRecord ? '記録を見る' : '記録を書く'}
       <span className="visually-hidden">
         （{lesson.studentName}さん {fmtDate(lesson.startsAt)}）
       </span>

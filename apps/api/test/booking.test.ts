@@ -213,6 +213,22 @@ describe('RS-04 / RS-05 キャンセル・変更の締切', () => {
     expect(row!.cancelKind).toBe('student_late');
   });
 
+  test('これまでの予約に、回数が戻ったかどうかが付く。時間割の枠には、変更とキャンセルの締切が付く', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    const at = (startsAt: Date) => bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt });
+    const slot = (await slotsForStudent(f.ctx, actor, student.id, f.teacherA.teacher.id, '2026-10-22', '2026-10-22')).find((s) => s.startsAt.getTime() === THU.getTime());
+    expect(slot).toMatchObject({ changeDeadline: jst('2026-10-21', '15:00'), cancelDeadline: jst('2026-10-21', '20:00') });
+    const early = await at(THU);
+    const late = await at(jst('2026-10-22', '16:00'));
+    await cancelAsStudent(f.ctx, actor, early.id);
+    f.clock.now = jst('2026-10-22', '09:00');
+    await cancelAsStudent(f.ctx, actor, late.id);
+    const list = await reservationsOfStudent(f.ctx, actor, student.id);
+    expect(list.find((r) => r.id === early.id)).toMatchObject({ refunded: true });
+    expect(list.find((r) => r.id === late.id)).toMatchObject({ refunded: false });
+  });
+
   test('無断欠席でも、予約時に使った回数は戻らない', async () => {
     const f = await setup();
     const { student, actor } = await f.mkStudent('太郎', { credits: 4 });

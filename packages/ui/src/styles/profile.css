@@ -12,7 +12,8 @@
   place-items: center;
   background: var(--cell);
   color: var(--accent);
-  font-weight: 700;
+  font-family: var(--mincho);
+  font-weight: 400;
   line-height: 1;
 }
 .profile-photo-edit {
@@ -74,6 +75,39 @@
 }
 .accordion[data-open] .accordion-chevron {
   transform: rotate(180deg);
+}
+/* 開いたときの写真。スマホでは幅いっぱい、幅があれば左の列に置く。見出しの小さな写真は、重ねて出さない */
+.teacher-profile {
+  display: grid;
+  gap: var(--s5);
+  align-items: start;
+}
+.teacher-portrait {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  object-position: 50% 25%;
+  border-radius: var(--radius-sm);
+}
+.accordion[data-open][data-photo] .accordion-trigger > .profile-photo {
+  display: none;
+}
+@container place (min-width: 36rem) {
+  /* 右にレビューが並んで狭いときは、写真を文の上に置く */
+  .teacher-profile.with-photo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s5) var(--s6);
+  }
+  .teacher-profile.with-photo > .stack {
+    flex: 1 1 22rem;
+  }
+  .teacher-portrait {
+    flex: none;
+    width: 240px;
+    aspect-ratio: 1;
+  }
 }
 /* 押すと下へ滑らかに伸びる */
 .accordion-body {

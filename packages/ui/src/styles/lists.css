@@ -5,10 +5,9 @@
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
-  padding: 2px;
-  border: 1px solid var(--field);
+  padding: 3px;
   border-radius: var(--radius);
-  background: var(--paper);
+  background: var(--disabled);
 }
 .segmented button {
   flex: 1 1 auto;
@@ -26,12 +25,18 @@
   font-size: var(--t-base);
   font-weight: 400;
   line-height: 1.35;
-  color: var(--ink);
+  color: var(--text-muted);
   cursor: pointer;
 }
 .segmented button[aria-pressed='true'] {
-  background: var(--cell);
+  background: var(--paper);
   border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+/* まだどちらも選んでいないとき（出欠）。押せないように見えないよう、どちらも白い札にする */
+.segmented:not(:has([aria-pressed='true'])) button {
+  background: var(--paper);
   color: var(--accent);
   font-weight: 700;
 }
@@ -40,7 +45,7 @@
 }
 @media (hover: hover) {
   .segmented button:hover:not([aria-pressed='true'], [aria-disabled='true']) {
-    background: var(--wash);
+    color: var(--accent);
   }
 }
 .segmented button:focus-visible {
@@ -277,13 +282,18 @@ a.list-row {
 .reservation-limit {
   font-size: var(--t-sm);
   line-height: 1.6;
-  color: var(--text-muted);
 }
 /* 締切の日時は、収まるあいだは途中で折り返さない */
 .reservation-limit .nowrap {
   display: inline-block;
   max-width: 100%;
   white-space: normal;
+}
+/* これまでの予約の、回数の扱い（「回数は戻りました」「1回使用」） */
+.past-result {
+  flex: none;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
 }
 /* 予約一覧。パソコンでは、これからの予約の右に、これまでの予約を置く */
 .list-cols {
@@ -303,237 +313,6 @@ a.list-row {
 }
 .history[open] > summary {
   border-bottom: 1px solid var(--rule-soft);
-}
-
-/* --- 表 --------------------------------------------------------------------- */
-
-.table-wrap {
-  overflow-x: auto;
-}
-table.table {
-  width: 100%;
-  border-collapse: collapse;
-  border-bottom: 1px solid var(--rule);
-  font-size: 0.875rem;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-.table th,
-.table td {
-  text-align: left;
-  padding: 10px 24px 10px 0;
-  vertical-align: middle;
-}
-.table th:last-child,
-.table td:last-child {
-  padding-right: 0;
-}
-.table td {
-  height: 48px;
-  border-top: 1px solid var(--rule-soft);
-}
-.table th {
-  height: 40px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--rule);
-  font-size: var(--t-sm);
-  font-weight: 400;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-.table .right,
-.table td.num,
-.table th.num {
-  text-align: right;
-  white-space: nowrap;
-}
-/* 中身の幅だけの列 */
-.table .fit {
-  width: 1%;
-  white-space: nowrap;
-}
-.table a {
-  font-weight: 700;
-}
-.table td:first-child {
-  min-width: 8em;
-}
-@media (hover: hover) {
-  .table tbody tr:hover td {
-    background: var(--wash);
-  }
-}
-.table-caption {
-  caption-side: top;
-  text-align: left;
-  padding: 0 0 var(--s2);
-  font-size: var(--t-sm);
-  color: var(--text-muted);
-}
-.table-caption strong {
-  margin-right: var(--s3);
-  color: var(--ink);
-}
-/*
- * 置いた場所が狭いか、文字が大きいときは、表を横に送らせず、1件を数行に積む（MB-09）。
- *   <table class="table rows-sm"><tr role="row"><td role="cell" data-m="title|end|full|action" data-label="電話">
- *   title: 1行目の左（太字） / end: 1行目の右 / full: 次の行（data-label があれば前に付ける） / action: 最後の行 / hide: 出さない
- */
-@container place (max-width: 36rem) {
-  .table.rows-sm,
-  .table.rows-sm tbody {
-    display: block;
-  }
-  .table.rows-sm .table-caption {
-    display: block;
-  }
-  .table.rows-sm tbody {
-    border-top: 1px solid var(--rule);
-  }
-  /* 見出しの罫線のすぐ下では、線を重ねない */
-  .panel-header + .panel-body > .table.rows-sm tbody {
-    border-top: 0;
-  }
-  .table.rows-sm thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .table.rows-sm tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px var(--s3);
-    align-items: baseline;
-    padding: var(--s3) 0;
-  }
-  .table.rows-sm tbody tr + tr {
-    border-top: 1px solid var(--rule-soft);
-  }
-  .table.rows-sm td {
-    display: block;
-    grid-column: 1 / -1;
-    width: auto;
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-    white-space: normal;
-  }
-  .table.rows-sm td:empty,
-  .table.rows-sm td[data-m='hide'] {
-    display: none;
-  }
-  .table.rows-sm td[data-m='title'] {
-    grid-area: 1 / 1;
-    font-size: var(--t-base);
-    font-weight: 700;
-  }
-  .table.rows-sm td[data-m='end'] {
-    grid-area: 1 / 2;
-    text-align: right;
-  }
-  /* 操作のある行。1行目に名前と金額、2行目に残りと操作。入りきらなければ折り返す */
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-  }
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline)::before {
-    content: '';
-    order: -1;
-    flex: 0 0 100%;
-  }
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='title'] {
-    order: -2;
-    flex: 1 1 60%;
-  }
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='end'] {
-    order: -2;
-  }
-  .table.rows-sm td[data-m='action'] {
-    margin-top: var(--s2);
-    margin-left: auto;
-    text-align: right;
-  }
-  .table.rows-sm td[data-label]::before {
-    content: attr(data-label) '\3000';
-    color: var(--text-muted);
-  }
-  /* 行のどこを押しても開ける一覧（生徒）。電話だけは、その上に重ねて別に押せる */
-  .table.rows-sm .row-link {
-    position: relative;
-  }
-  .table.rows-sm .row-link td[data-m='title'] a::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-  }
-  .table.rows-sm .row-link a[href^='tel:'] {
-    position: relative;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
-.table td .list-meta {
-  font-weight: 400;
-}
-/* 料金の2つの表。上下で列の位置をそろえる */
-@container place (min-width: 36rem) {
-  .table.prices {
-    table-layout: fixed;
-  }
-  .table.prices th:nth-last-child(-n + 4) {
-    width: 9rem;
-  }
-  .table.prices th:first-child {
-    width: auto;
-  }
-}
-/* 列の少ない表（講師別のレッスン数）は、もっと狭くなるまで表のまま出す */
-@container place (min-width: 20rem) {
-  .table.rows-sm.few {
-    display: table;
-  }
-  .table.rows-sm.few thead {
-    display: table-header-group;
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-  }
-  .table.rows-sm.few tbody {
-    display: table-row-group;
-    border-top: 0;
-  }
-  .table.rows-sm.few tr {
-    display: table-row;
-  }
-  .table.rows-sm.few :is(td, th) {
-    display: table-cell;
-    padding: 10px 12px 10px 0;
-    border-top: 1px solid var(--rule-soft);
-    white-space: normal;
-  }
-  .table.rows-sm.few thead th {
-    border-top: 0;
-  }
-  .table.rows-sm.few td.num {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .table.rows-sm.few :is(td, th):last-child {
-    padding-right: 0;
-  }
-  .table.rows-sm.few td[data-label]::before {
-    content: none;
-  }
 }
 
 .list-title .badge-strong,
@@ -560,32 +339,27 @@ table.table {
   padding-top: var(--s2);
 }
 
-/* 短い語（状態・方法）が1文字だけ次の行に落ちないようにする */
-@container place (min-width: 36rem) {
-  .table .short {
-    white-space: nowrap;
-  }
-}
-.table td[data-m='title'] a {
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-/* 一覧の名前と電話番号は、薄い下線で押せることを示す（並んでもうるさくならない濃さ） */
+/*
+ * 一覧と表の、開ける名前。濃紺の太字で押せることを示し、線は触れたときだけ出す（並ぶと、線ばかりが目立つ）。
+ * 触れて確かめられない端末では、うすい下線を残す
+ */
 .list-title a,
 a.list-title,
 .table a {
-  text-decoration-color: var(--field);
+  text-decoration-color: transparent;
 }
 .table td:not(:first-child) a {
   font-weight: 400;
 }
-@media (hover: hover) {
-  .list-title a:hover,
-  a.list-title:hover,
-  .table a:hover {
-    text-decoration-color: currentColor;
+@media (hover: none) {
+  .list-title a,
+  a.list-title,
+  .table a {
+    text-decoration-color: var(--field);
   }
+}
+:is(.list-title a, a.list-title, .table a):is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
 }
 
 /* 名前のリンク。行の高さは変えずに、押せる高さを広げる（UI-04） */
@@ -623,14 +397,71 @@ a.list-title,
   overflow-wrap: anywhere;
 }
 
-/* 幅の足りない表は、この枠の中だけを横に送る */
-.table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-}
 .seg-note {
   display: block;
   font-size: var(--t-xs);
   font-weight: 400;
   line-height: 1.4;
+}
+
+/* --- 予約の1行（管理の予約、講師の担当レッスン） ------------------------------------------ */
+
+/* 狭い場所では「時刻と操作」「だれ」の2段にする */
+.res-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s1) var(--s4);
+}
+.res-row .time-cell {
+  min-width: 0;
+}
+.res-row > .list-row-main {
+  order: 3;
+  flex: 1 0 100%;
+}
+.res-row > .res-actions {
+  order: 2;
+  margin-left: auto;
+}
+/* ボタンが2つ以上並ぶとき（出欠と取り消し）は、名前の下に置く */
+.res-row > .res-actions:has(> :nth-child(2)) {
+  order: 4;
+  flex: 1 0 100%;
+  justify-content: space-between;
+}
+.res-row > .res-actions:has(> .btn + .btn) {
+  justify-content: flex-start;
+  gap: var(--s2);
+}
+/* 操作が1つだけの行が、ほかの行より間延びしないようにする（押せる高さは保つ） */
+.res-row > .res-actions > .link-btn:only-child {
+  margin-block: -10px;
+}
+/* 幅があれば、時刻・名前・講師と種類・操作を列でそろえ、1日の予約を多く見せる */
+@container place (min-width: 32rem) {
+  .list > li.res-row {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+    gap: 0 var(--s4);
+    align-items: baseline;
+  }
+  .res-row > .list-row-main,
+  .res-row > .res-actions,
+  .res-row > .res-actions:has(> :nth-child(2)) {
+    order: 0;
+    justify-content: flex-end;
+  }
+}
+@container place (min-width: 50rem) {
+  .list > li.res-row {
+    grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  }
+  .res-row > .list-row-main {
+    display: grid;
+    grid-column: 2 / 4;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+  }
 }

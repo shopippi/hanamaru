@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AuthFrame, Button, LoginPage, TextField, Warning } from '@hanamaru/ui';
+import { AuthFrame, Button, LoginPage, TextField, Warning, focusSoon, useAction } from '@hanamaru/ui';
 import { api } from '../api.js';
 
 // 管理者のログイン。二段階認証（AU-06）: 初回は認証アプリの登録、2回目以降は6桁の確認コード
@@ -20,42 +20,40 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   const [secret, setSecret] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
 
-  const start = async () => {
-    setPending(true);
+  const { run: start, pending: starting } = useAction(async () => {
     setError(null);
     try {
       setSecret(await api.post<{ secret: string; uri: string }>('/auth/mfa/setup'));
     } catch (e) {
       setError(e instanceof Error ? e.message : '認証アプリの登録を始められませんでした。もう一度お試しください');
-    } finally {
-      setPending(false);
     }
-  };
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    setPending(true);
+  });
+  const { run: verify, pending } = useAction(async () => {
     setError(null);
     try {
       await api.post('/auth/mfa/verify', { code });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : '確認できませんでした');
-    } finally {
-      setPending(false);
     }
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void verify();
   };
+  // パスワードの画面から替わったとき、キーボードの位置が失われないように、入力する欄へ移る
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => focusSoon(() => form.current?.querySelector<HTMLElement>('input, button')), [secret]);
 
   return (
     <AuthFrame portal="管理" title="二段階認証" description={setup ? undefined : '認証アプリに表示されている6桁の確認コードを入力してください。'}>
-      <form className="stack-lg" onSubmit={submit} noValidate>
+      <form ref={form} className="stack-lg" onSubmit={submit} noValidate>
         {setup && !secret && (
           <div className="stack">
             <p>管理画面では、パスワードに加えて認証アプリ（Google Authenticatorなど）の確認コードを使います。最初に認証アプリを登録してください。</p>
             {error && <Warning live title={error} />}
-            <Button block onClick={() => void start()} pending={pending}>
+            <Button block onClick={() => void start()} pending={starting}>
               認証アプリを登録する
             </Button>
           </div>

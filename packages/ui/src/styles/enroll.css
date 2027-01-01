@@ -1,0 +1,43 @@
+/* --- 入会手続き・お支払いの欄 ------------------------------------------------------------ */
+
+.enroll-pay > h2 {
+  margin-bottom: var(--s3);
+}
+.pay-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--rule);
+}
+.enroll-cols > * + * {
+  margin-top: var(--s6);
+}
+@container place (min-width: 52rem) {
+  .enroll-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 56px;
+    align-items: start;
+  }
+  .enroll-cols > * + * {
+    margin-top: 0;
+  }
+  .enroll-pay {
+    position: sticky;
+    top: 88px;
+  }
+}
+.pay-next {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+}
+.pay-total strong {
+  font-size: 1.625rem;
+  line-height: 1.3;
+}

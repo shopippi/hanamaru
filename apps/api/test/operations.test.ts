@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { availabilityRules, chargeItems, charges, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
 import { createCharge, createCourse, expireUnpaid, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
 import { bookAsAdmin, bookAsStudent, cancelAsAdmin, cancelAsStudent, createSeries, decidePending, previewSeries, slotsForStudent } from '../src/domain/booking.js';
-import { issueInvite, passwordTokenUsable } from '../src/domain/auth.js';
+import { issueInvite, passwordTokenAccount } from '../src/domain/auth.js';
 import { auditLogsForAdmin } from '../src/domain/audit.js';
 import { balance } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
@@ -187,7 +187,7 @@ describe('NT-01 予約が取り消されたときのメール', () => {
     f.clock.now = jst('2026-11-08', '10:00');
     f.mail.sent.length = 0;
     await expireUnpaid(f.ctx);
-    const mail = f.mail.sent.find((m) => m.subject.includes('キャンセル'))!;
+    const mail = f.mail.sent.find((m) => m.subject.includes('取り消し'))!;
     expect(mail.text).toContain('お支払いを確認できると、あらためて予約できます。');
     expect(mail.text).not.toContain('お戻ししました');
   });
@@ -199,7 +199,7 @@ describe('NT-01 予約が取り消されたときのメール', () => {
     await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-11-04', '15:00') });
     f.mail.sent.length = 0;
     await changeStudentStatus(f.ctx, f.admin, s.id, 'withdrawn');
-    const mail = f.mail.sent.find((m) => m.subject.includes('キャンセル'))!;
+    const mail = f.mail.sent.find((m) => m.subject.includes('取り消し'))!;
     expect(mail.text).toContain('退会のため');
     expect(mail.text).not.toContain('回数:');
   });
@@ -354,7 +354,7 @@ describe('生徒に見せる文', () => {
     expect(rejected.text).toContain('別の日時をお選びください');
     await createClosure(f.ctx, f.admin, { date: WED });
     const closed = f.mail.sent.filter((m) => m.to === rejected.to).at(-1)!;
-    expect(closed.subject).toContain('キャンセル');
+    expect(closed.subject).toMatch(/月\d+日.*のレッスンがお休みになりました/);
     expect(closed.text).toContain('ご迷惑をおかけし申し訳ありません');
   });
 });
@@ -398,7 +398,7 @@ describe('ST-01 ログインメールの訂正', () => {
     const old = await issueInvite(f.ctx, s.account);
     expect((await studentDetailForAdmin(f.ctx, f.admin, s.id)).invitePending).toBe(true);
     expect(await updateLoginEmail(f.ctx, f.admin, s.id, { email: 'right@example.test' })).toEqual({ invited: true });
-    expect(await passwordTokenUsable(f.ctx, old)).toBe(false);
+    expect(await passwordTokenAccount(f.ctx, old)).toBeNull();
     expect(f.mail.sent.at(-1)).toMatchObject({ to: 'right@example.test', subject: '【はなまる音楽教室】ご登録のご案内' });
     // ほかの人が使っているメールには変えられない
     const other = await mk('花子');
@@ -442,9 +442,13 @@ describe('AU-03 招待・再設定のリンク', () => {
     const { account } = await f.mkStudent('太郎');
     const token = await issueInvite(f.ctx, account);
     const b = f.browser('student');
-    const usable = async (t: string) => (await b.post('/auth/password/check', { token: t })).data.usable;
-    expect(await usable(token)).toBe(true);
-    expect(await usable('ちがう')).toBe(false);
+    const check = async (t: string) => (await b.post('/auth/password/check', { token: t })).data;
+    const usable = async (t: string) => (await check(t)).usable;
+    // どのメールアドレスでログインするかを、パスワードを決める画面に出す
+    expect(await check(token)).toEqual({ usable: true, email: account.email });
+    expect(await check('ちがう')).toEqual({ usable: false, email: null });
+    // 講師の画面からは、生徒のアドレスを見せない
+    expect((await f.browser('staff').post('/auth/password/check', { token })).data).toEqual({ usable: false, email: null });
     f.clock.now = new Date(f.clock.now.getTime() + 60 * 24 * 3600_000);
     expect(await usable(token)).toBe(false);
   });

@@ -7,7 +7,7 @@ import {
   logout,
   requestPasswordReset,
   setPasswordWithToken,
-  passwordTokenUsable,
+  passwordTokenAccount,
   startMfaSetup,
   verifyMfa,
 } from '../domain/auth.js';
@@ -71,7 +71,10 @@ export function authRoutes(deps: AppDeps, portal: Portal) {
   // 招待リンク・再設定リンクがまだ使えるか。入力の前に確かめる（AU-03）
   app.post('/password/check', async (c) => {
     const input = await body(c, z.object({ token: z.string().max(200) }));
-    return c.json({ usable: await passwordTokenUsable(ctx, input.token) });
+    // リンクを持っているのは、そのアドレスのメールを受け取った本人。ほかのポータルのリンクは使えない扱いにする
+    const account = await passwordTokenAccount(ctx, input.token);
+    const ok = account?.role === PORTALS[portal];
+    return c.json({ usable: ok, email: ok ? account!.email : null });
   });
 
   // 招待リンク・再設定リンクからパスワードを設定する（ST-01、AU-03）

@@ -1,0 +1,74 @@
+/* --- 週・月の切り替え（前へ・名前・次へ）。3つの画面で同じ形 --------------------------------- */
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1);
+}
+.week-nav-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-md);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.week-nav .btn:disabled {
+  background: none;
+  border-color: transparent;
+}
+/* 文字の付いた矢印 */
+.week-nav.words .btn {
+  gap: 2px;
+  padding: 6px 0;
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+/* 入りきらないときは、週の名前を上の段に置く */
+@container place (max-width: 22rem) {
+  .week-nav.words {
+    flex-wrap: wrap;
+  }
+  .week-nav.words .week-nav-label {
+    order: -1;
+    flex: 1 0 100%;
+  }
+}
+/* 幅のある場所では、名前を左端にそろえ、矢印をすぐ右に置く。名前の長さが変わっても、矢印は動かない */
+@container place (min-width: 40rem) {
+  .week-nav,
+  .cal-head {
+    justify-content: flex-start;
+  }
+  .week-nav > .week-nav-label,
+  .cal-head > .cal-title {
+    order: -1;
+    flex: none;
+    min-width: 7.5em;
+    margin-right: var(--s2);
+    text-align: left;
+  }
+  .week-nav.words .week-nav-label {
+    min-width: 10.5em;
+  }
+  .week-nav.words .btn {
+    padding-inline: 6px;
+  }
+}
+/* 絞り込みの帯に置くとき（管理の予約・入金） */
+.filters {
+  gap: var(--s1) var(--s5);
+}
+.filters .week-nav {
+  flex: 0 0 auto;
+}
+@container place (max-width: 40rem) {
+  .filters .week-nav {
+    flex: 1 1 18rem;
+  }
+}
+.filters .link-btn {
+  margin: 0;
+}

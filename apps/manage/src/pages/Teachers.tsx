@@ -151,7 +151,7 @@ export function TeacherAvailability() {
         <div>
           <PageHeader
             title={`${teachers.find((t) => t.id === id)?.name ?? '講師'}の空き時間`}
-            description="講師本人も、講師の画面から変えられます。"
+            description="講師本人も、講師の画面から変更できます。"
             back={backTo('/teachers', '講師の一覧')}
           />
           <div className="stack-lg">

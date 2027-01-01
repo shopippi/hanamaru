@@ -38,7 +38,7 @@ const TABS = [
   { to: '/payments', label: '入金', icon: IconYen },
 ];
 
-function SideNav({ onLogout, pending }: { onLogout: () => void; pending: boolean }) {
+function SideNav({ onLogout, pending, onPick }: { onLogout: () => void; pending: boolean; /** 項目を押したとき（今いる画面の項目でも、引き出しを閉じる） */ onPick?: () => void }) {
   return (
     <>
       <nav aria-label="管理メニュー">
@@ -47,7 +47,7 @@ function SideNav({ onLogout, pending }: { onLogout: () => void; pending: boolean
             <ul>
               {items.map(({ to, label, end }) => (
                 <li key={to}>
-                  <NavLink className="nav-link" to={to} end={end}>
+                  <NavLink className="nav-link" to={to} end={end} onClick={onPick}>
                     {label}
                   </NavLink>
                 </li>
@@ -120,7 +120,7 @@ export function Layout() {
               </li>
             ))}
             <li>
-              <button type="button" className={inMenu ? 'current' : undefined} aria-label="メニューを開く" onClick={() => drawer.current?.showModal()}>
+              <button type="button" className={inMenu ? 'current' : undefined} aria-current={inMenu || undefined} aria-haspopup="dialog" aria-label="メニューを開く" onClick={() => drawer.current?.showModal()}>
                 <IconMenu size={22} />
                 <span className="tab-label">メニュー</span>
               </button>
@@ -135,7 +135,7 @@ export function Layout() {
                 <IconClose />
               </button>
             </div>
-            <SideNav onLogout={() => void logout.run()} pending={logout.pending} />
+            <SideNav onLogout={() => void logout.run()} pending={logout.pending} onPick={() => drawer.current?.close()} />
           </div>
         </dialog>
       </div>

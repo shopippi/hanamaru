@@ -507,7 +507,7 @@ export async function slotsForStudent(
   to: DateStr,
   /** 日時を変えるときの、元の予約。自分と重なっていてもよい（RS-04） */
   changingId?: string,
-): Promise<(Slot & { cancelDeadline: Date | null })[]> {
+): Promise<(Slot & { cancelDeadline: Date | null; changeDeadline: Date | null })[]> {
   const student = await studentForActor(ctx.db, actor, studentId);
   if (!(await isAssigned(ctx.db, student.id, teacherId))) throw forbidden('この講師の空き時間は表示できません');
   const settings = await getSettings(ctx.db);
@@ -531,7 +531,8 @@ export async function slotsForStudent(
     .map((s) => {
       const deadline = cancelDeadlineOf(settings, s.startsAt);
       // 回数が戻るキャンセルの締切。もう過ぎていれば null（予約した時点で、キャンセルしても戻らない）
-      return { ...s, cancelDeadline: deadline > now ? deadline : null };
+      const change = changeDeadlineOf(settings, s.startsAt);
+      return { ...s, cancelDeadline: deadline > now ? deadline : null, changeDeadline: change > now ? change : null };
     });
 }
 
@@ -572,12 +573,19 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
     .orderBy(asc(reservations.startsAt));
   const now = ctx.now();
   const settings = await getSettings(ctx.db);
+  // 取り消した予約の回数が戻ったか。残り回数が合わないと感じたときに、予約一覧で確かめられるように
+  const back = await ctx.db
+    .select({ id: creditLedger.reservationId })
+    .from(creditLedger)
+    .where(and(eq(creditLedger.studentId, student.id), eq(creditLedger.reason, 'refund')));
+  const refunded = new Set(back.map((b) => b.id));
   return rows.map((r) => {
     const upcoming = r.status !== 'cancelled' && r.startsAt > now;
     const changeDeadline = changeDeadlineOf(settings, r.startsAt);
     return {
       ...r,
       mark: lessonMark(r, now),
+      refunded: refunded.has(r.id),
       /** 生徒が自分で日時を変えられる・取り消せるか。画面はこれを見てボタンを出す */
       canChange: upcoming && now <= changeDeadline,
       canCancel: upcoming,
