@@ -46,6 +46,8 @@ export interface Course {
   name: string;
   lessonsPerMonth: number;
   amount: number | null;
+  /** 今の生徒にも適用する改定で、まだ切り替わっていないもの（PY-14） */
+  plannedChange: { effectiveMonth: string; amount: number } | null;
   active: boolean;
   sortOrder: number;
 }
@@ -74,6 +76,8 @@ export interface ReservationRow {
   /** オンラインのレッスン（RS-09） */
   online?: boolean;
   trialRequestId: string | null;
+  /** 体験のときの、申し込んだ方の名前 */
+  trialName: string | null;
 }
 
 export interface Slot {
@@ -85,6 +89,9 @@ export interface Slot {
   booked: number;
   forTrial: boolean;
 }
+
+/** 予約の相手の名前。体験は申し込んだ方の名前を出す */
+export const whoOf = (r: ReservationRow) => r.studentName ?? `体験: ${r.trialName ?? ''}`;
 
 /** いま選べる支払い方法（設定で止めているものは出さない: PY-04）。選んでいる値が止めた方法でも、表示は残す */
 const BILLING_LABELS = { card: 'カード（自動課金）', konbini: 'コンビニ', paypay: 'PayPay', cash: '現金' } as const;

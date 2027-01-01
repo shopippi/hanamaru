@@ -50,7 +50,7 @@ export const exceptionInput = z
     message: '終了は開始より後にしてください',
   })
   .refine((e) => e.kind !== 'extra' || (e.startTime && e.lessonTypeId), {
-    message: '追加の空き時間には時刻とレッスン種別が必要です',
+    message: '追加の空き時間には、時刻とレッスンの種類が必要です',
   })
   .refine((e) => e.kind !== 'override' || e.startTime === null, { message: '日ごとの設定の目印に時刻は入れません' });
 
@@ -124,7 +124,7 @@ export async function changeAvailability(
   ];
   if (typeIds.length) {
     const found = await ctx.db.select({ id: lessonTypes.id }).from(lessonTypes).where(inArray(lessonTypes.id, typeIds));
-    if (found.length !== new Set(typeIds).size) throw invalid('レッスン種別が見つかりません');
+    if (found.length !== new Set(typeIds).size) throw invalid('レッスンの種類が見つかりません');
   }
   const now = ctx.now();
   try {

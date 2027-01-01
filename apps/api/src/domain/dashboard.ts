@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, lt, min } from 'drizzle-orm';
 import { lessonTypes, payments, reservations, rooms, students, teachers, trialRequests } from '../db/schema.js';
 import { addDays, dateOf, DAY_MS, jst, monthOf, startOfMonth, weekdayOf, type Month } from '../lib/time.js';
 import { assertAdmin } from './access.js';
@@ -57,6 +57,13 @@ async function upcoming(ctx: Ctx) {
   };
 }
 
+/** 仮予約の数と、いちばん早い日（RS-06）。予約の画面を、その週で開くために使う */
+export async function pendingReservations(ctx: Ctx, actor: Actor) {
+  assertAdmin(actor);
+  const [r] = await ctx.db.select({ n: count(), first: min(reservations.startsAt) }).from(reservations).where(eq(reservations.status, 'pending'));
+  return { count: r?.n ?? 0, firstDate: r?.first ? dateOf(r.first) : null };
+}
+
 /** DB-03: 未払い・決済失敗の生徒と、猶予期間の残り日数。入金済みにすると消える */
 async function unpaid(ctx: Ctx) {
   const settings = await getSettings(ctx.db);
@@ -84,7 +91,7 @@ async function unpaid(ctx: Ctx) {
 export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } = {}) {
   assertAdmin(actor);
   const month = opts.month ?? monthOf(ctx.now());
-  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pendingReservations, newTrials] =
+  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials] =
     await Promise.all([
       statusCounts(ctx),
       upcoming(ctx),
@@ -92,7 +99,7 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
       teacherMonthStats(ctx.db, month),
       creditShortages(ctx.db, ctx.now()),
       ctx.db.select({ n: count() }).from(students).where(eq(students.approved, false)),
-      ctx.db.select({ n: count() }).from(reservations).where(eq(reservations.status, 'pending')),
+      pendingReservations(ctx, actor),
       ctx.db.select({ n: count() }).from(trialRequests).where(eq(trialRequests.status, 'new')),
     ]);
   return {
@@ -103,7 +110,9 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
     // 対応が必要なもの（ST-02 の承認、RS-06 の仮予約、TR-01 の申込、RS-07 の回数不足）
     todo: {
       pendingApproval: pendingApproval[0]?.n ?? 0,
-      pendingReservations: pendingReservations[0]?.n ?? 0,
+      pendingReservations: pending.count,
+      /** いちばん早い仮予約の日。予約の画面を、その週で開く */
+      firstPendingDate: pending.firstDate,
       newTrialRequests: newTrials[0]?.n ?? 0,
       creditShortages: shortages,
       // システムに要確認があること（OP-08）。中身は「システムの状態」の画面で見る

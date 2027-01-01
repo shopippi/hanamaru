@@ -106,19 +106,32 @@ function LessonSheet({ h }: { h: HomeData }) {
     <section className="sheet" aria-labelledby="sheet-title">
       <div className="sheet-head">
         <h2 id="sheet-title">{fmtMonthShort(h.month)}のレッスン</h2>
-        {h.course && <span>{h.course.name}</span>}
+        {h.course && (
+          <span>
+            {h.course.name}
+            {h.carriedIn > 0 && <span className="nowrap">＋先月から{h.carriedIn}回</span>}
+          </span>
+        )}
       </div>
       <div className="sheet-count">
         <p className="big-number num">
           <small>あと</small>
           {h.remaining}
-          <small>回</small>
+          <small>回{h.remaining > 0 && !h.blocker && <span className="big-tail">予約できます</span>}</small>
         </p>
-        {h.carried > 0 && (
+        {(h.carried > 0 || h.carriesOver) && (
           <p className="sheet-note">
-            うち{h.carried}回は先月からの分
-            <br />
-            {fmtMonthShort(h.month)}末まで使えます
+            {h.carried > 0 && (
+              <span>
+                {h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、{fmtMonthShort(h.month)}末まで
+              </span>
+            )}
+            {h.carriesOver && (
+              <span>
+                {h.carried > 0 ? `ほかの${h.remaining - h.carried}回は` : ''}
+                {fmtMonthShort(h.nextMonth.month)}末まで使えます
+              </span>
+            )}
           </p>
         )}
       </div>
@@ -140,7 +153,7 @@ function LessonSheet({ h }: { h: HomeData }) {
           <li key={`left-${i}`} className="stamp left" aria-hidden="true">
             <span className="stamp-date" />
             <span className="stamp-mark" />
-            <span className="stamp-text" />
+            <span className="stamp-text">未予約</span>
           </li>
         ))}
         {Array.from({ length: blanks }, (_, i) => (
@@ -241,6 +254,7 @@ export function Home() {
                 </div>
               </Warning>
             )}
+            {checkout === 'done' && h.payment === 'paid' && active && <Notice>お支払いを確認しました。レッスンを予約できます。</Notice>}
             {unconfirmed && (
               <Notice>
                 {waitingPayment

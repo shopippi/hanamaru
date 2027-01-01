@@ -253,6 +253,10 @@ async function cancelInTx(
     .where(and(eq(reservations.id, r.id), inArray(reservations.status, ['pending', 'confirmed'])))
     .returning({ id: reservations.id });
   if (updated.length === 0) throw conflict('この予約はすでに取り消されています');
+  // 体験の予約がなくなったら、申し込みを「日時が未定」に戻して、決め直せるようにする（TR-01）
+  if (r.trialRequestId) {
+    await db.update(trialRequests).set({ status: 'new' }).where(and(eq(trialRequests.id, r.trialRequestId), eq(trialRequests.status, 'scheduled')));
+  }
   if (!refund || !r.studentId) return { refunded: false };
   const consumed = await db
     .select({ id: creditLedger.id })
@@ -302,6 +306,21 @@ export async function cancelForCause(
   for (const r of list) {
     const { refunded } = await cancelInTx(db, r, kind, true, actor, now);
     notices.push(...(await cancelNotices(db, r, kind, refunded, kind !== 'unpaid')));
+  }
+  return notices;
+}
+
+/** 体験の申し込みを取り消すとき、これからの予約も取り消して枠を空け、申し込んだ方に知らせる（TR-01） */
+export async function cancelTrialReservations(db: Db, requestId: string, actor: Actor, now: Date): Promise<Notice[]> {
+  const [req] = await db.select().from(trialRequests).where(eq(trialRequests.id, requestId));
+  const list = await db
+    .select()
+    .from(reservations)
+    .where(and(eq(reservations.trialRequestId, requestId), inArray(reservations.status, ['pending', 'confirmed']), gt(reservations.startsAt, now)));
+  const notices: Notice[] = [];
+  for (const r of list) {
+    await cancelInTx(db, r, 'admin', false, actor, now);
+    notices.push({ type: 'reservation_cancelled', to: { email: req!.email }, message: messages.trialWithdrawn({ ...(await describe(db, r)), studentName: req!.name }) });
   }
   return notices;
 }
@@ -495,6 +514,7 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
       canChange: upcoming && now <= changeDeadline,
       canCancel: upcoming,
       changeDeadline,
+      cancelDeadline: cancelDeadlineOf(settings, r.startsAt),
     };
   });
 }

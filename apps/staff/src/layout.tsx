@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendar, IconClock, IconInbox, IconLogout, IconUser, IconUsers, LogoMark, OfflineBanner, PortalTag, useAction, useLoad } from '@hanamaru/ui';
+import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, LogoMark, LogoutButton, OfflineBanner, PortalTag, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
 
 /** label は言葉の切れ目で分けておく（文字を大きくしたときだけ、そこで折り返す） */
@@ -24,10 +24,10 @@ export function Layout() {
     return () => window.removeEventListener(REVIEWS_CHANGED, onChange);
   }, [unread.reload]);
   const unreadCount = unread.data?.unread ?? 0;
-  const logout = useAction(async () => {
+  const logout = async () => {
     await api.post('/auth/logout');
     location.assign('/login');
-  });
+  };
   return (
     <div className="app">
       <header className="appbar">
@@ -62,9 +62,7 @@ export function Layout() {
           <Link className="btn btn-icon appbar-end" to="/profile" aria-label="プロフィール" title="プロフィール" aria-current={pathname === '/profile' ? 'page' : undefined}>
             <IconUser />
           </Link>
-          <button type="button" className="btn btn-icon appbar-end" aria-label="ログアウト" title="ログアウト" onClick={() => void logout.run()} disabled={logout.pending}>
-            <IconLogout />
-          </button>
+          <LogoutButton onLogout={logout} />
         </div>
       </header>
       <main className="app-main">

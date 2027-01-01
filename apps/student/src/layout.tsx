@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendarPlus, IconHome, IconList, IconLogout, IconTeacher, LogoMark, OfflineBanner, useAction } from '@hanamaru/ui';
+import { IconCalendarPlus, IconHome, IconList, IconTeacher, LogoMark, LogoutButton, OfflineBanner } from '@hanamaru/ui';
 import { api } from './api.js';
 import { InAppBrowserNotice } from './notices.js';
 import { ChildSwitcher, StudentProvider, useStudent } from './student-context.js';
@@ -14,10 +14,10 @@ const TABS = [
 /** 上の帯。メニューは、スマホでは画面の下に、パソコンではこの帯の中に出る（MB-02） */
 function Header() {
   const { current } = useStudent();
-  const logout = useAction(async () => {
+  const logout = async () => {
     await api.post('/auth/logout');
     location.assign('/login');
-  });
+  };
   return (
     <header className="appbar">
       <div className="appbar-inner">
@@ -40,12 +40,16 @@ function Header() {
         <p className="appbar-student" aria-label="表示中の生徒">
           <span>{current.name}</span>
         </p>
-        <button type="button" className="btn btn-icon appbar-end" aria-label="ログアウト" title="ログアウト" onClick={() => void logout.run()} disabled={logout.pending}>
-          <IconLogout />
-        </button>
+        <LogoutButton onLogout={logout} />
       </div>
     </header>
   );
+}
+
+/** 生徒を切り替えたら、画面を作り直す（前の子の内容や書きかけを残さない。ST-04） */
+function StudentPage() {
+  const { current } = useStudent();
+  return <Outlet key={current.id} />;
 }
 
 export function Layout() {
@@ -59,7 +63,7 @@ export function Layout() {
             <OfflineBanner />
             {(pathname === '/' || pathname === '/enroll') && <InAppBrowserNotice />}
             <ChildSwitcher />
-            <Outlet />
+            <StudentPage />
           </div>
         </main>
       </div>

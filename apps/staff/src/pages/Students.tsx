@@ -20,14 +20,14 @@ import { api, type StudentDetail } from '../api.js';
 export function Students() {
   const { state, reload } = useLoad(() => api.get<{ id: string; name: string; status: string }[]>('/students'), []);
   return (
-    <div className="stack page-narrow">
+    <div className="stack">
       <h1>担当生徒</h1>
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={5} />}>
         {(list) =>
           list.length === 0 ? (
             <Empty message="担当している生徒はいません" text="担当は教室が設定します。" />
           ) : (
-            <ul className="list ruled">
+            <ul className="list ruled people">
               {list.map((s) => (
                 <li key={s.id}>
                   <Link className="list-row" to={`/students/${s.id}`}>
@@ -69,12 +69,13 @@ function Detail({ s }: { s: StudentDetail }) {
     }
   });
   return (
-    <div className="page-narrow">
+    <div>
       <PageHeader
         title={s.name}
         back={{ to: '/students', label: '担当生徒', as: ({ to, className, children }) => <Link to={to} className={className}>{children}</Link> }}
       />
-      <div className="stack-xl">
+      <div className="detail-cols">
+        <div className="stack-xl side">
         <dl className="summary">
           <div>
             <dt>電話</dt>
@@ -91,6 +92,7 @@ function Detail({ s }: { s: StudentDetail }) {
             備考を保存する
           </Button>
         </section>
+        </div>
         <section aria-labelledby="records-title">
           <h2 className="section-title" id="records-title">
             レッスン記録

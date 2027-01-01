@@ -209,3 +209,48 @@ for (const c of DATA_CASES) {
     expect(await measure(browser, { ...c, name: `データ ${c.name}` }, DATA)).toEqual([]);
   });
 }
+
+test('UI-18 海外の時差の端末でも、日本時間で同じ内容を出す', async ({ browser }) => {
+  const read = async (timezoneId: string) => {
+    const context = await browser.newContext({ timezoneId, locale: 'ja-JP', storageState: states.get('parent')! });
+    const page = await context.newPage();
+    await page.clock.install({ time: new Date(NOW) });
+    const texts: string[] = [];
+    for (const path of ['/', '/book', '/reservations']) {
+      await page.goto(`${STUDENT}${path}`);
+      await page.locator('.big-number, .timetable, .days').first().waitFor();
+      await expect(page.locator('.skeleton')).toHaveCount(0);
+      texts.push(await page.locator('main').innerText());
+    }
+    texts.push(...(await page.locator('main button').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label') ?? ''))));
+    await context.close();
+    return texts;
+  };
+  const tokyo = await read('Asia/Tokyo');
+  expect(tokyo[0]).toContain('1月23日（土）');
+  for (const zone of ['America/Los_Angeles', 'Pacific/Auckland']) expect(await read(zone), zone).toEqual(tokyo);
+});
+
+test('UI-13 予約したあとに戻る・再読み込みをしても、予約は1件のまま', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: states.get('parent')!, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
+  const page = await context.newPage();
+  await page.clock.install({ time: new Date(NOW) });
+  const count = async () => {
+    await page.goto(`${STUDENT}/reservations`);
+    await page.locator('ul.days').waitFor();
+    return page.locator('ul.days > li').count();
+  };
+  const before = await count();
+  await page.goto(`${STUDENT}/book`);
+  await page.locator('.slot:enabled').first().click();
+  await page.getByRole('dialog').getByRole('button', { name: '予約する' }).click();
+  await expect(page).toHaveURL(/\/reservations/);
+  await page.goBack();
+  // 確認画面は開いたまま残らない
+  await page.locator('.timetable').waitFor();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await page.goForward().catch(() => {});
+  expect(await count()).toBe(before + 1);
+  await context.close();
+});

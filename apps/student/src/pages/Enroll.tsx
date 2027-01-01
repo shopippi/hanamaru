@@ -55,7 +55,11 @@ export function Enroll() {
               }}
             >
               <fieldset>
-                <legend className="field-label">最初の月の回数</legend>
+                <legend className="section-legend">最初の月の回数</legend>
+                <p className="legend-note">
+                  選ぶのは最初の月の分だけです。翌月からは{course.name}
+                  {course.amount !== null && <span className="nowrap">（毎月{fmtYen(course.amount)}）</span>}になります。
+                </p>
                 <div className="choices">
                   {o.packages.map((p) => (
                     <label key={p.id} className="choice">
@@ -74,7 +78,7 @@ export function Enroll() {
                 </div>
               </fieldset>
               <fieldset className="stack-sm">
-                <legend className="field-label">お支払い方法</legend>
+                <legend className="section-legend">お支払い方法</legend>
                 {/* 選べる方法が1つだけなら、選ばせずに書くだけにする */}
                 {o.methods.length === 1 ? (
                   <div>
@@ -127,19 +131,25 @@ export function Enroll() {
                     </div>
                   )}
                 </dl>
-                <Checkbox label="契約の内容と利用規約に同意します" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
                 {TERMS_URL && (
-                  <p className="small">
+                  <p>
                     <a href={TERMS_URL} target="_blank" rel="noreferrer">
                       利用規約を読む
                     </a>
                   </p>
                 )}
+                <Checkbox label={TERMS_URL ? '契約の内容と利用規約に同意します' : '契約の内容に同意します'} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
               </section>
               <div className="stack-sm">
                 <p className="pay-total">
                   <span>今回のお支払い（税込）</span>
                   <strong className="num">{fmtYen(selected.total)}</strong>
+                  {course.amount !== null && (
+                    <span className="pay-next">
+                      <span>翌月から毎月1日（税込）</span>
+                      <span className="num">{fmtYen(course.amount)}</span>
+                    </span>
+                  )}
                 </p>
                 <Button type="submit" block pending={pay.pending} disabled={!online || !agreed} pendingLabel="お支払い画面へ移動しています…">
                   申し込む

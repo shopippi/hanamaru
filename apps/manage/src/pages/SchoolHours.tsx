@@ -95,6 +95,7 @@ export function SchoolHours() {
           };
           const affectedCount = selected.reduce((n, d) => n + (byDate.get(d)?.reservations ?? 0), 0);
           return (
+            <div className="cal-area">
             <div className="cal-layout">
               <div className="stack">
                 <MonthCalendar
@@ -121,11 +122,17 @@ export function SchoolHours() {
                           x.windows.map((w) => <CalLine key={w.startTime} strong full={compactRange(w.startTime, w.endTime)} short={hourRange(w.startTime, w.endTime)} />)
                         )}
                         {x.closures.length > 0 && <CalLine full="休講" short="講" />}
-                        {x.reservations > 0 && <CalLine full={`予約${x.reservations}`} short={`予${x.reservations}`} />}
+                        {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
                       </>
                     );
                   }}
                 />
+                <p className="cal-legend">
+                  <span>時刻: 受付時間（10–20 は10時から20時）</span>
+                  {cal.days.some((x) => x.reservations > 0) && <span>件: 入っている予約</span>}
+                  {cal.days.some((x) => x.windows.length === 0) && <span>休: 受け付けない日</span>}
+                  {cal.days.some((x) => x.closures.length > 0) && <span>講: 休講</span>}
+                </p>
                 <div className="stack-sm">
                   <p className="field-label">曜日でまとめて選ぶ</p>
                   <div className="row" role="group" aria-label="曜日でまとめて選ぶ">
@@ -202,6 +209,7 @@ export function SchoolHours() {
                   </Warning>
                 )}
               </ConfirmDialog>
+            </div>
             </div>
           );
         }}

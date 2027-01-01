@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { DayCell, IconChevronLeft, IconChevronRight, Loadable, Skeleton, addDaysKey, dateKey, fmtDateKey, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
 
@@ -25,13 +24,13 @@ function WeekSkeleton() {
 }
 
 /** 記録への入り口。終わってまだ書いていないレッスンだけを、目立つボタンにする */
-function RecordLink({ lesson }: { lesson: Lesson }) {
+function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   const now = new Date();
   const waiting = !lesson.hasRecord && new Date(lesson.endsAt) <= now;
   // まだ始まっていないレッスンには出さない
   if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
   return (
-    <Link className={waiting ? 'btn btn-secondary' : 'link-btn'} to={`/lessons/${lesson.id}/record`}>
+    <Link className={waiting ? 'btn btn-secondary' : 'link-btn'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
       {lesson.hasRecord ? '記録を直す' : '記録を書く'}
       <span className="visually-hidden">（{lesson.studentName}）</span>
     </Link>
@@ -41,7 +40,11 @@ function RecordLink({ lesson }: { lesson: Lesson }) {
 export function Lessons() {
   const today = dateKey(new Date());
   const thisWeek = mondayOf(today);
-  const [week, setWeek] = useState(thisWeek);
+  // 見ている週は URL に持つ。記録を書いて戻っても、同じ週が開く
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('week') ?? '';
+  const week = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? mondayOf(asked) : thisWeek;
+  const setWeek = (w: string) => setParams(w === thisWeek ? {} : { week: w }, { replace: true });
   const to = addDaysKey(week, 6);
   const { state, reload } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week]);
 
@@ -74,17 +77,21 @@ export function Lessons() {
                       <div className="day-body">
                         <ul className="list">
                           {ls.map((l) => (
-                            <li key={l.id} className="list-row">
+                            <li key={l.id} className="list-row res-row">
+                              <span className="time-cell num">{fmtTimeRange(l.startsAt, l.endsAt)}</span>
                               <span className="list-row-main">
-                                <span className="num">{fmtTimeRange(l.startsAt, l.endsAt)}</span>
                                 <span className="list-title">
-                                  {l.studentId ? <Link to={`/students/${l.studentId}`}>{l.studentName}</Link> : '体験レッスン'}
+                                  {l.studentId ? <Link to={`/students/${l.studentId}`}>{l.studentName}</Link> : `体験: ${l.trialName ?? ''}`}
                                   {l.status === 'pending' && ' '}
                                   {l.status === 'pending' && <span className="badge-strong">仮予約</span>}
                                 </span>
                                 <span className="list-meta">{l.lessonTypeName}</span>
                               </span>
-                              {l.studentId && l.status !== 'pending' && <RecordLink lesson={l} />}
+                              {l.studentId && l.status !== 'pending' && (
+                                <span className="res-actions">
+                                  <RecordLink lesson={l} week={week} />
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>

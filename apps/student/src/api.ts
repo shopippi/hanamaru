@@ -25,6 +25,10 @@ export interface Home {
   nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean } | null;
   /** 残り回数のうち、先月から繰り越した分（今月末まで。PY-07） */
   carried: number;
+  /** 先月から繰り越して、今月に足した回数 */
+  carriedIn: number;
+  /** 使わなかった分が翌月末まで使える（PY-07） */
+  carriesOver: boolean;
   payment: 'paid' | 'confirming' | 'unpaid' | 'failed' | 'none';
   autopay: boolean;
   /** カード払いなのにカードが未登録。登録をお願いする（PY-03） */
@@ -81,6 +85,7 @@ export interface Reservation {
   canChange: boolean;
   canCancel: boolean;
   changeDeadline: string;
+  cancelDeadline: string;
 }
 
 export interface LessonType {

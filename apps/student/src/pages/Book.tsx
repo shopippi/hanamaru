@@ -60,7 +60,7 @@ function Timetable({
   typeName: (id: string) => string;
   monthBlocker: (day: string) => string | null;
   online: boolean;
-  onPick: (slots: Slot[]) => void;
+  onPick: (slot: Slot) => void;
 }) {
   const times = [...new Set(days.flatMap((d) => (byDay.get(d) ?? []).map((s) => fmtTime(s.startsAt))))].sort();
   return (
@@ -84,8 +84,8 @@ function Timetable({
             <tr key={t} className={i > 0 && minutes(t) - minutes(times[i - 1]!) > 60 ? 'gap' : undefined}>
               <th scope="row">{t}</th>
               {days.map((d) => {
-                const slots = (byDay.get(d) ?? []).filter((s) => fmtTime(s.startsAt) === t);
-                if (slots.length === 0) {
+                const slot = (byDay.get(d) ?? []).find((s) => fmtTime(s.startsAt) === t);
+                if (!slot) {
                   return (
                     <td key={d} className="none">
                       <span aria-hidden="true">–</span>
@@ -93,16 +93,15 @@ function Timetable({
                     </td>
                   );
                 }
-                const first = slots[0]!;
                 const blocked = monthBlocker(d);
                 return (
                   <td key={d}>
                     <button
                       type="button"
                       className="slot"
-                      aria-label={`${fmtDate(first.startsAt)}${fmtTimeRange(first.startsAt, first.endsAt)} ${slots.map((s) => typeName(s.lessonTypeId)).join('、')}${blocked ? `（${blocked}）` : ''}`}
+                      aria-label={`${fmtDate(slot.startsAt)}${fmtTimeRange(slot.startsAt, slot.endsAt)} ${typeName(slot.lessonTypeId)}${blocked ? `（${blocked}）` : ''}`}
                       disabled={!online || !!blocked}
-                      onClick={() => onPick(slots)}
+                      onClick={() => onPick(slot)}
                     />
                   </td>
                 );
@@ -149,10 +148,7 @@ export function Book() {
 
   /** 見ている週の月曜日。決めていなければ、空きのある最初の週 */
   const [week, setWeek] = useState<string | null>(null);
-  /** 押したマスの枠（同じ時刻に複数のレッスンがあれば、確認の画面で選ぶ） */
-  const [picked, setPicked] = useState<Slot[]>([]);
-  const [typeId, setTypeId] = useState<string | null>(null);
-  const pick = picked.find((s) => s.lessonTypeId === typeId) ?? picked[0] ?? null;
+  const [pick, setPick] = useState<Slot | null>(null);
 
   // 対面とオンライン（RS-09）。両方の枠がある講師では、先に受け方を選ぶ
   const onlineTypes = useMemo(() => new Set((base.data?.[1] ?? []).filter((t) => t.online).map((t) => t.id)), [base.data]);
@@ -163,16 +159,24 @@ export function Book() {
   const preferred = modeChoice ?? (original?.online ? 'online' : 'inPerson');
   const mode = hasOnline && !hasInPerson ? 'online' : !hasOnline ? 'inPerson' : preferred;
 
+  // 講師が何種類か教えているときは、先にレッスンを選ぶ。表のまるが何のレッスンか、押す前に分かるように
+  const typeName = (id: string) => base.data?.[1].find((t) => t.id === id)?.name ?? '';
+  const modeSlots = allSlots.filter((s) => (mode === 'online') === onlineTypes.has(s.lessonTypeId));
+  const typeIds = [...new Set(modeSlots.map((s) => s.lessonTypeId))].sort((a, b) => typeName(a).localeCompare(typeName(b), 'ja'));
+  const [typeChoice, setType] = useState<string | null>(null);
+  const usualName = original?.lessonTypeName ?? home?.nextReservation?.lessonTypeName;
+  const typeId = typeIds.find((id) => id === typeChoice) ?? typeIds.find((id) => typeName(id) === usualName) ?? modeSlots[0]?.lessonTypeId ?? null;
+
   const byDay = useMemo(() => {
     const m = new Map<string, Slot[]>();
     for (const s of allSlots) {
-      if ((mode === 'online') !== onlineTypes.has(s.lessonTypeId)) continue;
+      if (s.lessonTypeId !== typeId) continue;
       const k = dateKey(s.startsAt);
       m.set(k, [...(m.get(k) ?? []), s]);
     }
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slotsLoad.data, mode, onlineTypes]);
+  }, [slotsLoad.data, typeId]);
 
   const openWeeks = [...new Set([...byDay.keys()].map(mondayOf))].sort();
   const firstWeek = mondayOf(today);
@@ -195,9 +199,11 @@ export function Book() {
         ? await api.post<{ status: string }>(`/reservations/${changeId}/change`, input)
         : await api.post<{ status: string }>(`/students/${current.id}/reservations`, input);
       toast(res.status === 'pending' ? '仮予約しました。教室の確認後に確定します' : changeId ? '日時を変更しました' : '予約しました');
+      // 戻る操作をしても、確認の画面が残らないようにする
+      setPick(null);
       navigate('/reservations');
     } catch (e) {
-      setPicked([]);
+      setPick(null);
       toast(e instanceof Error ? e.message : '予約できませんでした', 'error');
       slotsLoad.reload();
       base.reload();
@@ -208,8 +214,7 @@ export function Book() {
     <div className="stack">
       <h1>{changeId ? '日時を変更する' : '予約する'}</h1>
       <Loadable state={base.state} reload={base.reload} skeleton={<BookSkeleton />}>
-        {([profiles, types, h]) => {
-          const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '';
+        {([profiles, , h]) => {
           if (h.blocker) return <Warning title={h.blocker} />;
           // 回数を使い切ったのは誤りではないので、警告にはしない
           if (h.creditBlocker && !changeId) {
@@ -247,6 +252,9 @@ export function Book() {
                     <dd className="num">
                       <span className="nowrap">{fmtDate(original.startsAt)}</span>
                       <span className="nowrap">{fmtTimeRange(original.startsAt, original.endsAt)}</span>
+                      <span className="summary-note">
+                        {original.teacherName}・{original.lessonTypeName}
+                      </span>
                     </dd>
                   </div>
                 </dl>
@@ -261,25 +269,37 @@ export function Book() {
                     options={profiles.map((p) => [p.teacherId, p.name, p.photo ?? undefined] as const)}
                     onChange={(v) => {
                       setTeacherId(v);
+                      setType(null);
                       setWeek(null);
                     }}
                   />
                 )}
-                  {hasOnline && hasInPerson && (
-                    <div className="stack-sm">
-                      <Segmented
-                        label="受け方"
-                        full
-                        value={mode}
-                        options={[['inPerson', '対面（教室）'], ['online', 'オンライン']] as const}
-                        onChange={(v) => {
-                          setMode(v);
-                          setWeek(null);
-                        }}
-                      />
-                      {mode === 'online' && <p className="small muted">参加用のURLは、講師からご連絡します。</p>}
-                    </div>
-                  )}
+                {hasOnline && hasInPerson && (
+                  <Segmented
+                    label="受け方"
+                    full
+                    value={mode}
+                    options={[['inPerson', '対面（教室）'], ['online', 'オンライン']] as const}
+                    onChange={(v) => {
+                      setMode(v);
+                      setWeek(null);
+                    }}
+                  />
+                )}
+                {typeIds.length > 1 && typeId && (
+                  <Segmented
+                    label="レッスンを選ぶ"
+                    full
+                    many={typeIds.length > 2}
+                    value={typeId}
+                    options={typeIds.map((id) => [id, typeName(id)] as const)}
+                    onChange={(v) => {
+                      setType(v);
+                      setWeek(null);
+                    }}
+                  />
+                )}
+                {mode === 'online' && <p className="small muted">参加用のURLは、講師からご連絡します。</p>}
               </div>
               <Loadable state={slotsLoad.state} reload={slotsLoad.reload} skeleton={<BookSkeleton />}>
                 {() =>
@@ -307,10 +327,7 @@ export function Book() {
                               typeName={typeName}
                               monthBlocker={monthBlocker}
                               online={online}
-                              onPick={(slots) => {
-                                setPicked(slots);
-                                setTypeId(null);
-                              }}
+                              onPick={setPick}
                             />
                             <p className="table-key small muted">
                               <span className="maru-key" aria-hidden="true" />
@@ -343,14 +360,11 @@ export function Book() {
                 confirmLabel={changeId ? '変更する' : '予約する'}
                 pending={book.pending}
                 confirmDisabled={!online}
-                onCancel={() => setPicked([])}
+                onCancel={() => setPick(null)}
                 onConfirm={() => pick && void book.run(pick)}
               >
                 {pick && (
                   <div className="stack">
-                    {picked.length > 1 && (
-                      <Segmented label="レッスンを選ぶ" full many value={pick.lessonTypeId} options={picked.map((s) => [s.lessonTypeId, typeName(s.lessonTypeId)] as const)} onChange={setTypeId} />
-                    )}
                     <dl className="summary">
                       {students.length > 1 && (
                         <div>
@@ -374,14 +388,6 @@ export function Book() {
                           <span className="nowrap">{fmtTimeRange(pick.startsAt, pick.endsAt)}</span>
                         </dd>
                       </div>
-                      <div>
-                        <dt>講師</dt>
-                        <dd>{profiles.find((p) => p.teacherId === pick.teacherId)?.name}</dd>
-                      </div>
-                      <div>
-                        <dt>レッスン</dt>
-                        <dd>{typeName(pick.lessonTypeId)}</dd>
-                      </div>
                       {!original && pickMonth && (
                         <div>
                           <dt>{fmtMonthShort(pickMonth.month)}の残り</dt>
@@ -390,7 +396,20 @@ export function Book() {
                           </dd>
                         </div>
                       )}
+                      <div>
+                        <dt>講師</dt>
+                        <dd>{profiles.find((p) => p.teacherId === pick.teacherId)?.name}</dd>
+                      </div>
+                      <div>
+                        <dt>レッスン</dt>
+                        <dd>{typeName(pick.lessonTypeId)}</dd>
+                      </div>
                     </dl>
+                    {original && typeName(pick.lessonTypeId) !== original.lessonTypeName && (
+                      <Warning title="レッスンの種類が変わります">
+                        今の予約は「{original.lessonTypeName}」です。
+                      </Warning>
+                    )}
                     <p className="small muted">{h.cancelDeadline}のキャンセルなら、回数が戻ります。</p>
                   </div>
                 )}

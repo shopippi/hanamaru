@@ -13,10 +13,10 @@ import {
   type TextareaHTMLAttributes,
 } from 'react';
 import type { LoadState } from './hooks.js';
-import { useOnline } from './hooks.js';
+import { useAction, useOnline } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
 import { dateParts } from './format.js';
-import { IconAlert, IconCheckCircle, IconChevronLeft, IconInbox, IconInfo, IconWifiOff } from './icons.js';
+import { IconAlert, IconCheckCircle, IconChevronLeft, IconInbox, IconInfo, IconLogout, IconWifiOff } from './icons.js';
 
 // 3つのロールで共通の部品（UI-06）
 
@@ -313,6 +313,29 @@ export function ConfirmDialog({
         </div>
       </div>
     </dialog>
+  );
+}
+
+/** 帯のログアウトの印。押し間違えても、確かめてからログアウトする */
+export function LogoutButton({ onLogout }: { onLogout: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const logout = useAction(onLogout);
+  return (
+    <>
+      <button type="button" className="btn btn-icon appbar-end" aria-label="ログアウト" title="ログアウト" onClick={() => setAsking(true)}>
+        <IconLogout />
+      </button>
+      <ConfirmDialog
+        open={asking}
+        title="ログアウトしますか"
+        confirmLabel="ログアウトする"
+        pending={logout.pending}
+        onCancel={() => setAsking(false)}
+        onConfirm={() => void logout.run()}
+      >
+        <p>次に開くときは、メールアドレスとパスワードが必要です。</p>
+      </ConfirmDialog>
+    </>
   );
 }
 

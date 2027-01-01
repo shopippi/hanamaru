@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { students } from '../src/db/schema.js';
+import { creditLedger, enrollmentPackages, students } from '../src/db/schema.js';
+import { recordCashEnrollment } from '../src/domain/billing.js';
 import { bookAsStudent, cancelAsStudent, markAttendance, reservationsOfStudent, slotsForStudent } from '../src/domain/booking.js';
 import { studentHome } from '../src/domain/home.js';
 import { jst } from '../src/lib/time.js';
@@ -81,5 +82,40 @@ describe('MB-01 出席票の印', () => {
     expect(await flags()).toEqual([[false, true]]);
     f.clock.now = r.startsAt;
     expect(await flags()).toEqual([[false, false]]);
+  });
+});
+
+describe('MB-01 お支払いと回数の説明が、実際と食い違わない', () => {
+  test('PY-05 入会の支払いが済んだ月は「支払い済み」。翌月はまだ請求がない', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎');
+    await f.db.update(students).set({ status: 'enrolling' }).where(eq(students.id, student.id));
+    const [pkg] = await f.db.insert(enrollmentPackages).values({ name: '月4回（最初の月）', admissionFee: 0, lessonCount: 4, lessonsPrice: 20000 }).returning();
+    expect((await studentHome(f.ctx, actor, student.id)).payment).toBe('none');
+    await recordCashEnrollment(f.ctx, f.admin, student.id, pkg!.id);
+    expect(await studentHome(f.ctx, actor, student.id)).toMatchObject({ payment: 'paid', remaining: 4, student: { status: 'active' } });
+    f.clock.now = jst('2026-11-02', '12:00');
+    expect((await studentHome(f.ctx, actor, student.id)).payment).toBe('none');
+  });
+
+  test('PY-07 先月から繰り越した回数は、使ったあとも分かる。余りがいつまで使えるかも返す', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    await f.db.insert(creditLedger).values({ studentId: student.id, month: '2026-10', delta: 1, reason: 'carryover', note: '' });
+    const home = () => studentHome(f.ctx, actor, student.id);
+    expect(await home()).toMatchObject({ remaining: 5, carried: 1, carriedIn: 1, carriesOver: true });
+    await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-22', '15:00') });
+    // 繰り越した分から使う。使ったあとも、マスが1つ多い理由を示せる
+    expect(await home()).toMatchObject({ remaining: 4, carried: 0, carriedIn: 1 });
+    await f.db.update(students).set({ scheduledStatus: 'withdrawn', scheduledStatusAt: jst('2026-11-01') }).where(eq(students.id, student.id));
+    expect((await home()).carriesOver).toBe(false);
+  });
+
+  test('RS-04 予約ごとに、変更とキャンセルの締切を返す', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-22', '15:00') });
+    const [r] = await reservationsOfStudent(f.ctx, actor, student.id);
+    expect(r).toMatchObject({ changeDeadline: jst('2026-10-21', '15:00'), cancelDeadline: jst('2026-10-21', '20:00') });
   });
 });

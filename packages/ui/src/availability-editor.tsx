@@ -192,7 +192,7 @@ function WeeklyEditor({
                     <input id={`et-${i}`} type="time" step={900} className="input inline" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
                     </span>
                     <label className="visually-hidden" htmlFor={`lt-${i}`}>
-                      レッスン種別
+                      レッスンの種類
                     </label>
                     <select id={`lt-${i}`} className="select inline type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
                       {types.map((t) => (
@@ -207,7 +207,7 @@ function WeeklyEditor({
                         体験専用
                       </label>
                     )}
-                    {!allowTrial && r.forTrial && <span className="badge">体験専用</span>}
+                    {!allowTrial && r.forTrial && !types.find((t) => t.id === r.lessonTypeId)?.name.includes('体験') && <span className="badge">体験専用</span>}
                     <Button variant="quiet" aria-label={`${WEEKDAY_LABELS[r.weekday]}曜日 ${r.startTime}からの時間帯を削除`} onClick={() => setRules(current.filter((_, j) => j !== i))}>
                       削除
                     </Button>
@@ -244,7 +244,7 @@ function WeeklyEditor({
   );
 }
 
-/** 1日の時間帯を、開始・終了・レッスン種別で編集する */
+/** 1日の時間帯を、開始・終了・レッスンの種類で編集する */
 function DayWindowRows({
   windows,
   onChange,
@@ -266,7 +266,7 @@ function DayWindowRows({
             <span>〜</span>
             <input aria-label={`時間帯${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
           </span>
-          <select aria-label={`時間帯${i + 1}のレッスン種別`} className="select type" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
+          <select aria-label={`時間帯${i + 1}のレッスンの種類`} className="select type" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
             {types.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -386,11 +386,13 @@ function CalendarEditor({
                   );
                 }}
               />
+              {/* この月に出ている略し方だけを説明する */}
               <p className="cal-legend">
-                <span>時刻: 空き時間（15–20 は15時から20時）</span>
-                <span>変更: この日だけ時間を変えた日</span>
-                <span>件: 入っている予約</span>
-                <span>休: 教室が休み</span>
+                {cal.days.some((x) => x.windows.length > 0) && <span>時刻: 空き時間（15–20 は15時から20時）</span>}
+                {cal.days.some((x) => x.windows.length > 1) && <span>他1: ほかに1つの時間帯</span>}
+                {cal.days.some((x) => x.overridden) && <span>変更: この日だけ時間を変えた日</span>}
+                {cal.days.some((x) => x.reservations > 0) && <span>件: 入っている予約</span>}
+                {cal.days.some((x) => x.school.length === 0) && <span>休: 教室が休み</span>}
               </p>
             </div>
             <Panel title={day ? fmtDateKey(day.date) : '日ごとの空き時間'}>

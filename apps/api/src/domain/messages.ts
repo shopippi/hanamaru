@@ -49,6 +49,10 @@ export const messages = {
       lesson(r) +
       SIGNATURE,
   }),
+  trialWithdrawn: (r: R): Message => ({
+    subject: '【予約キャンセル】体験レッスンの予約を取り消しました',
+    body: `${r.studentName} 様\n\n次の体験レッスンの予約を取り消しました。\n\n` + lesson(r) + `\n\nまたのお申し込みをお待ちしています。` + SIGNATURE,
+  }),
   reservationReminder: (r: R): Message => ({
     subject: '【明日のレッスン】ご予約のお知らせ',
     body: '明日のレッスンのお知らせです。\n\n' + lesson(r) + onlineNote(r) + SIGNATURE,

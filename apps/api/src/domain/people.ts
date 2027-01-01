@@ -12,6 +12,7 @@ import {
   students,
   studentTeachers,
   teachers,
+  trialRequests,
 } from '../db/schema.js';
 import { addMonths, monthOf, startOfMonth } from '../lib/time.js';
 import { assertAdmin, loadStudent, studentForActor, teacherOfActor } from './access.js';
@@ -20,7 +21,7 @@ import { issueInvite, normalizeEmail, type Account } from './auth.js';
 import type { Actor, Ctx } from './context.js';
 import { conflict, forbidden, invalid, notFound } from './errors.js';
 import { parseCsv } from '../lib/csv.js';
-import { applyBillingChange, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
+import { applyBillingChange, monthlyAmountOf, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
 import { cancelForCause, sendNotices } from './booking.js';
 import { DomainError } from './errors.js';
 import { enabledBillingMethods, getSettings } from './settings.js';
@@ -402,8 +403,17 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
     ctx.db.select().from(payments).where(eq(payments.studentId, studentId)).orderBy(desc(payments.createdAt)),
     s.courseId ? ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : Promise.resolve([]),
   ]);
+  const nextMonth = startOfMonth(addMonths(monthOf(ctx.now()), 1));
+  const later = await ctx.db
+    .select({ startsAt: reservations.startsAt })
+    .from(reservations)
+    .where(and(eq(reservations.studentId, studentId), inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, nextMonth)));
   return {
     ...s,
+    /** 休会・退会にすると取り消される、翌月以降の予約の数（ST-05） */
+    laterReservations: later.length,
+    /** この生徒の月謝（PY-14）。コースが未設定なら null */
+    monthlyAmount: await monthlyAmountOf(ctx.db, s),
     accountEmail: account?.email ?? null,
     course: course[0] ?? null,
     teachers: teacherRows,
@@ -494,6 +504,8 @@ export async function lessonsOfTeacher(ctx: Ctx, actor: Actor, from: Date, to: D
       id: reservations.id,
       studentId: reservations.studentId,
       studentName: students.name,
+      /** 体験のときの、申し込んだ方の名前 */
+      trialName: trialRequests.name,
       lessonTypeName: lessonTypes.name,
       online: lessonTypes.online,
       startsAt: reservations.startsAt,
@@ -503,6 +515,7 @@ export async function lessonsOfTeacher(ctx: Ctx, actor: Actor, from: Date, to: D
     })
     .from(reservations)
     .leftJoin(students, eq(students.id, reservations.studentId))
+    .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
     .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
     .where(
       and(

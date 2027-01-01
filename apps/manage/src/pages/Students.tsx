@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -120,6 +120,11 @@ function NewStudent({ onDone }: { onDone: () => void }) {
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<Course[]>('/courses')]), []);
   const [form, setForm] = useState({ accountEmail: '', guardianName: '', name: '', phone: '', email: '', address: '', status: 'enrolling', courseId: '', billingMethod: 'card' });
   const [teacherIds, setTeacherIds] = useState<string[]>([]);
+  // 講師が1人だけなら、選ぶ手間をなくす
+  useEffect(() => {
+    const active = refs.data?.[0].filter((t) => t.active) ?? [];
+    if (active.length === 1) setTeacherIds([active[0]!.id]);
+  }, [refs.data]);
   const billingOptions = useBillingOptions();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -197,6 +202,7 @@ function NewStudent({ onDone }: { onDone: () => void }) {
                   {t.name}
                 </label>
               ))}
+              {teacherIds.length === 0 && <p className="small muted">担当講師を決めるまで、生徒は予約できません。</p>}
             </fieldset>
           </div>
         )}

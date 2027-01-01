@@ -10,7 +10,6 @@ import {
   METHOD_LABEL,
   PageHeader,
   Panel,
-  Select,
   Skeleton,
   TextField,
   addDaysKey,
@@ -21,6 +20,7 @@ import {
   fmtMonthShort,
   fmtYen,
   monthKey,
+  shiftMonthKey,
   useAction,
   useLoad,
   useToast,
@@ -39,6 +39,21 @@ interface PaymentRow {
   status: string;
   paidAt: string | null;
   graceDaysLeft: number | null;
+}
+
+/** まだの分を先に言う。済んだ分は続けて小さく */
+function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
+  const open = rows.filter((r) => r.status !== 'succeeded');
+  const paid = rows.length - open.length;
+  if (open.length === 0) return <>全員（{paid}件）入金済みです</>;
+  return (
+    <>
+      <strong className="num">
+        未払い・決済失敗 {open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}
+      </strong>
+      {paid > 0 && <span>入金済み {paid}件</span>}
+    </>
+  );
 }
 
 export function Payments() {
@@ -79,7 +94,7 @@ export function Payments() {
             ) : (
               <table className="table rows-sm" aria-label="入金状況">
                 <caption className="table-caption">
-                  {rows.length}件のうち{rows.filter((r) => r.status === 'succeeded').length}件が入金済み
+                  <PaymentTotals rows={rows} />
                 </caption>
                 <thead>
                   <tr>
@@ -111,7 +126,7 @@ export function Payments() {
                           </>
                         ) : (
                           <>
-                            <Flag>{p.status === 'failed' ? '決済失敗' : '未払い'}</Flag> {p.graceDaysLeft !== null && (p.graceDaysLeft > 0 ? `猶予あと${p.graceDaysLeft}日` : <strong>猶予切れ</strong>)}
+                            <Flag>{p.status === 'failed' ? '決済失敗' : '未払い'}</Flag> {p.graceDaysLeft !== null && (p.graceDaysLeft > 0 ? `猶予あと${p.graceDaysLeft}日` : <strong>猶予を過ぎています</strong>)}
                           </>
                         )}
                       </td>
@@ -322,7 +337,7 @@ export function Pricing() {
   const { state, reload } = useLoad(() => Promise.all([api.get<Package[]>('/packages'), api.get<Course[]>('/courses')]), []);
   const [pkg, setPkg] = useState({ name: '', admissionFee: '', lessonCount: '', lessonsPrice: '' });
   const [course, setCourse] = useState({ name: '', lessonsPerMonth: '', amount: '' });
-  const [revise, setRevise] = useState<{ courseId: string; name: string; amount: string; applyToExisting: boolean; effectiveMonth: string } | null>(null);
+  const [revise, setRevise] = useState<{ courseId: string; name: string; current: number | null; amount: string; applyToExisting: boolean; effectiveMonth: string } | null>(null);
   const run = useAction(async (fn: () => Promise<unknown>, message: string) => {
     try {
       await fn();
@@ -445,12 +460,15 @@ export function Pricing() {
                           </td>
                           <td role="cell" data-m="end" className="num strong">
                             {c.amount !== null ? fmtYen(c.amount) : '未設定'}
+                            {c.plannedChange && (
+                              <span className="planned">今の生徒は{fmtMonthShort(c.plannedChange.effectiveMonth)}分から{c.plannedChange.amount !== c.amount && fmtYen(c.plannedChange.amount)}</span>
+                            )}
                           </td>
                           <td role="cell" data-m="action" className="fit right">
                             <button
                               type="button"
                               className="link-btn"
-                              onClick={() => setRevise({ courseId: c.id, name: c.name, amount: String(c.amount ?? ''), applyToExisting: false, effectiveMonth: '' })}
+                              onClick={() => setRevise({ courseId: c.id, name: c.name, current: c.amount, amount: '', applyToExisting: false, effectiveMonth: '' })}
                             >
                               料金を改定
                             </button>
@@ -512,7 +530,7 @@ export function Pricing() {
         title={`${revise?.name ?? ''}の料金を改定`}
         confirmLabel="改定する"
         pending={run.pending}
-        confirmDisabled={!revise?.amount || (revise.applyToExisting && !revise.effectiveMonth)}
+        confirmDisabled={!revise?.amount || num(revise.amount) === revise.current || (revise.applyToExisting && !revise.effectiveMonth)}
         onCancel={() => setRevise(null)}
         onConfirm={() =>
           revise &&
@@ -524,14 +542,36 @@ export function Pricing() {
       >
         {revise && (
           <div className="stack">
+{revise.current !== null && (
+              <p className="before-after num">
+                <span>今の月額</span>
+                <strong>{fmtYen(revise.current)}</strong>
+              </p>
+            )}
             <TextField label="新しい月額（税込）" unit="円" inputMode="numeric" value={revise.amount} onChange={(e) => setRevise({ ...revise, amount: number(e.target.value) })} />
-            <Select label="適用する生徒" value={revise.applyToExisting ? 'all' : 'new'} onChange={(e) => setRevise({ ...revise, applyToExisting: e.target.value === 'all' })}>
-              <option value="new">新規の生徒だけ</option>
-              <option value="all">既存の生徒にも適用する</option>
-            </Select>
+            <fieldset>
+              <legend className="field-label">だれに適用しますか</legend>
+              <div className="choices">
+                {(
+                  [
+                    [false, 'これから入会する生徒だけ', '今の生徒の月謝は変わりません'],
+                    [true, '今の生徒にも', '選んだ月の月謝から変わります'],
+                  ] as const
+                ).map(([all, label, text]) => (
+                  <label key={label} className="choice">
+                    <input type="radio" name="apply" checked={revise.applyToExisting === all} onChange={() => setRevise({ ...revise, applyToExisting: all, effectiveMonth: all ? revise.effectiveMonth || shiftMonthKey(monthKey(new Date()), 1) : '' })} />
+                    <span>
+                      <span className="list-title">{label}</span>
+                      <span className="list-meta">{text}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             {revise.applyToExisting && (
               <TextField label="適用する月" type="month" hint="この月の課金から新しい料金になります" value={revise.effectiveMonth} onChange={(e) => setRevise({ ...revise, effectiveMonth: e.target.value })} />
             )}
+            <p className="small muted">入会セットの金額は変わりません。変えるときは、新しいセットを追加して、古いセットを非表示にしてください。</p>
           </div>
         )}
       </ConfirmDialog>

@@ -57,12 +57,7 @@ export function AuthFrame({
   portal?: string;
 }) {
   return (
-    <div className={big ? 'auth with-side' : 'auth'}>
-      {big && (
-        <div className="auth-side" aria-hidden="true">
-          <LogoMark />
-        </div>
-      )}
+    <div className="auth">
       <main className="auth-main">
         <a className={big ? 'auth-brand' : 'auth-brand small-mark'} href="/">
           <LogoMark />

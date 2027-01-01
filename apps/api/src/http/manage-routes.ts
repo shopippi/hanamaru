@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { auditLogs, closures, lessonTypes, reservations, students, teachers } from '../db/schema.js';
+import { auditLogs, closures, lessonTypes, reservations, students, teachers, trialRequests } from '../db/schema.js';
 import { listSlots } from '../domain/availability.js';
 import {
   bookAsAdmin,
@@ -29,7 +29,7 @@ import {
   updateCourse,
 } from '../domain/billing.js';
 import { listLessonTypes, listRooms, saveLessonType, saveRoom } from '../domain/catalog.js';
-import { dashboard } from '../domain/dashboard.js';
+import { dashboard, pendingReservations } from '../domain/dashboard.js';
 import { dismissNotification, resendNotification, systemStatus } from '../domain/system.js';
 import { bookTrialAsAdmin, listTrialRequests, setTrialStatus } from '../domain/trial.js';
 import { adjustCredits } from '../domain/credits.js';
@@ -188,15 +188,19 @@ export function manageRoutes(deps: AppDeps) {
         lessonTypeName: lessonTypes.name,
         online: lessonTypes.online,
         trialRequestId: reservations.trialRequestId,
+        /** 体験のときの、申し込んだ方の名前 */
+        trialName: trialRequests.name,
       })
       .from(reservations)
       .innerJoin(teachers, eq(teachers.id, reservations.teacherId))
       .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
       .leftJoin(students, eq(students.id, reservations.studentId))
+      .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
       .where(and(...conds))
       .orderBy(asc(reservations.startsAt));
     return c.json(rows);
   });
+  priv.get('/reservations/pending', async (c) => c.json(await pendingReservations(ctx, c.get('actor'))));
   priv.get('/slots', async (c) => {
     const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam }));
     return c.json(await listSlots(ctx.db, { teacherIds: [q.teacherId], from: q.from, to: q.to }));

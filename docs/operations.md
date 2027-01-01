@@ -33,12 +33,10 @@
    - Zero Trust → Access → Applications で `manage.hanamarumusic.com` を登録する
    - ポリシーは「Emails が松田さん・作成者のアドレス」の Allow だけにする（50人まで無料）
    - Stripe の通知は `student.hanamarumusic.com/api/stripe/webhook` で受けるため、Access の影響を受けない
-4. **WAF のレート制限（NF-03）**: Security → WAF → Rate limiting rules に次の2つを足す
-   - 対象のパス（ポータルごとに `/api/student`・`/api/staff`・`/api/manage` の下にある）: `/api/*/auth/login`、`/api/*/auth/password-reset`、`/api/manage/auth/mfa/verify`、`/api/student/registration`、`/api/student/trial/`、`/api/student/students/*/enrollment`
-     - 式の例: `http.request.method eq "POST" and (http.request.uri.path contains "/auth/" or starts_with(http.request.uri.path, "/api/student/registration") or starts_with(http.request.uri.path, "/api/student/trial/") or ends_with(http.request.uri.path, "/enrollment"))`
-     - 同じ IP から 10秒に5回を超えたら 10分ブロックする
-   - 対象のパス: `/api/`
-     - 同じ IP から 10秒に60回を超えたら 1分ブロックする
+4. **WAF のレート制限（NF-03）**: Security → WAF → Rate limiting rules に次の1つを足す。無料プランで作れるのは1つだけで、数える時間とブロックする時間は10秒まで、条件はパスで書く（2027年1月1日に公式の説明で確認）
+   - 式: `(http.request.uri.path contains "/auth/") or (http.request.uri.path contains "/registration") or (http.request.uri.path contains "/trial/") or (http.request.uri.path contains "/enrollment")`
+   - 同じ IP から 10秒に20回を超えたら 10秒ブロックする（画面を開くだけの通信も数えるので、少なくしすぎない）
+   - パスワードの総当たりは、この制限とは別に、アプリが失敗の回数を数えてログインを止める（設定の「ログインを止めるまでの失敗回数」）
 5. **Turnstile（NF-06）**
    - サイトを作り、サイトキーを `TURNSTILE_SITE_KEY` に、シークレットを `TURNSTILE_SECRET` に入れる
    - 本番では未設定だと API が起動しない

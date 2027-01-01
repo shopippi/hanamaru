@@ -5,7 +5,7 @@ import { studentForActor } from './access.js';
 import { bookableMonths, reservationsOfStudent, studentBlocker } from './booking.js';
 import type { Actor, Ctx } from './context.js';
 import { needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
-import { availableCredits, carriedRemaining, hasAutopay } from './credits.js';
+import { availableCredits, carriedInto, carriedRemaining, hasAutopay } from './credits.js';
 import { cancelDeadlineLabel, getSettings } from './settings.js';
 
 // 生徒のトップ（MB-01）: 今月の残り回数、次の予約、お支払い状況を1画面で
@@ -58,7 +58,9 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   const enrollment = paymentRows.find((p) => p.kind === 'enrollment');
   // 決済画面から戻っても、入金確定の通知が届くまでは「確認中」（PY-05）
   let payment: PaymentState = 'none';
-  const target = monthly ?? (s.status === 'enrolling' ? enrollment : undefined);
+  // 入会した月の月謝は、入会のお支払いに含まれている
+  const paidByEnrollment = paymentRows.find((p) => p.kind === 'enrollment' && p.paidAt && monthOf(p.paidAt) === month);
+  const target = monthly ?? (s.status === 'enrolling' ? enrollment : paidByEnrollment);
   const cardDue = await unpaidCardMonth(ctx, s);
   const linkDue = await unpaidLinkMonth(ctx, s);
   if (target) {
@@ -82,14 +84,21 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   const lessons = (await reservationsOfStudent(ctx, actor, s.id, { from: startOfMonth(month) }))
     .filter((r) => r.mark !== null && monthOf(r.startsAt) === month)
     .map((r) => ({ id: r.id, startsAt: r.startsAt, mark: r.mark! }));
+  const remaining = Math.max(0, await availableCredits(ctx.db, s, month, now));
+  const carried = await carriedRemaining(ctx.db, s.id, month);
+  const own = Math.max(0, remaining - carried);
   const { months, creditBlocker } = await bookableMonths(ctx.db, s, now, settings);
 
   return {
     student: { id: s.id, name: s.name, status: s.status, scheduledStatus: s.scheduledStatus, scheduledStatusAt: s.scheduledStatusAt },
     month,
-    remaining: Math.max(0, await availableCredits(ctx.db, s, month, now)),
+    remaining,
     /** 残り回数のうち、先月から繰り越した分（今月末まで。PY-07） */
-    carried: await carriedRemaining(ctx.db, s.id, month),
+    carried,
+    /** 先月から繰り越して、この月に足した回数（使ったあとも変わらない） */
+    carriedIn: await carriedInto(ctx.db, s.id, month),
+    /** 使わなかった分が、すべて翌月末まで使えるか（PY-07）。休会・退会の予定があるときは案内しない */
+    carriesOver: own > 0 && settings.carryoverEnabled && own <= settings.carryoverMax && s.status === 'active' && !s.scheduledStatus,
     nextMonth: { month: addMonths(month, 1), remaining: Math.max(0, await availableCredits(ctx.db, s, addMonths(month, 1), now)) },
     nextReservation: next ?? null,
     payment,

@@ -10,6 +10,8 @@ export interface Lesson {
   id: string;
   studentId: string | null;
   studentName: string | null;
+  /** 体験のときの、申し込んだ方の名前 */
+  trialName: string | null;
   lessonTypeName: string;
   /** オンラインのレッスン（RS-09） */
   online?: boolean;

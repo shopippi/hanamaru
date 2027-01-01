@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { lessonTypes, reservations, rooms, teachers, trialRequests } from '../db/schema.js';
@@ -6,6 +6,7 @@ import { DAY_MS, dateOf, formatJa, HOUR_MS, monthOf } from '../lib/time.js';
 import { adminRecipients, assertAdmin } from './access.js';
 import { audit } from './audit.js';
 import { listSlots, type Slot } from './availability.js';
+import { cancelTrialReservations, sendNotices } from './booking.js';
 import { actorId, SYSTEM, type Actor, type Ctx } from './context.js';
 import { conflict, invalid, notFound, ruleViolation } from './errors.js';
 import type { Message } from './notify.js';
@@ -63,14 +64,33 @@ export async function submitTrialRequest(ctx: Ctx, raw: unknown) {
 
 export async function listTrialRequests(ctx: Ctx, actor: Actor) {
   assertAdmin(actor);
-  return ctx.db.select().from(trialRequests).orderBy(desc(trialRequests.createdAt));
+  const rows = await ctx.db.select().from(trialRequests).orderBy(desc(trialRequests.createdAt));
+  const booked = await ctx.db
+    .select({
+      trialRequestId: reservations.trialRequestId,
+      startsAt: reservations.startsAt,
+      endsAt: reservations.endsAt,
+      teacherName: teachers.name,
+      lessonTypeName: lessonTypes.name,
+    })
+    .from(reservations)
+    .innerJoin(teachers, eq(teachers.id, reservations.teacherId))
+    .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
+    .where(and(isNotNull(reservations.trialRequestId), inArray(reservations.status, ['pending', 'confirmed'])));
+  /** reservation は決まっている日時。取り消した予約は含めない */
+  return rows.map((r) => ({ ...r, reservation: booked.find((b) => b.trialRequestId === r.id) ?? null }));
 }
 
 export async function setTrialStatus(ctx: Ctx, actor: Actor, id: string, status: 'new' | 'scheduled' | 'done' | 'cancelled') {
   assertAdmin(actor);
-  const [row] = await ctx.db.update(trialRequests).set({ status }).where(eq(trialRequests.id, id)).returning();
-  if (!row) throw notFound();
-  await audit(ctx.db, actor, 'trial.status', 'trial_request', id, { status });
+  const notices = await ctx.db.transaction(async (tx) => {
+    const cancelled = status === 'cancelled' ? await cancelTrialReservations(tx, id, actor, ctx.now()) : [];
+    const [row] = await tx.update(trialRequests).set({ status }).where(eq(trialRequests.id, id)).returning();
+    if (!row) throw notFound();
+    await audit(tx, actor, 'trial.status', 'trial_request', id, { status });
+    return cancelled;
+  });
+  await sendNotices(ctx, notices);
 }
 
 async function insertTrialReservation(db: Db, requestId: string, slot: Slot, actor: Actor) {

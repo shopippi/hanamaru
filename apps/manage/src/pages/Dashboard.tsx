@@ -40,6 +40,7 @@ interface Dash {
   todo: {
     pendingApproval: number;
     pendingReservations: number;
+    firstPendingDate: string | null;
     newTrialRequests: number;
     creditShortages: { studentId: string; studentName: string; month: string; shortBy: number }[];
     /** システムの状態の要確認（OP-08） */
@@ -72,7 +73,7 @@ export function Dashboard() {
         {(d) => {
           const todos = [
             d.todo.pendingApproval > 0 && <Link key="a" to="/students?pending=1">承認待ちの生徒 {d.todo.pendingApproval}人</Link>,
-            d.todo.pendingReservations > 0 && <Link key="r" to="/calendar">仮予約 {d.todo.pendingReservations}件</Link>,
+            d.todo.pendingReservations > 0 && <Link key="r" to={`/calendar?date=${d.todo.firstPendingDate}`}>仮予約 {d.todo.pendingReservations}件</Link>,
             d.todo.newTrialRequests > 0 && <Link key="t" to="/trials">新しい体験の申し込み {d.todo.newTrialRequests}件</Link>,
             ...d.todo.creditShortages.map((s) => (
               <Link key={s.studentId + s.month} to={`/students/${s.studentId}`}>
@@ -174,10 +175,7 @@ export function Dashboard() {
                 </Panel>
               </div>
 
-              <section aria-labelledby="db1">
-                <h2 id="db1" className="section-title">
-                  生徒の人数
-                </h2>
+              <Panel title="生徒の人数" flush>
                 <div className="count-row">
                   {Object.entries(STUDENT_STATUS_LABEL).map(([k, label]) => (
                     <Link key={k} to={`/students?status=${k}`}>
@@ -186,20 +184,23 @@ export function Dashboard() {
                     </Link>
                   ))}
                 </div>
-              </section>
+              </Panel>
 
-              <section aria-labelledby="db2" className="narrow-table">
-                <div className="section-title">
-                  <h2 id="db2">{fmtMonth(d.teacherStats.month)}の講師別</h2>
-                  <div className="row">
+              <div className="dash-cols">
+              <Panel
+                title={`${fmtMonth(d.teacherStats.month)}の講師別`}
+                flush
+                actions={
+                  <>
                     <button type="button" className="btn btn-icon" onClick={() => setMonth(shiftMonthKey(month, -1))} aria-label="前の月">
                       <IconChevronLeft />
                     </button>
                     <button type="button" className="btn btn-icon" onClick={() => setMonth(shiftMonthKey(month, 1))} aria-label="次の月">
                       <IconChevronRight />
                     </button>
-                  </div>
-                </div>
+                  </>
+                }
+              >
                 <table className="table rows-sm">
                   <thead>
                     <tr>
@@ -222,7 +223,8 @@ export function Dashboard() {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </Panel>
+              </div>
             </div>
           );
         }}

@@ -142,10 +142,9 @@ async function seed(db: Db, ctx: Ctx) {
   ];
   const courseOf = new Map<number, Awaited<ReturnType<typeof createCourse>>>();
   for (const p of plans) courseOf.set(p.n, await createCourse(ctx, admin, { name: `1h×月${p.n}回コース`, lessonsPerMonth: p.n, amount: p.amount }));
-  // 入会のときは最初の月の月謝だけを払う（4回を最初に出す）
-  for (const [i, n] of [4, 3, 2, 1, 5].entries()) {
-    const p = plans.find((x) => x.n === n)!;
-    await savePackage(ctx, admin, null, { name: `1h×月${n}回（最初の月）`, admissionFee: 0, lessonCount: n, lessonsPrice: p.amount, sortOrder: i + 1 });
+  // 入会のときは最初の月の月謝だけを払う
+  for (const [i, { n, amount }] of plans.entries()) {
+    await savePackage(ctx, admin, null, { name: `1h×月${n}回（最初の月）`, admissionFee: 0, lessonCount: n, lessonsPrice: amount, sortOrder: i + 1 });
   }
   const course = courseOf.get(4)!;
 

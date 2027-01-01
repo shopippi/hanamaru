@@ -175,3 +175,12 @@ export async function carriedRemaining(db: Db, studentId: string, month: Month):
   const own = rows.filter((r) => ['grant_monthly', 'grant_enrollment', 'adjust'].includes(r.reason)).reduce((a, r) => a + r.total, 0);
   return Math.max(0, Math.min(total, total - Math.max(0, own)));
 }
+
+/** 前の月からこの月へ繰り越した回数（PY-07）。使ったあとも変わらない */
+export async function carriedInto(db: Db, studentId: string, month: Month): Promise<number> {
+  const [r] = await db
+    .select({ total: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` })
+    .from(creditLedger)
+    .where(and(eq(creditLedger.studentId, studentId), eq(creditLedger.month, month), eq(creditLedger.reason, 'carryover')));
+  return r!.total;
+}

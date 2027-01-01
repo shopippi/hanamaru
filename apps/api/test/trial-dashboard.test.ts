@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { availabilityRules, creditLedger, payments, students } from '../src/db/schema.js';
 import { bookAsStudent, cancelAsAdmin, slotsForStudent } from '../src/domain/booking.js';
 import { recordCashPayment } from '../src/domain/billing.js';
+import { lessonsOfTeacher } from '../src/domain/people.js';
 import { jst } from '../src/lib/time.js';
 import { setupHttp } from './http.js';
 
@@ -83,6 +84,45 @@ describe('TR-02 体験専用の枠の一般公開', () => {
     const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
     const slots = await slotsForStudent(f.ctx, actor, student.id, f.teacherA.teacher.id, '2026-10-23', '2026-10-23');
     expect(slots.map((s) => s.startsAt)).toEqual([jst('2026-10-23', '15:00'), jst('2026-10-23', '16:00'), jst('2026-10-23', '17:00')]);
+  });
+});
+
+describe('TR-01 体験の申し込みと予約は、いつも一緒に動く', () => {
+  const booked = async () => {
+    const w = await trialWorld();
+    await w.visitor.post('/trial/requests', applicant);
+    const [req] = (await w.admin.get('/trial-requests')).data;
+    const slot = { teacherId: w.f.teacherA.teacher.id, lessonTypeId: w.f.privateType.id, startsAt: jst('2026-10-22', '15:00').toISOString() };
+    await w.admin.post(`/trial-requests/${req.id}/reservations`, slot);
+    const list = async () => (await w.admin.get('/trial-requests')).data[0];
+    const day = async () => (await w.admin.get('/reservations?from=2026-10-22&to=2026-10-22')).data;
+    return { ...w, req, slot, list, day };
+  };
+
+  test('決めた日時と講師が申し込みに出て、予約の一覧と講師の画面には申し込んだ方の名前が出る', async () => {
+    const { f, list, day } = await booked();
+    expect((await list()).reservation).toMatchObject({ startsAt: jst('2026-10-22', '15:00').toISOString(), teacherName: f.teacherA.teacher.name });
+    expect((await day())[0].trialName).toBe('体験 太郎');
+    const lessons = await lessonsOfTeacher(f.ctx, f.teacherA.actor, jst('2026-10-22'), jst('2026-10-23'));
+    expect(lessons[0]).toMatchObject({ studentId: null, trialName: '体験 太郎' });
+  });
+
+  test('申し込みを取り消すと、これからの予約も消えて枠が空き、申し込んだ方にメールが届く', async () => {
+    const { f, admin, req, slot, list, day } = await booked();
+    await admin.post(`/trial-requests/${req.id}/status`, { status: 'cancelled' });
+    expect(await day()).toHaveLength(0);
+    expect(await list()).toMatchObject({ status: 'cancelled', reservation: null });
+    expect(f.mail.sent.at(-1)).toMatchObject({ to: 'trial@example.test', subject: expect.stringContaining('取り消しました') });
+    const open = (await admin.get(`/slots?teacherId=${slot.teacherId}&from=2026-10-22&to=2026-10-22`)).data;
+    expect(open.find((s: any) => s.startsAt === slot.startsAt)).toMatchObject({ booked: 0 });
+  });
+
+  test('体験の予約を取り消すと、申し込みは「日時が未定」に戻り、決め直せる', async () => {
+    const { admin, req, slot, list, day } = await booked();
+    await admin.post(`/reservations/${(await day())[0].id}/cancel`, { refund: true });
+    expect(await list()).toMatchObject({ status: 'new', reservation: null });
+    expect((await admin.post(`/trial-requests/${req.id}/reservations`, slot)).status).toBe(201);
+    expect((await list()).status).toBe('scheduled');
   });
 });
 

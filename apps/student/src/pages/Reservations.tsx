@@ -39,6 +39,14 @@ const CANCEL_LABEL: Record<string, string> = {
   rescheduled: '日時変更済み',
 };
 
+/** 変更とキャンセルの締切。過ぎる前に知らせる（RS-04） */
+function limitText(r: Reservation): string {
+  const refundable = new Date(r.cancelDeadline) > new Date();
+  const cancel = `${fmtDateTime(r.cancelDeadline)}までのキャンセルは、回数が戻ります`;
+  if (r.canChange) return `変更は${fmtDateTime(r.changeDeadline)}まで${refundable ? `。${cancel}` : ''}`;
+  return refundable ? cancel : 'キャンセルしても、回数は戻りません';
+}
+
 /** これまでの予約を一度に出す数。多いときは「もっと見る」で足す */
 const PAGE = 20;
 
@@ -92,11 +100,13 @@ function PastList({ past }: { past: Reservation[] }) {
 }
 
 export function Reservations() {
-  const { current } = useStudent();
+  const { current, students } = useStudent();
   const toast = useToast();
   const online = useOnline();
   const { state, reload } = useLoad(() => api.get<Reservation[]>(`/students/${current.id}/reservations`), [current.id]);
   const [preview, setPreview] = useState<Preview | null>(null);
+
+  const target = preview && state.kind === 'ready' ? state.data.find((r) => r.id === preview.reservationId) : undefined;
 
   const openCancel = useAction(async (id: string) => {
     try {
@@ -119,14 +129,14 @@ export function Reservations() {
   });
 
   return (
-    <div className="stack page-narrow">
+    <div className="stack">
       <h1>予約一覧</h1>
       <Loadable state={state} reload={reload} skeleton={<ListSkeleton />}>
         {(list) => {
           const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now');
           const past = list.filter((r) => !upcoming.includes(r)).reverse();
           return (
-            <div className="stack-lg">
+            <div className={past.length > 0 && upcoming.length > 0 ? 'list-cols' : 'stack-lg'}>
               {upcoming.length === 0 ? (
                 // 入会前・休会中に予約のボタンを出すかは、予約の画面に任せる（理由はそこで出る）
                 <Empty
@@ -178,6 +188,7 @@ export function Reservations() {
                             </button>
                           </div>
                         )}
+                        {r.canCancel && <p className="reservation-limit">{limitText(r)}</p>}
                       </div>
                     </li>
                   ))}
@@ -201,10 +212,24 @@ export function Reservations() {
         {preview && (
           <div className="stack">
             <dl className="summary">
+              {students.length > 1 && (
+                <div>
+                  <dt>生徒</dt>
+                  <dd>{current.name}</dd>
+                </div>
+              )}
               <div>
                 <dt>日時</dt>
                 <dd className="num">{fmtDateTime(preview.startsAt)}</dd>
               </div>
+              {target && (
+                <div>
+                  <dt>レッスン</dt>
+                  <dd className="regular">
+                    {target.teacherName}・{target.lessonTypeName}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>締切</dt>
                 <dd className="num regular">{fmtDateTime(preview.deadline)}</dd>

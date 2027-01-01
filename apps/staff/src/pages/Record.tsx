@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useLoad, useToast } from '@hanamaru/ui';
 import { api, type Lesson, type StudentDetail } from '../api.js';
 
@@ -8,6 +8,8 @@ import { api, type Lesson, type StudentDetail } from '../api.js';
 export function Record() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const week = (useLocation().state as { week?: string } | null)?.week;
+  const list = week ? `/?week=${week}` : '/';
   const toast = useToast();
   const { state, reload } = useLoad(async () => {
     const lesson = await api.get<Lesson>(`/lessons/${id}`);
@@ -19,7 +21,7 @@ export function Record() {
       <PageHeader
         title="レッスン記録"
         description="教室と、この生徒の担当講師が読めます。生徒には見えません。"
-        back={{ to: '/', label: '担当レッスン', as: ({ to, className, children }) => <Link to={to} className={className}>{children}</Link> }}
+        back={{ to: list, label: '担当レッスン', as: ({ to, className, children }) => <Link to={to} className={className}>{children}</Link> }}
       />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
         {([lesson, s]) => (
@@ -29,7 +31,7 @@ export function Record() {
             student={s}
             onSaved={() => {
               toast('記録を保存しました');
-              navigate('/');
+              navigate(list);
             }}
           />
         )}

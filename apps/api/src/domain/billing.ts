@@ -111,7 +111,18 @@ export async function updateCourse(ctx: Ctx, actor: Actor, id: string, raw: unkn
 export async function listCourses(db: Db) {
   const rows = await db.select().from(courses).orderBy(asc(courses.sortOrder), asc(courses.lessonsPerMonth));
   const prices = await db.select().from(coursePrices).where(eq(coursePrices.isCurrent, true));
-  return rows.map((c) => ({ ...c, amount: prices.find((p) => p.courseId === c.id)?.amount ?? null }));
+  const planned = await db
+    .select({ courseId: priceChanges.courseId, effectiveMonth: priceChanges.effectiveMonth, amount: coursePrices.amount })
+    .from(priceChanges)
+    .innerJoin(coursePrices, eq(coursePrices.id, priceChanges.toPriceId))
+    .where(isNull(priceChanges.appliedAt))
+    .orderBy(asc(priceChanges.effectiveMonth));
+  return rows.map((c) => ({
+    ...c,
+    amount: prices.find((p) => p.courseId === c.id)?.amount ?? null,
+    /** 今の生徒にも適用する改定で、まだ切り替わっていないもの（PY-14） */
+    plannedChange: planned.find((p) => p.courseId === c.id) ?? null,
+  }));
 }
 
 async function currentPrice(db: Db, courseId: string) {
@@ -135,6 +146,13 @@ async function priceForStudent(db: Db, student: Student) {
   const p = await currentPrice(db, student.courseId);
   await db.update(students).set({ coursePriceId: p.id }).where(eq(students.id, student.id));
   return p;
+}
+
+/** 生徒の月謝の金額を見るだけ（料金の割り当てはしない） */
+export async function monthlyAmountOf(db: Db, student: Student): Promise<number | null> {
+  if (!student.courseId) return null;
+  const rows = await db.select().from(coursePrices).where(eq(coursePrices.courseId, student.courseId));
+  return (rows.find((p) => p.id === student.coursePriceId) ?? rows.find((p) => p.isCurrent))?.amount ?? null;
 }
 
 async function stripePriceId(ctx: Ctx, db: Db, price: typeof coursePrices.$inferSelect): Promise<string> {
@@ -1120,6 +1138,9 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
     .orderBy(asc(students.name));
   const deadline = startOfMonth(month).getTime() + settings.graceDays * DAY_MS;
   const now = ctx.now().getTime();
+  // 対応が要るものを上に出す
+  const order = { failed: 0, pending: 1, succeeded: 2, cancelled: 3 };
+  rows.sort((a, b) => order[a.status] - order[b.status]);
   return rows.map((r) => ({
     ...r,
     // 猶予期間の残り日数（DB-03）。過ぎていれば 0

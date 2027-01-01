@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, ConfirmDialog, TextArea, fieldErrors, fmtDateTime, useAction, useToast } from '@hanamaru/ui';
 import { api } from './api.js';
 
@@ -66,6 +66,13 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // 2行に収まっているときは、開いても出てくるのは「編集」と「削除」だけ。言葉を中身に合わせる
+  const preview = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = preview.current;
+    if (el) setClipped(el.scrollHeight > el.clientHeight + 2);
+  }, [review.body, editing]);
   const [error, setError] = useState<string | undefined>();
   const save = useAction(async (body: string) => {
     try {
@@ -113,9 +120,9 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
             <span className="num">{fmtDateTime(review.createdAt)}</span>
             {review.edited && '編集済み'}
           </span>
-          <span className="review-preview">{review.body}</span>
+          <span className="review-preview" ref={preview}>{review.body}</span>
           <span className="review-more">
-            <span className="more-open">全文を見る</span>
+            <span className="more-open">{clipped ? '全文を見る' : '編集・削除'}</span>
             <span className="more-close">閉じる</span>
           </span>
         </summary>

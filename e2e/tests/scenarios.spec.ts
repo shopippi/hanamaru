@@ -109,7 +109,7 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
   await s.getByRole('button', { name: 'ログイン' }).click();
   await s.getByRole('link', { name: '入会手続きへ進む' }).click();
   await expect(s.getByText('（税込）').first()).toBeVisible(); // MB-03
-  await s.getByLabel('契約の内容と利用規約に同意します').check();
+  await s.getByLabel(/^契約の内容(と利用規約)?に同意します/).check();
   await s.getByRole('button', { name: '申し込む', exact: true }).click();
   await s.getByRole('button', { name: 'テストで支払う' }).click();
   await expect(s).toHaveURL(/checkout=done/);
@@ -231,7 +231,9 @@ test('AV-04 休講日を設定すると、その日の予約は教室都合で�
   await a.getByLabel('日付').fill(date);
   await a.getByLabel('理由').fill('通しテスト');
   await a.getByRole('main').getByRole('button', { name: '休講にする' }).first().click();
-  await a.getByRole('dialog').getByRole('button', { name: '休講にする' }).click();
+  // 取り消される予約を、実行の前に名前つきで見せる（UI-15）
+  await expect(a.getByRole('dialog').getByText(NAME)).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: /^\d+件を取り消して休講にする$/ }).click();
   await expect(a.getByText(/件の予約を取り消し、回数を戻しました/)).toBeVisible();
   expect(await remaining(s)).toBe(before);
   // 休講日の枠は表示されない
@@ -380,10 +382,42 @@ test('TR-01 体験の申込に、管理者が枠を押さえて連絡する', as
   await item.getByLabel('講師').selectOption({ label: '松田 悠義' });
   await item.getByLabel('日付').fill(date);
   await item.locator('.slot-buttons button').first().click();
-  await expect(a.getByText('予約しました。申し込んだ方に確定のメールを送りました')).toBeVisible();
+  // 時刻を押しただけでは決まらない（UI-15）
+  await expect(a.getByRole('dialog').getByText('体験 申込', { exact: true })).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: '決めてメールを送る' }).click();
+  await expect(a.getByText('日時を決めました。申し込んだ方に確定のメールを送りました')).toBeVisible();
   await expect(item.getByText('日時確定')).toBeVisible();
+  await expect(item.getByText('決まった日時')).toBeVisible();
   await a.context().close();
   expect((await mails()).some((m) => m.to === 'trial-request@example.test' && m.subject.includes('ご予約が確定'))).toBe(true);
+});
+
+test('TR-01 体験の申し込みを取り消すと、決まっていた予約も一緒に消える', async ({ browser }) => {
+  const a = await adminPage(browser);
+  await adminNav(a, '体験');
+  const item = a.locator('li', { hasText: '体験 申込' });
+  await item.getByRole('button', { name: '取り消す' }).click();
+  await expect(a.getByRole('dialog').getByText(/の予約も取り消し、申し込んだ方にメールでお知らせします/)).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: '取り消す' }).click();
+  await expect(item.getByText('決まった日時')).toHaveCount(0);
+  await a.context().close();
+  expect((await mails()).some((m) => m.to === 'trial-request@example.test' && m.subject.includes('取り消しました'))).toBe(true);
+});
+
+test('ST-05 休会は翌月から。実行の前に影響を示し、予定のうちは取りやめられる', async ({ browser }) => {
+  const a = await adminPage(browser);
+  await adminNav(a, '生徒');
+  await a.getByRole('cell').getByRole('link', { name: NAME, exact: true }).click();
+  await a.getByLabel('新しい状態').selectOption('suspended');
+  await a.getByRole('button', { name: '状態を変える' }).click();
+  await expect(a.getByRole('dialog').getByText(/1日以降の予約/)).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: '休会にする' }).click();
+  await expect(a.getByText(/から休会の予定です/)).toBeVisible();
+  await a.getByRole('button', { name: '休会の予定を取りやめる' }).click();
+  await a.getByRole('dialog').getByRole('button', { name: '予定を取りやめる' }).click();
+  await expect(a.getByText('休会の予定を取りやめました')).toBeVisible();
+  await expect(a.getByLabel('新しい状態')).toBeVisible();
+  await a.context().close();
 });
 
 test('ST-03 招待コードで登録でき、無効なコードは拒否される', async ({ browser }) => {
@@ -517,6 +551,9 @@ test('PY-03 / PY-06 カード払いに切り替えた生徒は、メールのリ
     await a.getByRole('button', { name: '編集する' }).click();
     await a.getByLabel('支払い方法').selectOption(value);
     await a.getByRole('button', { name: '保存する', exact: true }).click();
+    // 支払い方法を変えると何が起きるかを、保存の前に確かめる（UI-15）
+    await expect(a.getByRole('dialog').getByText(value === 'card' ? /カード登録のお願いをメールで送ります/ : /今月末で止めます/)).toBeVisible();
+    await a.getByRole('dialog').getByRole('button', { name: 'この内容で保存する' }).click();
     await expect(a.getByRole('button', { name: '編集する' })).toBeVisible();
   }
   await a.reload();
@@ -628,7 +665,7 @@ test('RV-01〜RV-05 生徒が講師へのレビューを書き、講師は未確
   await expect(item.locator('.unread-dot')).toHaveCount(0);
 
   // 生徒が直すと、講師には未確認として戻る
-  await region.getByText('全文を見る').click();
+  await region.getByText('編集・削除').click();
   await region.getByRole('button', { name: '編集' }).click();
   await region.getByLabel('レビュー', { exact: true }).fill('コード奏法がわかりやすくて、2曲目にも挑戦しています。');
   await region.getByRole('button', { name: '保存する' }).click();
@@ -641,7 +678,7 @@ test('RV-01〜RV-05 生徒が講師へのレビューを書き、講師は未確
   await expect(t.locator('.unread-dot')).toHaveCount(0);
 
   // 生徒が消すと、講師にも出なくなる
-  await region.getByText('全文を見る').click();
+  await region.getByText('編集・削除').click();
   await region.getByRole('button', { name: '削除' }).click();
   await s.getByRole('dialog').getByRole('button', { name: '削除する' }).click();
   await expect(s.getByText('レビューを削除しました')).toBeVisible();
@@ -685,7 +722,7 @@ test('TC-06 / TC-07 管理者が講師を登録し、プロフィールと写真
   await a.getByRole('link', { name: '空き時間' }).first().click();
   await openCalendarDay(a, date);
   await a.getByRole('button', { name: '時間帯を足す' }).click();
-  await a.getByLabel('時間帯1のレッスン種別').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
+  await a.getByLabel('時間帯1のレッスンの種類').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
   await a.getByRole('button', { name: 'この日の空き時間を保存' }).click();
   await expect(a.getByText(/空き時間を変更しました/)).toBeVisible();
 

@@ -9,6 +9,7 @@ import {
   Panel,
   METHOD_LABEL,
   STUDENT_STATUS_LABEL,
+  Segmented,
   Select,
   Skeleton,
   TextArea,
@@ -19,6 +20,7 @@ import {
   fmtMonthShort,
   fmtYen,
   monthKey,
+  shiftMonthKey,
   useAction,
   Warning,
   useLoad,
@@ -42,6 +44,10 @@ interface Detail {
   scheduledStatusAt: string | null;
   courseId: string | null;
   billingMethod: string;
+  /** この生徒の月謝。コースが未設定なら null */
+  monthlyAmount: number | null;
+  /** 翌月以降に入っている予約の数（休会・退会にすると取り消される） */
+  laterReservations: number;
   /** カード払いなのにカードが未登録（PY-03） */
   needsCard: boolean;
   adminNote: string;
@@ -147,10 +153,10 @@ export function StudentDetail() {
                     </ul>
                   )}
                 </Panel>
+                <InfoSection d={d} courses={courses} onSaved={reload} />
               </div>
               <div className="stack-xl">
                 <NotesSection d={d} />
-                <InfoSection d={d} courses={courses} onSaved={reload} />
                 <TeachersSection d={d} teachers={teachers} onSaved={reload} />
                 <StatusSection d={d} onChanged={reload} />
               </div>
@@ -233,54 +239,90 @@ function ApproveNotice({ studentId, onChanged }: { studentId: string; onChanged:
   );
 }
 
+/** 状態を変えると何が起きるか。お金・予約・メールのことを、確かめてから進めてもらう（UI-15） */
+function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[] {
+  const next = `${fmtMonthShort(shiftMonthKey(monthKey(new Date()), 1))}1日`;
+  if (undo) {
+    return [`${STUDENT_STATUS_LABEL[d.scheduledStatus!]!.replace(/中$/, '')}の予定を取りやめ、${next}からの課金を続けます。`, 'すでに取り消した予約は戻りません。必要なら、代理予約で入れ直してください。'];
+  }
+  if (target === 'withdrawn' || target === 'suspended') {
+    return [
+      `${next}からです。今月末までは予約でき、返金はしません。`,
+      `${next}から課金を止めます。${target === 'withdrawn' ? 'ログインもできなくなります。' : '休会中は予約できません。'}`,
+      d.laterReservations > 0 ? `${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。` : `${next}以降の予約は入っていません。`,
+    ];
+  }
+  if (target === 'active' && d.status === 'suspended') return ['今日から予約できる状態に戻ります。', `月謝の課金は${next}から再開します。今月分の回数は付かないので、必要なら「回数を調整する」で足してください。`];
+  if (target === 'active') return ['入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは「現金で受け取った」から記録してください。自動で在籍中になり、回数が付きます。'];
+  if (target === 'enrolling') return ['生徒の画面に入会手続きが出ます。お支払いが済むまで、予約はできません。'];
+  return ['体験の状態では、予約はできません。'];
+}
+
 function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   const toast = useToast();
   const [target, setTarget] = useState<StudentStatus | ''>('');
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<'change' | 'undo' | null>(null);
+  const undo = confirming === 'undo';
   const fromNextMonth = target === 'withdrawn' || target === 'suspended';
   const label = target ? STUDENT_STATUS_LABEL[target]!.replace(/中$/, '') : '';
+  const planned = d.scheduledStatus ? STUDENT_STATUS_LABEL[d.scheduledStatus]!.replace(/中$/, '') : '';
   const change = useAction(async (status: StudentStatus) => {
     try {
       await api.post(`/students/${d.id}/status`, { status });
-      toast(fromNextMonth ? `翌月1日から${label}になります` : `${STUDENT_STATUS_LABEL[status]}にしました`);
-      setConfirming(false);
+      toast(undo ? `${planned}の予定を取りやめました` : fromNextMonth ? `翌月1日から${label}になります` : `${STUDENT_STATUS_LABEL[status]}にしました`);
+      setConfirming(null);
       setTarget('');
       onChanged();
     } catch (e) {
-      setConfirming(false);
+      setConfirming(null);
       toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
     }
   });
   return (
     <Panel title="状態を変える">
       <div className="stack-sm">
-        <Select label="新しい状態" value={target} onChange={(e) => setTarget(e.target.value as StudentStatus | '')}>
-          <option value="">選んでください</option>
-          {(['active', 'suspended', 'withdrawn', 'enrolling', 'trial'] as const)
-            .filter((s) => s !== d.status)
-            .map((s) => (
-              <option key={s} value={s}>
-                {STUDENT_STATUS_LABEL[s]}
-                {(s === 'suspended' || s === 'withdrawn') && '（翌月から）'}
-              </option>
-            ))}
-        </Select>
-        <Button variant="secondary" disabled={!target} onClick={() => setConfirming(true)}>
-          状態を変える
-        </Button>
-        <ConfirmDialog
-          open={confirming}
-          title={`${d.name}さんを${label}にしますか`}
-          confirmLabel={`${label}にする`}
-          pending={change.pending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => target && void change.run(target)}
-        >
-          {fromNextMonth && (
+        {d.scheduledStatus && d.scheduledStatusAt ? (
+          <>
             <p>
-              翌月1日からです。今月末までは予約でき、返金はしません。翌月から課金を止めます。
-              {target === 'withdrawn' ? '翌月になるとログインできなくなります。' : '休会中は予約できません。'}
+              {fmtDate(d.scheduledStatusAt)}から{planned}の予定です。
             </p>
+            <Button variant="secondary" onClick={() => setConfirming('undo')}>
+              {planned}の予定を取りやめる
+            </Button>
+          </>
+        ) : (
+          <>
+            <Select label="新しい状態" value={target} onChange={(e) => setTarget(e.target.value as StudentStatus | '')}>
+              <option value="">選んでください</option>
+              {(['active', 'suspended', 'withdrawn', 'enrolling', 'trial'] as const)
+                .filter((s) => s !== d.status)
+                .map((s) => (
+                  <option key={s} value={s}>
+                    {STUDENT_STATUS_LABEL[s]}
+                    {(s === 'suspended' || s === 'withdrawn') && '（翌月から）'}
+                  </option>
+                ))}
+            </Select>
+            <Button variant="secondary" disabled={!target} onClick={() => setConfirming('change')}>
+              状態を変える
+            </Button>
+          </>
+        )}
+        <ConfirmDialog
+          open={confirming !== null}
+          title={undo ? `${d.name}さんの${planned}の予定を取りやめますか` : `${d.name}さんを${label}にしますか`}
+          confirmLabel={undo ? '予定を取りやめる' : `${label}にする`}
+          cancelLabel="戻る"
+          pending={change.pending}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => void change.run(undo ? 'active' : (target as StudentStatus))}
+        >
+          {(undo || target) && (
+            <ul className="effects">
+              {statusEffects(d, undo ? 'active' : (target as StudentStatus), undo).map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
           )}
         </ConfirmDialog>
       </div>
@@ -290,7 +332,7 @@ function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
 
 function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; onSaved: () => void }) {
   const toast = useToast();
-  const [form, setForm] = useState({
+  const saved = {
     name: d.name,
     guardianName: d.guardianName ?? '',
     phone: d.phone ?? '',
@@ -298,7 +340,13 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
     address: d.address ?? '',
     courseId: d.courseId ?? '',
     billingMethod: d.billingMethod,
-  });
+  };
+  const [form, setForm] = useState(saved);
+  const [confirming, setConfirming] = useState(false);
+  // お金に関わる変更は、保存の前に何が変わるかを確かめてもらう
+  const courseChanged = form.courseId !== saved.courseId;
+  const methodChanged = form.billingMethod !== saved.billingMethod;
+  const courseName = (id: string) => courses.find((c) => c.id === id)?.name ?? '未設定';
   const billingOptions = useBillingOptions(d.billingMethod);
   const [editing, setEditing] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -309,9 +357,11 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
         courseId: form.courseId || null,
       });
       toast('基本情報を保存しました');
+      setConfirming(false);
       setEditing(false);
       onSaved();
     } catch (e) {
+      setConfirming(false);
       toast(e instanceof Error ? e.message : '保存できませんでした', 'error');
     }
   });
@@ -328,7 +378,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
         title="基本情報"
         flush
         actions={
-          <button type="button" className="link-btn" onClick={() => setEditing(true)}>
+          <button type="button" className="link-btn" onClick={() => (setForm(saved), setEditing(true))}>
             編集する
           </button>
         }
@@ -349,7 +399,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
       title="基本情報"
       footer={
         <>
-          <Button onClick={() => void save.run()} pending={save.pending}>
+          <Button onClick={() => (courseChanged || methodChanged ? setConfirming(true) : void save.run())} pending={save.pending}>
             保存する
           </Button>
           <Button variant="quiet" onClick={() => setEditing(false)}>
@@ -380,6 +430,33 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
           ))}
         </Select>
       </div>
+      <ConfirmDialog open={confirming} title="月謝の内容が変わります" confirmLabel="この内容で保存する" cancelLabel="戻る" pending={save.pending} onCancel={() => setConfirming(false)} onConfirm={() => void save.run()}>
+        <div className="stack">
+          <dl className="summary">
+            {courseChanged && (
+              <div>
+                <dt>コース</dt>
+                <dd>
+                  <span className="regular">{courseName(saved.courseId)} →</span> {courseName(form.courseId)}
+                </dd>
+              </div>
+            )}
+            {methodChanged && (
+              <div>
+                <dt>支払い方法</dt>
+                <dd>
+                  <span className="regular">{METHOD_LABEL[saved.billingMethod]} →</span> {METHOD_LABEL[form.billingMethod]}
+                </dd>
+              </div>
+            )}
+          </dl>
+          <ul className="effects">
+            {courseChanged && <li>次の月謝から、新しいコースの金額と回数になります。今月の回数は変わりません。</li>}
+            {methodChanged && saved.billingMethod === 'card' && <li>カードの自動引き落としを、今月末で止めます。</li>}
+            {methodChanged && form.billingMethod === 'card' && d.status === 'active' && <li>カード登録のお願いをメールで送ります。登録が済むと、翌月1日から引き落とします。</li>}
+          </ul>
+        </div>
+      </ConfirmDialog>
     </Panel>
   );
 }
@@ -407,6 +484,7 @@ function TeachersSection({ d, teachers, onSaved }: { d: Detail; teachers: Teache
       }
     >
       <div>
+        {d.teachers.length === 0 && <p className="strong">担当講師を決めるまで、予約はできません。</p>}
         {teachers.map((t) => (
           <Checkbox
             key={t.id}
@@ -458,18 +536,25 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
   const byMonth = new Map<string, number>();
   for (const l of d.creditLedger) byMonth.set(l.month, (byMonth.get(l.month) ?? 0) + l.delta);
   const [month, setMonth] = useState(monthKey(new Date()));
-  const [delta, setDelta] = useState('1');
+  const [sign, setSign] = useState<'plus' | 'minus'>('plus');
+  const [amount, setAmount] = useState('1');
+  const delta = (sign === 'plus' ? 1 : -1) * Number(amount);
+  const now = byMonth.get(month) ?? 0;
+  const after = now + delta;
+  const others = [...byMonth].filter(([m]) => m !== monthKey(new Date())).sort().reverse().slice(0, 3);
   const [note, setNote] = useState('');
   const [open, setOpen] = useState(false);
   const adjust = useAction(async () => {
     try {
       await api.post(`/students/${d.id}/credits`, {
         month,
-        delta: Number(delta),
+        delta,
         note,
       });
       toast('回数を調整しました');
       setNote('');
+      setAmount('1');
+      setSign('plus');
       setOpen(false);
       onChanged();
     } catch (e) {
@@ -490,18 +575,17 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
         <None>回数はまだ付いていません</None>
       ) : (
         <>
-          <dl className="facts">
-            {[...byMonth]
-              .sort()
-              .reverse()
-              .slice(0, 3)
-              .map(([m, n]) => (
+          {/* 今月の残りは、いちばん上の枠に出ている */}
+          {others.length > 0 && (
+            <dl className="facts">
+              {others.map(([m, n]) => (
                 <div key={m}>
                   <dt>{fmtMonth(m)}</dt>
                   <dd className="num">残り{n}回</dd>
                 </div>
               ))}
-          </dl>
+            </dl>
+          )}
           <details>
             <summary>回数の履歴（{d.creditLedger.length}件）</summary>
             <table className="table rows-sm" aria-label="回数の履歴">
@@ -537,10 +621,20 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
           </details>
         </>
       )}
-      <ConfirmDialog open={open} title="回数を調整する" confirmLabel="調整する" pending={adjust.pending} confirmDisabled={!note.trim() || !Number(delta)} onCancel={() => setOpen(false)} onConfirm={() => void adjust.run()}>
+      <ConfirmDialog open={open} title="回数を調整する" confirmLabel="調整する" pending={adjust.pending} confirmDisabled={!note.trim() || !delta || !month || (sign === 'minus' && after < 0)} onCancel={() => setOpen(false)} onConfirm={() => void adjust.run()}>
         <div className="stack">
           <TextField label="対象月" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-          <TextField label="増減する回数" type="number" unit="回" hint="減らすときは -1 のように入れます" value={delta} onChange={(e) => setDelta(e.target.value)} />
+          <Segmented label="増やすか減らすか" full value={sign} options={[['plus', '増やす'], ['minus', '減らす']] as const} onChange={setSign} />
+          <TextField label="回数" unit="回" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+          {month && (
+            <p className="before-after num" aria-live="polite">
+              <span>{fmtMonth(month)}の残り</span>
+              <span>
+                {now}回 → <strong>{after}回</strong>
+              </span>
+            </p>
+          )}
+          {sign === 'minus' && after < 0 && <p className="strong">残りより多くは減らせません。</p>}
           <TextField label="理由" hint="履歴に残ります（例: 振替レッスン分）" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
       </ConfirmDialog>
@@ -551,8 +645,19 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
 function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Package[]; onChanged: () => void }) {
   const toast = useToast();
   const [open, setOpen] = useState<'monthly' | 'enrollment' | null>(null);
-  const [month, setMonth] = useState(monthKey(new Date()));
-  const [pkg, setPkg] = useState(packages[0]?.id ?? '');
+  // 未払いがあれば、いちばん古い月から記録する（今月分と取り違えないように）
+  const monthly = d.payments.filter((p) => p.kind === 'monthly' && p.month);
+  const oldest = monthly
+    .filter((p) => p.status === 'pending' || p.status === 'failed')
+    .map((p) => p.month!)
+    .sort()[0];
+  const firstMonth = oldest ?? monthKey(new Date());
+  const [month, setMonth] = useState(firstMonth);
+  const [pkg, setPkg] = useState('');
+  const record = monthly.find((p) => p.month === month);
+  const alreadyPaid = record?.status === 'succeeded';
+  const chosen = packages.find((p) => p.id === pkg);
+  const amount = open === 'enrollment' ? (chosen ? chosen.admissionFee + chosen.lessonsPrice : null) : (record?.amount ?? d.monthlyAmount);
   const cash = useAction(async () => {
     try {
       if (open === 'enrollment') {
@@ -573,7 +678,7 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
       title="入金"
       flush
       actions={
-        <button type="button" className="link-btn" onClick={() => setOpen(d.status === 'enrolling' ? 'enrollment' : 'monthly')}>
+        <button type="button" className="link-btn" onClick={() => (setMonth(firstMonth), setPkg(''), setOpen(d.status === 'enrolling' ? 'enrollment' : 'monthly'))}>
           現金で受け取った
         </button>
       }
@@ -616,16 +721,17 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
       <ConfirmDialog
         open={open !== null}
         title="現金で受け取った分を記録する"
-        confirmLabel="入金済みにする"
+        confirmLabel={amount !== null && !(open === 'monthly' && alreadyPaid) ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'}
         pending={cash.pending}
-        confirmDisabled={open === 'enrollment' && !pkg}
+        confirmDisabled={amount === null || (open === 'monthly' && (!month || alreadyPaid))}
         onCancel={() => setOpen(null)}
         onConfirm={() => void cash.run()}
       >
         <div className="stack">
           {open === 'enrollment' ? (
             <Select label="入会セット" value={pkg} onChange={(e) => setPkg(e.target.value)}>
-              {packages.map((p) => (
+              <option value="">選んでください</option>
+              {packages.filter((p) => p.active).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}（{fmtYen(p.admissionFee + p.lessonsPrice)}）
                 </option>
@@ -634,7 +740,16 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
           ) : (
             <TextField label="どの月の月謝ですか" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
           )}
-          <p>{d.name}さんに回数が付きます。日時と、操作した人が記録に残ります。</p>
+          {open === 'monthly' && alreadyPaid ? (
+            <p className="strong">{fmtMonth(month)}分は入金済みです。</p>
+          ) : amount !== null ? (
+            <>
+              <p className="cash-amount num">{fmtYen(amount)}</p>
+              <p>受け取った金額を確かめてください。記録すると、{d.name}さんに回数が付きます。あとから取り消すことはできません。</p>
+            </>
+          ) : (
+            open === 'monthly' && <p className="strong">月額コースが決まっていません。先に基本情報でコースを選んでください。</p>
+          )}
         </div>
       </ConfirmDialog>
     </Panel>

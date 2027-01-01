@@ -10,16 +10,19 @@ import {
   Select,
   Skeleton,
   TextField,
+  Warning,
   dateKey,
+  fmtDate,
   fmtDateKey,
   fmtDateTime,
   fmtTime,
+  fmtTimeRange,
   useAction,
   useLoad,
   useToast,
 } from '@hanamaru/ui';
-import { api, type AuditEntry, type LessonType, type Slot, type Teacher } from '../api.js';
-import { Flag, None } from '../parts.js';
+import { api, type AuditEntry, type LessonType, type ReservationRow, type Teacher, whoOf } from '../api.js';
+import { Flag, None, SlotPicker } from '../parts.js';
 
 // 体験の申込（TR-01）、休講（AV-04）、設定（3.8）、操作記録（OP-03）
 
@@ -34,6 +37,8 @@ interface TrialRequest {
   message: string;
   status: 'new' | 'scheduled' | 'done' | 'cancelled';
   createdAt: string;
+  /** 決まっている日時 */
+  reservation: { startsAt: string; endsAt: string; teacherName: string; lessonTypeName: string } | null;
 }
 const TRIAL_STATUS = { new: '新規', scheduled: '日時確定', done: '実施済み', cancelled: '取消' };
 
@@ -44,7 +49,6 @@ export function Trials() {
   const [cancelTarget, setCancelTarget] = useState<TrialRequest | null>(null);
   const [teacherId, setTeacherId] = useState('');
   const [date, setDate] = useState(dateKey(new Date()));
-  const slots = useLoad(() => (teacherId ? api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${date}&to=${date}`) : Promise.resolve([] as Slot[])), [teacherId, date]);
   const act = useAction(async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -73,6 +77,18 @@ export function Trials() {
                   <dl className="facts">
                     {(
                       [
+                        [
+                          '決まった日時',
+                          t.reservation && (
+                            <strong className="num">
+                              <span className="nowrap">{fmtDate(t.reservation.startsAt)}</span>
+                              <span className="nowrap">{fmtTimeRange(t.reservation.startsAt, t.reservation.endsAt)}</span>
+                              <span className="summary-note">
+                                {t.reservation.teacherName}・{t.reservation.lessonTypeName}
+                              </span>
+                            </strong>
+                          ),
+                        ],
                         ['希望の日時', t.preferredTimes],
                         ['楽器', t.instrument],
                         ['保護者', t.guardianName],
@@ -98,9 +114,12 @@ export function Trials() {
                           {booking === t.id ? '閉じる' : '日時を決める'}
                         </Button>
                       ) : (
-                        <Button variant="secondary" onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'done' }), '実施済みにしました')}>
-                          実施済みにする
-                        </Button>
+                        // 体験の時間が来るまでは出さない
+                        (!t.reservation || new Date(t.reservation.startsAt) < new Date()) && (
+                          <Button variant="secondary" onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'done' }), '実施済みにしました')}>
+                            実施済みにする
+                          </Button>
+                        )
                       )}
                       <Button variant="quiet" onClick={() => setCancelTarget(t)}>
                         申し込みを取り消す
@@ -122,33 +141,26 @@ export function Trials() {
                         </Select>
                         <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                       </div>
-                      {teacherId && (
-                        <Loadable state={slots.state} reload={slots.reload} skeleton={<Skeleton lines={2} />}>
-                          {(s) => {
-                            const open = s.filter((x) => x.booked < x.capacity);
-                            return open.length === 0 ? (
-                              <p className="muted">この日は空いている時間がありません。</p>
-                            ) : (
-                              <div className="slot-buttons">
-                                {open.map((x) => (
-                                  <Button
-                                    key={x.startsAt + x.lessonTypeId}
-                                    variant="secondary"
-                                    disabled={act.pending}
-                                    onClick={() =>
-                                      void act.run(
-                                        () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
-                                        '予約しました。申し込んだ方に確定のメールを送りました',
-                                      )
-                                    }
-                                  >
-                                    {fmtTime(x.startsAt)} {types.find((y) => y.id === x.lessonTypeId)?.name}
-                                  </Button>
-                                ))}
-                              </div>
-                            );
-                          }}
-                        </Loadable>
+                      {teacherId && date && (
+                        <SlotPicker
+                          key={teacherId + date}
+                          teacherId={teacherId}
+                          teacherName={teachers.find((x) => x.id === teacherId)?.name ?? ''}
+                          date={date}
+                          types={types}
+                          personLabel="お名前"
+                          personName={t.name}
+                          title="この日時で決めますか"
+                          note={`${t.name}さんに、確定のメールを送ります。`}
+                          confirmLabel="決めてメールを送る"
+                          pending={act.pending}
+                          onBook={(x) =>
+                            act.run(
+                              () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
+                              '日時を決めました。申し込んだ方に確定のメールを送りました',
+                            )
+                          }
+                        />
                       )}
                     </div>
                   )}
@@ -170,7 +182,14 @@ export function Trials() {
           void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'cancelled' }), '取り消しました');
         }}
       >
-        <p>取り消しのメールは送りません。必要なら、電話かメールで直接お伝えください。</p>
+        {cancelTarget?.reservation && new Date(cancelTarget.reservation.startsAt) > new Date() ? (
+          <p>
+            {fmtDate(cancelTarget.reservation.startsAt)}
+            {fmtTime(cancelTarget.reservation.startsAt)}の予約も取り消し、申し込んだ方にメールでお知らせします。
+          </p>
+        ) : (
+          <p>取り消しのメールは送りません。必要なら、電話かメールで直接お伝えください。</p>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -181,6 +200,11 @@ export function Closures() {
   const { state, reload } = useLoad(() => api.get<{ id: string; date: string; startTime: string | null; endTime: string | null; reason: string }[]>('/closures'), []);
   const [form, setForm] = useState({ date: '', allDay: true, startTime: '10:00', endTime: '12:00', reason: '' });
   const [confirm, setConfirm] = useState(false);
+  // 取り消される予約を、実行の前に並べて見せる（AV-04）。重なりの判定は API と同じ（開始より後に終わり、終了より前に始まる）
+  const affected = useLoad(() => (confirm && form.date ? api.get<ReservationRow[]>(`/reservations?from=${form.date}&to=${form.date}`).then((rows) => ({ date: form.date, rows })) : Promise.resolve({ date: '', rows: [] as ReservationRow[] })), [confirm, form.date]);
+  // 日付を変えた直後に、前の日の一覧を見せない
+  const loaded = affected.data?.date === form.date ? affected.data.rows : null;
+  const hit = (loaded ?? []).filter((r) => new Date(r.startsAt) > new Date()).filter((r) => form.allDay || (fmtTime(r.startsAt) < form.endTime && fmtTime(r.endsAt) > form.startTime));
   const create = useAction(async () => {
     try {
       const r = await api.post<{ cancelled: number }>('/closures', {
@@ -262,8 +286,27 @@ export function Closures() {
           </Loadable>
         </Panel>
       </div>
-      <ConfirmDialog open={confirm} title={`${form.date ? fmtDateKey(form.date) : ''}を休講にしますか`} confirmLabel="休講にする" pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
-        <p>{form.allDay ? '終日' : `${form.startTime}〜${form.endTime}`}の予約をすべて取り消します。回数を戻し、生徒にメールでお知らせします。</p>
+      <ConfirmDialog open={confirm} title={`${form.date ? fmtDateKey(form.date) : ''}を休講にしますか`} confirmLabel={hit.length ? `${hit.length}件を取り消して休講にする` : '休講にする'} confirmDisabled={!loaded} pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
+        <Loadable state={affected.state} reload={affected.reload} skeleton={<Skeleton lines={3} />}>
+          {() =>
+            !loaded ? (
+              <Skeleton lines={3} />
+            ) : hit.length === 0 ? (
+              <p>{form.allDay ? 'この日' : `${form.startTime}〜${form.endTime}`}に予約はありません。</p>
+            ) : (
+              <Warning title={`${hit.length}件の予約が取り消されます`}>
+                <ul className="todo-list">
+                  {hit.map((r) => (
+                    <li key={r.id}>
+                      <span className="num">{fmtTime(r.startsAt)}</span>　<strong>{whoOf(r)}</strong>（{r.teacherName}）
+                    </li>
+                  ))}
+                </ul>
+                <p>回数を戻し、メールでお知らせします。あとで休講をやめても、取り消した予約は戻りません。</p>
+              </Warning>
+            )
+          }
+        </Loadable>
       </ConfirmDialog>
       <ConfirmDialog open={!!target} title={`${target ? fmtDateKey(target.date) : ''}の休講をやめますか`} confirmLabel="休講をやめる" cancelLabel="戻る" pending={remove.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void remove.run(target.id)}>
         <p>また予約を受け付けます。取り消した予約は元に戻りません。</p>
