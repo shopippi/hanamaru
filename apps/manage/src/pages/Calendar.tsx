@@ -7,6 +7,7 @@ import {
   Loadable,
   PageHeader,
   Panel,
+  RowsSkeleton,
   Segmented,
   Select,
   Skeleton,
@@ -15,6 +16,7 @@ import {
   WEEKDAY_LABELS,
   Warning,
   addDaysKey,
+  focusSoon,
   dateKey,
   fmtDate,
   fmtDateKey,
@@ -28,7 +30,7 @@ import {
   weekdayOfKey,
 } from '@hanamaru/ui';
 import { api, whoOf, type LessonType, type ReservationRow, type Slot, type StudentRow, type Teacher } from '../api.js';
-import { Flag, SlotPicker, UnpaidNotice, type Credit } from '../parts.js';
+import { Flag, SlotPicker, StudentSelect, UnpaidNotice, type Credit } from '../parts.js';
 
 // 予約カレンダー・代理予約・繰り返し予約（4.1、RS-06、RS-07）
 
@@ -47,22 +49,26 @@ export function Calendar() {
   const [panel, setPanel] = useState<'none' | 'book' | 'series'>(params.get('book') ? 'book' : params.get('series') ? 'series' : 'none');
   const to = addDaysKey(week, 6);
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types'), api.get<StudentRow[]>('/students?status=active')]), []);
-  const { state, reload, data } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${week}&to=${to}${teacherId ? `&teacherId=${teacherId}` : ''}`), [week, teacherId]);
+  const { state, reload, data } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${week}&to=${to}${teacherId ? `&teacherId=${teacherId}` : ''}`), [week, teacherId], { fresh: true });
   const [cancelTarget, setCancelTarget] = useState<ReservationRow | null>(null);
   const [refund, setRefund] = useState(true);
   const [rejectTarget, setRejectTarget] = useState<ReservationRow | null>(null);
   const today = dateKey(new Date());
   // ほかの週に残っている仮予約（RS-06）
   const pendings = useLoad(() => api.get<{ count: number; firstDate: string | null }>('/reservations/pending'), []);
-  // 今週の、することが残っていない過ぎた日は畳む（今日から見えるように）。出欠を付けている途中で消えないよう、開いたときに1度だけ決める
+  // 今週の過ぎた日は畳む（いつも今日から始まるように）。出欠がまだの分は、件数をその場に出す。仮予約が残る日は畳まない。
+  // 出欠を付けている途中で消えないよう、開いたときに1度だけ決める
   const thisWeek = mondayOf(today);
   const [showPast, setShowPast] = useState(false);
   const foldedRef = useRef<{ key: string; days: string[] } | null>(null);
   const foldKey = week + teacherId;
   if (data && foldedRef.current?.key !== foldKey) {
     const past = week === thisWeek ? Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).filter((d) => d < today) : [];
-    foldedRef.current = { key: foldKey, days: past.filter((d) => data.every((r) => dateKey(r.startsAt) !== d || (r.status === 'confirmed' && r.attendance !== 'scheduled'))) };
+    foldedRef.current = { key: foldKey, days: past.filter((d) => data.every((r) => dateKey(r.startsAt) !== d || r.status !== 'pending')) };
   }
+  const waiting = (data ?? []).filter((r) => r.status === 'confirmed' && r.attendance === 'scheduled' && dateKey(r.startsAt) < today).length;
+  const pastRef = useRef<HTMLUListElement>(null);
+  const openPast = () => (setShowPast(true), focusSoon(() => pastRef.current?.querySelector<HTMLElement>('a, button')));
   const folded = !showPast && foldedRef.current?.key === foldKey ? foldedRef.current.days : [];
 
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -125,7 +131,7 @@ export function Calendar() {
               </button>
             )}
           </div>
-          <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
+          <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={7} />}>
             {(list) => (
               <>
               {!teacherId && !!pendings.data?.firstDate && pendings.data.count > list.filter((r) => r.status === 'pending').length && mondayOf(pendings.data.firstDate) !== week && (
@@ -138,12 +144,12 @@ export function Calendar() {
               )}
               {folded.length > 0 && (
                 <p className="week-note">
-                  <button type="button" className="link-btn quiet" onClick={() => setShowPast(true)}>
-                    終わった日を見る（{folded.length}日）
+                  <button type="button" className={waiting > 0 ? 'link-btn' : 'link-btn quiet'} onClick={openPast}>
+                    {waiting > 0 ? `出欠がまだの予約 ${waiting}件` : `終わった日を見る（${folded.length}日）`}
                   </button>
                 </p>
               )}
-              <ul className="days">
+              <ul className="days" ref={pastRef}>
                 {Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).filter((d) => !folded.includes(d)).map((day) => {
                   const rs = list.filter((r) => dateKey(r.startsAt) === day);
                   return (
@@ -236,7 +242,7 @@ export function Calendar() {
         onCancel={() => setCancelTarget(null)}
         onConfirm={() => {
           const r = cancelTarget!;
-          void act.run(r.id, () => api.post(`/reservations/${r.id}/cancel`, { refund }), !r.studentId ? '取り消しました。体験の申し込みは「日時が未定」に戻りました' : refund ? '取り消しました。回数を戻しました' : '取り消しました（回数は戻していません）');
+          void act.run(r.id, () => api.post(`/reservations/${r.id}/cancel`, { refund }), !r.studentId ? '取り消しました。体験の申し込みは「日時未定」に戻りました' : refund ? '取り消しました。回数を戻しました' : '取り消しました（回数は戻していません）');
         }}
       >
         {cancelTarget && (
@@ -347,14 +353,7 @@ function BookPanel({ initial, types, students, onDone, onCancel }: { initial: st
       <div className="stack">
         <p className="muted">予約の受付前の日や、締切を過ぎた日時でも予約できます。</p>
         <div className="grid-form">
-          <Select label="生徒" value={studentId} onChange={(e) => (setStudentId(e.target.value), setChosen(''))}>
-            <option value="">選んでください</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+          <StudentSelect students={students} value={studentId} onChange={(v) => (setStudentId(v), setChosen(''))} />
           <Select label="担当講師" value={teacherId} onChange={(e) => setChosen(e.target.value)} disabled={!studentId || teachers.length === 0}>
             <option value="">選んでください</option>
             {teachers.map((t) => (
@@ -412,6 +411,16 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
   const assigned = useStudentTeachers(form.studentId);
   const teachers = assigned.data?.teachers ?? [];
   const teacherId = form.teacherId || (teachers.length === 1 ? teachers[0]!.id : '');
+  // 最初の日から4週間の空き。レッスンの種類をこの講師が受け付けるものに絞り、最初の日の空いている時刻を並べる
+  const free = useLoad(
+    () => (teacherId && first ? api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${first}&to=${addDaysKey(first, 27)}`).catch(() => [] as Slot[]) : Promise.resolve([] as Slot[])),
+    [teacherId, first],
+    { hold: true },
+  );
+  const slots = (free.data ?? []).filter((s) => !s.forTrial);
+  const offered = new Set(slots.map((s) => s.lessonTypeId));
+  const choices = types.filter((t) => t.active && (offered.size === 0 || offered.has(t.id) || t.id === form.lessonTypeId));
+  const times = [...new Set(slots.filter((s) => s.lessonTypeId === form.lessonTypeId && s.booked < s.capacity && dateKey(s.startsAt) === first).map((s) => fmtTime(s.startsAt)))].sort();
   // 作る前に、入れられる日・除く日・回数が足りない月を API に調べてもらう。取り消しは1件ずつなので、先に見せる
   const [preview, setPreview] = useState<{ dates: string[]; skipped: { date: string; reason: string }[]; warnings: string[] } | null>(null);
   const check = useAction(async () => {
@@ -483,14 +492,7 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
       <div className="stack">
         <p className="muted">各月の回数から使います。回数が足りない月があるときは、お知らせします。</p>
         <div className="grid-form">
-          <Select label="生徒" value={form.studentId} onChange={set('studentId')}>
-            <option value="">選んでください</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
+          <StudentSelect students={students} value={form.studentId} onChange={(v) => set('studentId')({ target: { value: v } })} />
           <Select label="担当講師" value={teacherId} onChange={set('teacherId')} disabled={!form.studentId || teachers.length === 0}>
             <option value="">選んでください</option>
             {teachers.map((t) => (
@@ -501,7 +503,7 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
           </Select>
           <Select label="レッスンの種類" value={form.lessonTypeId} onChange={set('lessonTypeId')}>
             <option value="">選んでください</option>
-            {types.filter((t) => t.active).map((t) => (
+            {choices.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -514,9 +516,33 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
               </option>
             ))}
           </Select>
-          <TextField label="開始時刻" type="time" step={900} value={form.startTime} onChange={set('startTime')} />
+          <div className="field-date">
           <TextField label="最初の日" type="date" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, weekday: e.target.value ? String(weekdayOfKey(e.target.value)) : f.weekday }))} />
+          </div>
+          <div className="field-date">
           <TextField label="最後の日" type="date" value={form.endDate} onChange={set('endDate')} />
+          </div>
+          <div className="stack-sm">
+            <div className="field-date">
+              <TextField label="開始時刻" type="time" step={900} value={form.startTime} onChange={set('startTime')} />
+            </div>
+            {teacherId && form.lessonTypeId && first && free.data && (
+              times.length > 0 ? (
+                <div role="group" aria-label={`${fmtDateKey(first)}の空いている時刻`}>
+                  <p className="list-meta">{fmtDateKey(first)}の空き</p>
+                  <div className="slot-buttons">
+                    {times.map((t) => (
+                      <button key={t} type="button" className="slot" aria-pressed={form.startTime === t} onClick={() => setForm((f) => ({ ...f, startTime: t }))}>
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="list-meta">{fmtDateKey(first)}に空きはありません。2回目からの日は、内容を確かめる画面に出ます。</p>
+              )
+            )}
+          </div>
         </div>
         {form.studentId && assigned.data && teachers.length === 0 && <NoTeacher studentId={form.studentId} />}
         {form.studentId && assigned.data && <UnpaidNotice studentId={form.studentId} months={assigned.data.unpaidMonths} />}
@@ -544,7 +570,8 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
               <div>
                 <dt>期間</dt>
                 <dd>
-                  {first && fmtDateKey(first)}から{form.endDate && fmtDateKey(form.endDate)}まで
+                  <span className="nowrap">{first && fmtDateKey(first)}から</span><wbr />
+                  <span className="nowrap">{form.endDate && fmtDateKey(form.endDate)}まで</span>
                 </dd>
               </div>
               <div>

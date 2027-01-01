@@ -81,6 +81,7 @@ body {
   font-size: var(--t-base);
   line-height: 1.7;
   line-break: strict;
+  text-spacing-trim: trim-start;
   -webkit-font-smoothing: antialiased;
   /* 長い URL や英数字の続きが枠からはみ出さないように折り返す */
   overflow-wrap: anywhere;
@@ -145,15 +146,27 @@ summary,
   word-break: auto-phrase;
   text-wrap: pretty;
 }
+/* 1行に十数文字しか入らない幅では、行の端まで詰めて組む（言葉の切れ目で折ると、半分しか入らない行ができる） */
+@container place (max-width: 19rem) {
+  p,
+  li,
+  dt,
+  dd,
+  label,
+  summary,
+  .notice-body,
+  .list-meta,
+  .field-hint,
+  .field-error {
+    word-break: normal;
+  }
+}
 /* 人の名前・レッスンの名前は、言葉の途中で切らない */
 .list-title,
 .rows-sub,
 .summary dd {
   word-break: keep-all;
   overflow-wrap: anywhere;
-}
-.summary.prose dd {
-  word-break: auto-phrase;
 }
 /* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
 .prose-text {
@@ -295,8 +308,5 @@ legend {
 @media (min-width: 760px) {
   .grid-form {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .grid-form .span-2 {
-    grid-column: span 2;
   }
 }

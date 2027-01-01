@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ConfirmDialog,
   DayCell,
@@ -7,9 +7,11 @@ import {
   Loadable,
   Skeleton,
   Warning,
+  dateKey,
   fmtDate,
   fmtDateTime,
   fmtMonthShort,
+  fmtTime,
   fmtTimeRange,
   monthKey,
   useAction,
@@ -32,10 +34,10 @@ interface Preview {
 
 const CANCEL_LABEL: Record<string, string> = {
   student: 'キャンセル',
-  student_late: 'キャンセル（締切後）',
+  student_late: '締切後のキャンセル',
   teacher: '講師の都合で中止',
   school: '休講',
-  admin: '教室でキャンセル',
+  admin: '教室によるキャンセル',
   rejected: '承認されませんでした',
   unpaid: '未払いのためキャンセル',
   rescheduled: '日時変更済み',
@@ -118,10 +120,18 @@ export function Reservations() {
   const { current, students } = useStudent();
   const toast = useToast();
   const online = useOnline();
-  const { state, reload } = useLoad(() => api.get<Reservation[]>(`/students/${current.id}/reservations`), [current.id]);
+  const { state, reload } = useLoad(() => api.get<Reservation[]>(`/students/${current.id}/reservations`), [current.id], { fresh: true });
   const [preview, setPreview] = useState<Preview | null>(null);
   // 残り回数と、今予約できるか。読み込めなくても一覧は出す
-  const home = useLoad(() => api.get<Home>(`/students/${current.id}/home`).catch(() => null), [current.id]);
+  const home = useLoad(() => api.get<Home>(`/students/${current.id}/home`).catch(() => null), [current.id], { fresh: true });
+  // 予約の画面から来たときは、いま入れた（変えた）予約に印を付ける。読み込み直したら消す
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [justBooked] = useState(() => (location.state as { booked?: string } | null)?.booked);
+  useEffect(() => {
+    if (justBooked) void navigate({ search: location.search }, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const target = preview && state.kind === 'ready' ? state.data.find((r) => r.id === preview.reservationId) : undefined;
 
@@ -137,7 +147,11 @@ export function Reservations() {
   const cancel = useAction(async (id: string) => {
     try {
       const r = await api.post<{ refunded: boolean }>(`/reservations/${id}/cancel`);
-      toast(r.refunded ? 'キャンセルしました。回数を1回お戻ししました' : 'キャンセルしました');
+      // だれの・いつの予約かと、回数がどうなったかを書く
+      const who = students.length > 1 ? `${current.name}さん ` : '';
+      const when = preview ? `${who}${fmtDate(preview.startsAt)}${fmtTime(preview.startsAt)}のレッスン` : '予約';
+      const count = preview && r.refunded ? (left === undefined ? '。回数を1回お戻ししました' : `。${fmtMonthShort(monthKey(preview.startsAt))}はあと${left + 1}回です`) : '';
+      toast(`${when}をキャンセルしました${count}`);
       setPreview(null);
       reload();
       home.reload();
@@ -147,12 +161,13 @@ export function Reservations() {
     }
   });
 
+  const last = state.kind === 'ready' ? state.data.filter((r) => r.mark === 'booked' || r.mark === 'pending').at(-1) : undefined;
   return (
     <div className="stack">
       <div className="spread">
         <h1>予約一覧</h1>
-        {state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && state.data.some((r) => r.mark === 'booked' || r.mark === 'pending') && (
-          <Link className="btn btn-secondary" to="/book">
+        {state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && last && (
+          <Link className="btn btn-secondary" to={`/book?from=${dateKey(last.startsAt)}`}>
             続けて予約する
           </Link>
         )}
@@ -191,6 +206,7 @@ export function Reservations() {
                         <p className="reservation-time num">
                           {fmtTimeRange(r.startsAt, r.endsAt)} {r.mark === 'pending' && <span className="badge-strong">仮予約</span>}
                           {r.mark === 'now' && <span className="badge-strong">レッスン中</span>}
+                          {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">予約しました</span>}
                         </p>
                         <p className="list-meta">
                           {r.teacherName}・{r.lessonTypeName}
@@ -237,6 +253,11 @@ export function Reservations() {
           <div className="stack">
             {/* 読まずに押さないよう、いちばん上に出す（UI-15） */}
             {!preview.refund && <Warning title="締切を過ぎているため、回数は戻りません">この予約で使った1回は、キャンセルしても戻りません。</Warning>}
+            {target?.canChange && (
+              <p>
+                日時を変えたいだけなら、<Link to={`/book?change=${target.id}`}>キャンセルせずに変更できます</Link>。
+              </p>
+            )}
             <dl className="summary">
               {students.length > 1 && (
                 <div>
@@ -261,11 +282,6 @@ export function Reservations() {
                 <dd className="num">{preview.refund ? (left === undefined ? '1回戻ります' : `${left}回 → ${left + 1}回`) : left === undefined ? '戻りません' : `${left}回のまま`}</dd>
               </div>
             </dl>
-            {target?.canChange && (
-              <p>
-                日時を変えたいだけなら、<Link to={`/book?change=${target.id}`}>キャンセルせずに変更できます</Link>。
-              </p>
-            )}
             <p>キャンセルすると、元に戻せません。</p>
           </div>
         )}

@@ -67,12 +67,26 @@
   order: 2;
   margin-left: auto;
 }
-/* 右端の絵文字ボタンは、中の絵を本文の右端にそろえる */
-.appbar-inner:not(.wide) > .appbar-end.appbar-last {
-  margin-right: -14px;
+/* ログアウト。絵だけでは分かりにくいので、言葉で出す */
+.appbar-logout {
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: clamp(12px, var(--t-xs), 16px);
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .appbar-logout:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 .appbar-end + .appbar-end {
-  margin-left: calc(-1 * var(--s3));
+  margin-left: 0;
 }
 .appbar-student {
   flex: 1 1 0;
@@ -82,9 +96,8 @@
   color: var(--text-muted);
   text-align: right;
 }
-.appbar-student + .appbar-end,
 .appbar-student ~ .appbar-end {
-  margin-left: calc(-1 * var(--s2));
+  margin-left: 0;
 }
 .appbar-student > span {
   display: block;

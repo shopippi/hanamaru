@@ -10,6 +10,7 @@ import {
   Warning,
   addDaysKey,
   dateKey,
+  focusSoon,
   fmtDate,
   fmtDateTime,
   fmtDayRange,
@@ -163,6 +164,7 @@ export function Book() {
         api.get<Reservation[]>(`/students/${current.id}/reservations`),
       ]),
     [current.id, changeId],
+    { fresh: true },
   );
   const home = base.data?.[2];
   const original = base.data?.[3].find((r) => r.id === changeId);
@@ -175,6 +177,7 @@ export function Book() {
   const slotsLoad = useLoad(
     () => (activeTeacher && home ? api.get<Slot[]>(`/students/${current.id}/slots?teacherId=${activeTeacher}&from=${today}&to=${home.publishUntil}${changeId ? `&change=${changeId}` : ''}`) : Promise.resolve([])),
     [current.id, activeTeacher, home?.publishUntil],
+    { fresh: true },
   );
   // 講師を切り替えたときに、選ぶ欄がいったん消えて画面が動かないよう、前の講師の枠の種類を覚えておく（時刻は出さない）
   const lastSlots = useRef<Slot[]>([]);
@@ -185,6 +188,7 @@ export function Book() {
   const [pick, setPick] = useState<Slot | null>(null);
   // いつものレッスンが分かるときは、講師・受け方・種類を1行にまとめて、時間割をすぐ見せる
   const [choosing, setChoosing] = useState(false);
+  const choices = useRef<HTMLDivElement>(null);
 
   // 対面とオンライン（RS-09）。両方の枠がある講師では、先に受け方を選ぶ
   const onlineTypes = useMemo(() => new Set((base.data?.[1] ?? []).filter((t) => t.online).map((t) => t.id)), [base.data]);
@@ -224,7 +228,10 @@ export function Book() {
   const monthBlocker = (day: string) => (day.slice(0, 7) === originalMonth ? null : (monthOfDay(day)?.blocker ?? null));
   // はじめは、予約できる枠のある最初の週を開く（回数のない月の週からは始めない）
   const firstBookable = [...byDay.keys()].filter((d) => !monthBlocker(d)).map(mondayOf).sort()[0];
-  const activeWeek = week ?? firstBookable ?? openWeeks[0] ?? firstWeek;
+  // 予約一覧の「続けて予約する」から来たときは、最後の予約の週から見せる
+  const from = params.get('from');
+  const fromWeek = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? [...byDay.keys()].filter((d) => d >= from && !monthBlocker(d)).map(mondayOf).sort()[0] : undefined;
+  const activeWeek = week ?? fromWeek ?? firstBookable ?? openWeeks[0] ?? firstWeek;
   const days = Array.from({ length: 7 }, (_, i) => addDaysKey(activeWeek, i));
   const nextOpen = openWeeks.find((w) => w > activeWeek);
   const blockedNotes = [...new Set(days.filter((d) => byDay.has(d)).map(monthBlocker))].filter((x): x is string => !!x);
@@ -234,8 +241,8 @@ export function Book() {
       // サーバーで確定してから「予約しました」と出す（UI-14）
       const input = { teacherId: slot.teacherId, lessonTypeId: slot.lessonTypeId, startsAt: slot.startsAt };
       const res = changeId
-        ? await api.post<{ status: string }>(`/reservations/${changeId}/change`, input)
-        : await api.post<{ status: string }>(`/students/${current.id}/reservations`, input);
+        ? await api.post<{ id: string; status: string }>(`/reservations/${changeId}/change`, input)
+        : await api.post<{ id: string; status: string }>(`/students/${current.id}/reservations`, input);
       // だれの・いつの予約かを書く。回数は、続けて予約するかどうかの手がかりになる
       const who = students.length > 1 ? `${current.name}さん ` : '';
       const when = `${who}${fmtDate(slot.startsAt)}${fmtTime(slot.startsAt)}`;
@@ -244,7 +251,7 @@ export function Book() {
       toast(res.status === 'pending' ? `${when}を仮予約しました。教室の確認後に確定します` : changeId ? `${when}に変更しました` : `${when}を予約しました${left}`);
       // 戻る操作をしても、確認の画面が残らないようにする
       setPick(null);
-      navigate('/reservations');
+      navigate('/reservations', { state: { booked: res.id } });
     } catch (e) {
       // 理由を見たまま、別の時刻を選び直せるように、窓を閉じてから出す
       setPick(null);
@@ -351,12 +358,12 @@ export function Book() {
               {compact ? (
                 <p className="book-line">
                   <span className="list-title">{chosenLabel}</span>
-                  <button type="button" className="link-btn" aria-label="講師やレッスンを変える" onClick={() => setChoosing(true)}>
+                  <button type="button" className="link-btn" aria-label="講師やレッスンを変える" onClick={() => (setChoosing(true), focusSoon(() => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]')))}>
                     変える
                   </button>
                 </p>
               ) : (
-              <div className="book-choices">
+              <div className="book-choices" ref={choices}>
                 {profiles.length > 1 && activeTeacher && (
                   <Segmented
                     label="講師"
@@ -412,6 +419,18 @@ export function Book() {
                     <Empty message="予約できる空きがありません" text="日を改めてご確認いただくか、教室にご連絡ください。" action={<Contact />} />
                   ) : (
                     <div className="stack">
+                      {/* どの月に、あと何回予約できるか。時間割を見ながら数えられるように */}
+                      {!changeId && (
+                        <p className="month-left num">
+                          {h.months
+                            .filter((m) => !m.blocker)
+                            .map((m) => (
+                              <span key={m.month}>
+                                {fmtMonthShort(m.month)}　<strong>あと{m.remaining}回</strong>
+                              </span>
+                            ))}
+                        </p>
+                      )}
                       <section aria-label="空いている時間">
                         <Stepper
                           label={fmtDayRange(days[0]!, days[6]!)}
@@ -422,6 +441,12 @@ export function Book() {
                           onPrev={() => setWeek(addDaysKey(activeWeek, -7))}
                           onNext={() => setWeek(addDaysKey(activeWeek, 7))}
                         />
+                        {/* 押せない時刻の理由は、時間割より先に出す */}
+                        {blockedNotes.map((b) => (
+                          <p key={b} className="slot-note">
+                            {b}
+                          </p>
+                        ))}
                         {days.some((d) => byDay.has(d)) ? (
                           <>
                             <Timetable
@@ -435,7 +460,7 @@ export function Book() {
                               online={online}
                               onPick={setPick}
                             />
-                            <p className="small muted slot-note">時刻を押すと、確認の画面が開きます。{h.reserveDeadlineHours > 0 && (changeId ? `変更先は、${h.reserveDeadlineHours}時間後より先の時間から選べます。` : `予約はレッスンの${h.reserveDeadlineHours}時間前までです。`)}</p>
+                            <p className="small muted slot-note">時刻を押すと、確認の画面が開きます。{h.reserveDeadlineHours > 0 && (changeId ? `今から${h.reserveDeadlineHours}時間以上先の時間に変更できます。` : `予約はレッスンの${h.reserveDeadlineHours}時間前までです。`)}</p>
                           </>
                         ) : (
                           <Empty
@@ -449,9 +474,6 @@ export function Book() {
                             }
                           />
                         )}
-                        {blockedNotes.map((b) => (
-                          <p key={b}>{b}</p>
-                        ))}
                       </section>
                     </div>
                   )
@@ -533,7 +555,7 @@ export function Book() {
                       </Warning>
                     )}
                     {h.approvalRequired && (
-                      <p>{original ? '今の予約は取り消され、新しい日時は教室の確認後に確定します。' : '仮予約になります。教室の確認後に確定します。'}</p>
+                      <p>{original ? '今の予約はキャンセルになり、新しい日時は教室の確認後に確定します。' : '仮予約になります。教室の確認後に確定します。'}</p>
                     )}
                     {pick.cancelDeadline ? (
                       <p>

@@ -49,8 +49,12 @@ function Editor({
   return (
     <div className="stack-sm">
       <TextArea label="レビュー" hint="レッスンの感想や、講師へのメッセージ" value={text} error={local ?? error} onChange={(e) => setText(e.target.value)} />
-      <p className="counter num" aria-live="polite">
+      <p className="counter num">
         {text.trim().length} / {maxLength}文字
+      </p>
+      {/* 1文字ごとに読み上げると入力のじゃまになるので、残りが少なくなってから知らせる */}
+      <p className="visually-hidden" aria-live="polite">
+        {maxLength - text.trim().length <= 20 ? (text.trim().length > maxLength ? `${maxLength}文字を超えています` : `あと${maxLength - text.trim().length}文字`) : ''}
       </p>
       <div className="row end">
         <Button variant="quiet" onClick={() => okToDiscard(dirty) && onCancel()} disabled={pending}>

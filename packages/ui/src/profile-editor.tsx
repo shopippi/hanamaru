@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { fieldErrors } from './api.js';
 import { Avatar, Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
-import { useAction, useLoad } from './hooks.js';
+import { useAction, useLoad, useUnsaved } from './hooks.js';
 import { IconUpload } from './icons.js';
 
 // 講師のプロフィールの編集（TC-06、TC-07）。管理画面と講師の画面で同じ部品を使う（UI-06）
@@ -212,9 +212,12 @@ function ProfileForm({
     }
   });
 
+  useUnsaved(dirty && !saveText.pending);
+
   return (
     <Panel
       title={title}
+      className="profile-form"
       footer={
         <Button onClick={() => void saveText.run()} pending={saveText.pending} disabled={!dirty}>
           保存する
@@ -245,9 +248,9 @@ function ProfileForm({
                 }}
               />
               {photo && (
-                <Button variant="quiet" onClick={() => setConfirmDelete(true)}>
+                <button type="button" className="link-btn quiet" onClick={() => setConfirmDelete(true)}>
                   写真を削除する
-                </Button>
+                </button>
               )}
             </div>
           </div>
@@ -273,7 +276,7 @@ function ProfileForm({
         />
         <TextArea label="ひとこと" optional hint="プロフィールを開くと、いちばん上に出ます" value={message} error={errors.message} onChange={(e) => setMessage(e.target.value)} />
         <TextArea label="経歴" optional value={career} error={errors.career} onChange={(e) => setCareer(e.target.value)} rows={6} />
-        {Object.keys(errors).length > 0 && <Warning title="入力に誤りがあります" />}
+        {Object.keys(errors).length > 0 && <Warning live title="入力に誤りがあります" />}
       </div>
       <ConfirmDialog
         open={confirmDelete}

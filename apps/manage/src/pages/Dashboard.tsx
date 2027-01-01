@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ColumnsSkeleton,
   IconCheck,
   Loadable,
   METHOD_LABEL,
@@ -64,12 +65,12 @@ export function Dashboard() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [groupBy, setGroupBy] = useState<'teacher' | 'room'>('teacher');
   const [range, setRange] = useState<'today' | 'week'>('today');
-  const { state, reload } = useLoad(() => api.get<Dash>(`/dashboard?month=${month}`), [month]);
+  const { state, reload } = useLoad(() => api.get<Dash>(`/dashboard?month=${month}`), [month], { fresh: true });
 
   return (
     <div>
       <PageHeader title="ホーム" description={fmtDateKey(dateKey(new Date()))} />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
+      <Loadable state={state} reload={reload} skeleton={<ColumnsSkeleton head={<Skeleton lines={2} />} />}>
         {(d) => {
           // 猶予を過ぎた未払いは、予約が自動で取り消されて、生徒が予約できなくなっている。いちばん先に知らせる
           const overdue = d.unpaid.filter((u) => u.graceDaysLeft <= 0);
@@ -88,7 +89,7 @@ export function Dashboard() {
                 {s.studentName}さんの{fmtMonthShort(s.month)}の回数が{s.shortBy}回足りません
               </Link>
             )),
-            d.todo.systemAttention > 0 && <Link key="sys" to="/system">システムの要確認 {d.todo.systemAttention}件</Link>,
+            d.todo.systemAttention > 0 && <Link key="sys" to="/system">システムの確認が必要 {d.todo.systemAttention}件</Link>,
           ].filter(Boolean);
           const list = range === 'today' ? d.reservations.today : d.reservations.week;
           const groups = new Map<string, Res[]>();
@@ -135,7 +136,7 @@ export function Dashboard() {
                         </h3>
                         <ul className="list">
                           {rs.map((r) => (
-                            <li key={r.id} className="list-row">
+                            <li key={r.id} className="list-row res-row">
                               <span className="time-cell num">
                                 {range === 'week' && <span className="list-meta">{fmtDate(r.startsAt)}</span>}
                                 {fmtTimeRange(r.startsAt, r.endsAt)}
@@ -186,11 +187,11 @@ export function Dashboard() {
 
               <div className="dash-cols">
               <Panel
-                title="講師別の回数"
+                title="講師別のレッスン数"
                 flush
               >
                 <Stepper as="h3" label={fmtMonth(d.teacherStats.month)} prev="前の月" next="次の月" onPrev={() => setMonth(shiftMonthKey(month, -1))} onNext={() => setMonth(shiftMonthKey(month, 1))} />
-                <table className="table rows-sm">
+                <table className="table rows-sm few">
                   <thead>
                     <tr>
                       <th scope="col">講師</th>

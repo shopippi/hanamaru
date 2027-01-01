@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Button, ConfirmDialog, Loadable, Panel, SaveBar, Segmented, Skeleton, Warning, useToast } from './components.js';
+import { useEffect, useState } from 'react';
+import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, RowsSkeleton, SaveBar, Segmented, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
-import { useAction, useLoad, useUnsaved } from './hooks.js';
+import { focusNextRow, okToDiscard, useAction, useLoad, useUnsaved } from './hooks.js';
 import { CalLine, compactRange, hourRange, mergeRanges, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
@@ -99,10 +99,12 @@ export function AvailabilityEditor({
   const [tab, setTab] = useState<'calendar' | 'weekly'>('calendar');
   // 一度開いた「毎週の基本」は、切り替えても作り直さない（書きかけを消さない）
   const [opened, setOpened] = useState(false);
+  // カレンダーの、保存していない日があるか
+  const [dayDirty, setDayDirty] = useState(false);
   return (
     <div className="stack-lg">
-      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={(v) => (setTab(v), setOpened(opened || v === 'weekly'))} />
-      {tab === 'calendar' && <CalendarEditor loadCalendar={loadCalendar} saveDay={saveDay} lessonTypes={lessonTypes} allowTrial={allowTrial} />}
+      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={(v) => v !== tab && okToDiscard(dayDirty) && (setTab(v), setOpened(opened || v === 'weekly'))} />
+      {tab === 'calendar' && <CalendarEditor loadCalendar={loadCalendar} saveDay={saveDay} lessonTypes={lessonTypes} allowTrial={allowTrial} onDirty={setDayDirty} />}
       {opened && (
         <div hidden={tab !== 'weekly'}>
           <WeeklyEditor load={load} save={save} lessonTypes={lessonTypes} allowTrial={allowTrial} />
@@ -148,7 +150,7 @@ function WeeklyEditor({
   });
 
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
+    <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={7} />}>
       {(data) => {
         const current = rules ?? data.rules.map(strip).sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime));
         const update = (i: number, patch: Partial<AvRule>) => setRules(current.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -174,7 +176,7 @@ function WeeklyEditor({
                             <select aria-label={`${at}のレッスンの種類`} className="select type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
                               {types.map((t) => (
                                 <option key={t.id} value={t.id}>
-                                  {t.name}
+                                  {typeOption(t.name)}
                                 </option>
                               ))}
                             </select>
@@ -185,7 +187,7 @@ function WeeklyEditor({
                               </label>
                             )}
                             {!allowTrial && r.forTrial && !types.find((t) => t.id === r.lessonTypeId)?.name.includes('体験') && <span className="badge">体験専用</span>}
-                            <button type="button" className="link-btn quiet" aria-label={`${at}を削除する`} onClick={() => setRules(current.filter((_, j) => j !== i))}>
+                            <button type="button" className="link-btn quiet" aria-label={`${at}を削除する`} onClick={(e) => (focusNextRow(e.currentTarget, '.rule-row'), setRules(current.filter((_, j) => j !== i)))}>
                               削除する
                             </button>
                           </div>
@@ -195,7 +197,7 @@ function WeeklyEditor({
                         {!current.some((r) => r.weekday === wd) && <span className="muted">空きなし</span>}
                         <button
                           type="button"
-                          className="link-btn"
+                          className="link-btn add"
                           disabled={types.length === 0}
                           aria-label={`${WEEKDAY_LABELS[wd]}曜日に時間帯を足す`}
                           onClick={() => {
@@ -204,6 +206,7 @@ function WeeklyEditor({
                             setRules([...current, { weekday: wd, startTime: last?.startTime ?? '15:00', endTime: last?.endTime ?? '18:00', lessonTypeId: last?.lessonTypeId ?? types[0]?.id ?? '', roomId: null, forTrial: false }]);
                           }}
                         >
+                          <IconPlus size={16} />
                           時間帯を足す
                         </button>
                       </div>
@@ -243,6 +246,9 @@ function WeeklyEditor({
   );
 }
 
+/** 選ぶ欄での名前。「ポピュラーピアノ（オンライン）60分」を、狭くて途中で切れても見分けられる順にする */
+const typeOption = (name: string) => name.replace(/^(.+?)（(対面|オンライン)）\s*/, '$2 $1 ');
+
 /** 1日の時間帯を、開始・終了・レッスンの種類で編集する */
 function DayWindowRows({
   windows,
@@ -268,7 +274,7 @@ function DayWindowRows({
           <select aria-label={`時間帯${i + 1}のレッスンの種類`} className="select type" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
             {types.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
+                {typeOption(t.name)}
               </option>
             ))}
           </select>
@@ -278,20 +284,21 @@ function DayWindowRows({
               体験専用
             </label>
           )}
-          <button type="button" className="link-btn quiet" onClick={() => onChange(windows.filter((_, j) => j !== i))} aria-label={`時間帯${i + 1}を削除する`}>
+          <button type="button" className="link-btn quiet" onClick={(e) => (focusNextRow(e.currentTarget, '.window-row'), onChange(windows.filter((_, j) => j !== i)))} aria-label={`時間帯${i + 1}を削除する`}>
             削除する
           </button>
         </div>
       ))}
       <div>
-        <Button
-          variant="secondary"
+        <button
+          type="button"
+          className="link-btn add"
           disabled={types.length === 0}
           onClick={() => onChange([...windows, { startTime: '15:00', endTime: '18:00', lessonTypeId: types[0]?.id ?? '', roomId: null, forTrial: false }])}
         >
-          <IconPlus size={18} />
+          <IconPlus size={16} />
           時間帯を足す
-        </Button>
+        </button>
       </div>
     </div>
   );
@@ -303,11 +310,14 @@ function CalendarEditor({
   saveDay,
   lessonTypes,
   allowTrial,
+  onDirty,
 }: {
   loadCalendar: (month: string) => Promise<AvCalendar>;
   saveDay: (input: AvDayInput, confirm: boolean) => Promise<AvResult>;
   lessonTypes: AvLessonType[];
   allowTrial?: boolean;
+  /** 保存していない日があるかを、切り替えのある親に知らせる */
+  onDirty: (dirty: boolean) => void;
 }) {
   const toast = useToast();
   const types = lessonTypes.filter((t) => t.active);
@@ -316,6 +326,15 @@ function CalendarEditor({
   const busy = state.kind === 'ready' && !!state.stale;
   const [picked, setPicked] = useState<string | null>(null);
   const [draft, setDraft] = useState<AvDayWindow[]>([]);
+  /** 保存してある内容。draft と違えば、書きかけがある */
+  const [saved, setSaved] = useState<AvDayWindow[]>([]);
+  const dirty = picked !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  useUnsaved(dirty);
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
+  const open = (date: string | null, windows: AvDayWindow[] = []) => (setPicked(date), setDraft(windows), setSaved(windows));
   const [pending, setPending] = useState<{ input: AvDayInput; affected: AvResult['affected'] } | null>(null);
 
   const submit = useAction(async (input: AvDayInput, confirm: boolean) => {
@@ -326,6 +345,9 @@ function CalendarEditor({
         return;
       }
       setPending(null);
+      // 右の欄も、保存した内容にそろえる。毎週の基本に戻したときは、時間が変わるので閉じる
+      if (input.windows) open(input.date, input.windows);
+      else open(null);
       toast(
         res.affected.length
           ? `${fmtDateKey(input.date)}を変更しました。${res.affected.length}件の予約を、講師の都合で取り消しました`
@@ -338,7 +360,7 @@ function CalendarEditor({
   });
 
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
+    <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
       {(cal) => {
         const byDate = new Map(cal.days.map((d) => [d.date, d]));
         const day = picked ? byDate.get(picked) : undefined;
@@ -355,28 +377,25 @@ function CalendarEditor({
             <div>
               <MonthCalendar
                 month={month}
-                onMonth={(m) => (setMonth(m), setPicked(null))}
+                onMonth={(m) => okToDiscard(dirty) && (setMonth(m), open(null))}
                 today={cal.today}
                 busy={busy}
                 isSelected={(d) => d === picked}
                 isMuted={(d) => (byDate.get(d)?.school.length ?? 0) === 0}
                 describeDay={describe}
-                onPick={(d) => {
-                  setPicked(d);
-                  setDraft(byDate.get(d)?.windows ?? []);
-                }}
+                onPick={(d) => d !== picked && okToDiscard(dirty) && open(d, byDate.get(d)?.windows ?? [])}
                 renderDay={(d) => {
                   const x = byDate.get(d);
                   if (!x) return null;
                   const closed = x.school.length === 0;
                   // 教室が休みの日に受けられるのは、オンラインだけ
-                  const open = closed ? x.windows.filter((w) => types.find((t) => t.id === w.lessonTypeId)?.online) : x.windows;
+                  const free = closed ? x.windows.filter((w) => types.find((t) => t.id === w.lessonTypeId)?.online) : x.windows;
                   // 続いている時間（対面のあとのオンラインなど）は1つにまとめる。離れているときは2つまで書く
-                  const spans = mergeRanges(open);
+                  const spans = mergeRanges(free);
                   return (
                     <>
                       {closed && <CalLine full="教室休み" short="休み" />}
-                      {closed && open.length === 0 ? null : open.length === 0 ? (
+                      {closed && free.length === 0 ? null : free.length === 0 ? (
                         <CalLine full="空きなし" short="なし" />
                       ) : (
                         <>

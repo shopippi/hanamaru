@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { ApiError, fieldErrors, type Api } from './api.js';
 import { Button, OfflineBanner, TextField, Warning } from './components.js';
-import { focusFirstError } from './hooks.js';
+import { focusFirstError, useLoad } from './hooks.js';
 import { InitialMark, Wordmark } from './icons.js';
 
 // ログイン・パスワード再設定・招待（3.1、ST-01）。3つのポータルで共通の画面
@@ -145,7 +145,7 @@ export function LoginPage({
       }
     >
       <form className="stack" onSubmit={submit} noValidate>
-        {error && <Warning title={error} />}
+        {error && <Warning live title={error} />}
         <TextField
           label="メールアドレス"
           type="email"
@@ -212,7 +212,7 @@ export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; capt
   return (
     <AuthFrame title="パスワードの再設定" description="登録したメールアドレスを入力してください。再設定のリンクをお送りします。" links={<><a href="/login">ログイン画面へ戻る</a>{help && <div className="auth-help"><p>登録したアドレスが分からないときは、教室にご連絡ください。</p>{help}</div>}</>}>
       <form className="stack" onSubmit={submit} noValidate>
-        {error && <Warning title={error} />}
+        {error && <Warning live title={error} />}
         <TextField
           label="メールアドレス"
           type="email"
@@ -233,8 +233,10 @@ export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; capt
 }
 
 /** 招待リンク・再設定リンクから開く画面。URL の token でパスワードを設定する */
-export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'reset' }) {
+export function SetPasswordPage({ api, mode, help }: { api: Api; mode: 'invite' | 'reset'; /** 困ったときの連絡先 */ help?: ReactNode }) {
   const token = new URLSearchParams(location.search).get('token') ?? '';
+  // 期限が切れたリンクなら、パスワードを決めてもらう前に知らせる。確かめられないときは、そのまま進める
+  const check = useLoad(() => (token ? api.post<{ usable: boolean }>('/auth/password/check', { token }).catch(() => ({ usable: true })) : Promise.resolve({ usable: false })), [token]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -277,11 +279,29 @@ export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'res
       </AuthFrame>
     );
   }
+  if (check.data && !check.data.usable) {
+    return (
+      <AuthFrame title="このリンクは使えません">
+        <div className="stack-sm">
+          <p>有効期限が切れたか、すでに使われたリンクです。</p>
+          <p>パスワードをまだ決めていない方は、新しいリンクを受け取ってください。</p>
+        </div>
+        <div className="stack-sm">
+          <a className="btn btn-primary btn-block" href="/reset-password">
+            新しいリンクを受け取る
+          </a>
+          <a className="btn btn-secondary btn-block" href="/login">
+            ログイン画面へ
+          </a>
+        </div>
+        {help}
+      </AuthFrame>
+    );
+  }
   return (
-    <AuthFrame title={title} description={mode === 'invite' ? 'ログインに使うパスワードを決めてください。メールアドレスは、招待メールが届いたものを使います。' : undefined}>
+    <AuthFrame title={title} links={help && <div className="auth-help"><p>うまくいかないときは、教室にご連絡ください。</p>{help}</div>} description={mode === 'invite' ? 'ログインに使うパスワードを決めてください。メールアドレスは、招待メールが届いたものを使います。' : undefined}>
       <form className="stack" onSubmit={submit} noValidate>
-        {!token && <Warning title="リンクが正しくありません。メールのリンクをもう一度開いてください" />}
-        {error && <Warning title={error} />}
+        {error && <Warning live title={error} />}
         <PasswordField
           label="パスワード"
           hint="8文字以上"
@@ -298,7 +318,7 @@ export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'res
           error={errors.confirm}
           onChange={(e) => setConfirm(e.target.value)}
         />
-        <Button type="submit" block pending={pending} disabled={!token}>
+        <Button type="submit" block pending={pending}>
           設定する
         </Button>
       </form>

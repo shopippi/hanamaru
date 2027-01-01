@@ -48,14 +48,14 @@ export async function submitTrialRequest(ctx: Ctx, raw: unknown) {
     subject: '【体験レッスン】新しいお申し込みがありました',
     body:
       `お名前: ${input.name}\n保護者: ${input.guardianName ?? '-'}\nメール: ${input.email}\n電話: ${input.phone ?? '-'}\n` +
-      `楽器: ${input.instrument ?? '-'}\n希望日時: ${input.preferredTimes || '-'}\n\n${input.message}\n\n管理画面の「体験」で日時を決めると、ご本人に確定のメールを送ります。`,
+      `楽器: ${input.instrument || '未定'}\n希望日時: ${input.preferredTimes || '未定'}\n\n${input.message}\n\n管理画面の「体験」で日時を決めると、ご本人に確定のメールを送ります。`,
   });
   await ctx.notifier.send(
     'trial_request',
     { email: input.email },
     {
       subject: '【はなまる音楽教室】体験レッスンのお申し込みを受け付けました',
-      body: `${input.name} 様\n\n体験レッスンのお申し込みありがとうございます。日時を調整のうえ、教室からご連絡します。\n体験レッスンの料金は、当日教室でお支払いください。` + SIGNATURE,
+      body: `${input.name} 様\n\n体験レッスンのお申し込みありがとうございます。日時を調整のうえ、教室からご連絡します。\n体験レッスンの料金は当日、教室で現金でお支払いください。` + SIGNATURE,
     },
   );
   return { id: row!.id };
@@ -77,7 +77,9 @@ export async function listTrialRequests(ctx: Ctx, actor: Actor) {
     .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
     .where(and(isNotNull(reservations.trialRequestId), inArray(reservations.status, ['pending', 'confirmed'])));
   /** reservation は決まっている日時。取り消した予約は含めない */
-  return rows.map((r) => ({ ...r, reservation: booked.find((b) => b.trialRequestId === r.id) ?? null }));
+  // 日時を決めていない申し込みを先に出す（対応が要るもの）
+  const open = (r: (typeof rows)[number]) => (r.status === 'new' ? 0 : 1);
+  return rows.sort((a, b) => open(a) - open(b)).map((r) => ({ ...r, reservation: booked.find((b) => b.trialRequestId === r.id) ?? null }));
 }
 
 export async function setTrialStatus(ctx: Ctx, actor: Actor, id: string, status: 'new' | 'scheduled' | 'done' | 'cancelled') {
@@ -125,7 +127,7 @@ async function confirmationMail(db: Db, slot: { teacherId: string; startsAt: Dat
   const [t] = await db.select({ name: teachers.name }).from(teachers).where(eq(teachers.id, slot.teacherId));
   return {
     subject: '【はなまる音楽教室】体験レッスンのご予約が確定しました',
-    body: `${name} 様\n\n体験レッスンのご予約が確定しました。\n\n日時: ${formatJa(slot.startsAt)}\n講師: ${t?.name ?? ''}\n\n体験レッスンの料金は、当日教室でお支払いください。\n当日お待ちしています。` + SIGNATURE,
+    body: `${name} 様\n\n体験レッスンのご予約が確定しました。\n\n日時: ${formatJa(slot.startsAt)}\n講師: ${t?.name ?? ''}\n\n体験レッスンの料金は当日、教室で現金でお支払いください。\n当日お待ちしています。` + SIGNATURE,
   };
 }
 
@@ -142,11 +144,11 @@ export async function bookTrialAsAdmin(
   if (req.status === 'cancelled') throw conflict('取り消された申し込みです');
   const r = await ctx.db.transaction(async (tx) => {
     const slot = await findSlot(tx, input);
-    if (!slot) throw ruleViolation('この枠は予約できません（空き時間外か、埋まっています）');
+    if (!slot) throw ruleViolation('この時間は予約できません（講師の空き時間外か、埋まっています）');
     await tx.select({ id: teachers.id }).from(teachers).where(eq(teachers.id, slot.teacherId)).for('update');
     if (slot.roomId) await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.id, slot.roomId)).for('update');
     const again = await findSlot(tx, input);
-    if (!again) throw ruleViolation('この枠は先に予約されました');
+    if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました');
     const created = await insertTrialReservation(tx, req.id, again, actor);
     await audit(tx, actor, 'trial.book', 'trial_request', req.id, { reservationId: created.id });
     return created;
@@ -202,12 +204,12 @@ export async function bookPublicTrial(
   }
   const r = await ctx.db.transaction(async (tx) => {
     const slot = await findSlot(tx, slotInput, true);
-    if (!slot) throw ruleViolation('この枠は予約できません。ほかの時間を選んでください');
+    if (!slot) throw ruleViolation('この時間は予約できません。ほかの時間を選んでください');
     await tx.select({ id: teachers.id }).from(teachers).where(eq(teachers.id, slot.teacherId)).for('update');
     // 同じ部屋を使う別の講師の予約とも順番に処理する
     if (slot.roomId) await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.id, slot.roomId)).for('update');
     const again = await findSlot(tx, slotInput, true);
-    if (!again) throw ruleViolation('この枠は先に予約されました。ほかの時間を選んでください');
+    if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました。ほかの時間を選んでください');
     const [req] = await tx
       .insert(trialRequests)
       .values({ ...input, guardianName: input.guardianName ?? null, phone: input.phone ?? null, instrument: input.instrument ?? null, createdAt: now })

@@ -45,7 +45,7 @@ export function studentRoutes(deps: AppDeps) {
   app.post('/registration', async (c) => {
     const raw = (await rawBody(c)) as Record<string, unknown> | null;
     if (!(await deps.captcha.verify(raw?.captchaToken as string | undefined, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '確認に失敗しました。もう一度お試しください');
+      throw new DomainError('validation', '自動の操作でないことを確認できませんでした。画面を読み込み直して、もう一度お試しください');
     }
     await register(ctx, raw);
     return c.json({ ok: true }, 201);
@@ -55,7 +55,7 @@ export function studentRoutes(deps: AppDeps) {
   const captchaOk = async (c: Context<Env>, raw: unknown) => {
     const token = (raw as { captchaToken?: string } | null)?.captchaToken;
     if (!(await deps.captcha.verify(token, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '確認に失敗しました。もう一度お試しください');
+      throw new DomainError('validation', '自動の操作でないことを確認できませんでした。画面を読み込み直して、もう一度お試しください');
     }
   };
   app.post('/trial/requests', async (c) => {

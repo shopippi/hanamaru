@@ -48,7 +48,7 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   useUnsaved(!pending && (content !== (existing?.content ?? '') || progress !== (existing?.progress ?? '')));
-  const last = student.lessonRecords.filter((r) => r.reservationId !== reservationId).at(-1);
+  const last = student.lessonRecords.filter((r) => r.reservationId !== reservationId && new Date(r.startsAt) < new Date(lesson.startsAt)).at(-1);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -64,9 +64,10 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
       await api.put(`/lessons/${reservationId}/record`, { content, progress });
       onSaved();
     } catch (err) {
-      setErrors(fieldErrors(err));
+      const fields = fieldErrors(err);
+      setErrors(fields);
       focusFirstError();
-      setError(err instanceof Error ? err.message : '記録を保存できませんでした。もう一度お試しください');
+      if (Object.keys(fields).length === 0) setError(err instanceof Error ? err.message : '記録を保存できませんでした。もう一度お試しください');
     } finally {
       setPending(false);
     }
@@ -96,9 +97,9 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
           {last.progress && <p className="small">進み具合: {last.progress}</p>}
         </section>
       )}
-      {error && <Warning title={error} />}
       <TextArea label="その回の内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
       <TextArea label="どこまで進んだか" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
+      {error && <Warning live title={error} />}
       <Button type="submit" block pending={pending}>
         保存する
       </Button>

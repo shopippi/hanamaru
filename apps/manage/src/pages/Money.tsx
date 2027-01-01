@@ -10,6 +10,7 @@ import {
   METHOD_LABEL,
   PageHeader,
   Panel,
+  RowsSkeleton,
   Skeleton,
   Stepper,
   TextField,
@@ -25,9 +26,11 @@ import {
   useAction,
   useLoad,
   useToast,
+  useUnsaved,
+  okToDiscard,
 } from '@hanamaru/ui';
 import { api, type Course, type Package, type StudentRow } from '../api.js';
-import { Flag, MonthSelect, None, UnpaidFlag } from '../parts.js';
+import { CashDialog, Flag, MonthSelect, None, UnpaidFlag } from '../parts.js';
 
 // 入金状況（PY-09）、現金の入金（PY-06）、CSV（PY-15）、単発の請求（PY-17）、料金（PY-01、PY-02、PY-14）
 
@@ -111,7 +114,7 @@ export function Payments() {
             ))}
           </p>
         )}
-        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
+        <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
           {(rows) =>
             rows.length === 0 ? (
               unpaid ? (
@@ -187,27 +190,16 @@ export function Payments() {
           </div>
         </details>
       </div>
-      <ConfirmDialog open={!!target} title="現金で受け取りましたか" confirmLabel="入金済みにする" pending={cash.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void cash.run(target)}>
-        {target && (
-          <dl className="summary">
-            <div>
-              <dt>生徒</dt>
-              <dd>{target.studentName}</dd>
-            </div>
-            <div>
-              <dt>月謝</dt>
-              <dd className="num">{fmtMonth(target.month)}分</dd>
-            </div>
-            <div>
-              <dt>金額</dt>
-              <dd className="num">
-                {fmtYen(target.amount)}
-              </dd>
-            </div>
-          </dl>
-        )}
-        <p>記録すると、回数が付き、生徒に確認のメールが届きます。カードの請求が残っていれば取り消します。あとから元に戻すことはできません。</p>
-      </ConfirmDialog>
+      <CashDialog
+        open={!!target}
+        studentName={target?.studentName ?? ''}
+        what={target ? `${fmtMonth(target.month)}分の月謝` : ''}
+        amount={target?.amount ?? null}
+        effect="記録すると、回数が付き、生徒に確認のメールが届きます。カードの請求が残っていれば取り消します。"
+        pending={cash.pending}
+        onCancel={() => setTarget(null)}
+        onConfirm={() => target && void cash.run(target)}
+      />
     </div>
   );
 }
@@ -229,7 +221,7 @@ export function Charges() {
       />
       <div className="stack-lg">
         {creating && <NewCharge onDone={(message) => (setCreating(false), list.reload(), toast(message))} onCancel={() => setCreating(false)} />}
-        <Loadable state={list.state} reload={list.reload} skeleton={<Skeleton lines={5} />}>
+        <Loadable state={list.state} reload={list.reload} skeleton={<RowsSkeleton rows={4} />}>
           {(rows) =>
             rows.length === 0 ? (
               <Empty message="単発の請求はありません" text="教材費や発表会費など、月謝とは別の請求をここから作れます。" />
@@ -242,7 +234,7 @@ export function Charges() {
                         <span className="list-title">{c.title}</span>
                         <span className="list-meta parts">
                           <span className="unit">
-                            入金済み {c.paid}／{c.total}人
+                            {c.paid === c.total ? `${c.total}人全員が入金済み` : `${c.total}人中${c.paid}人が入金済み`}
                           </span>
                           {c.dueDate && <span className="unit">期限 {fmtDateKey(c.dueDate)}</span>}
                         </span>
@@ -250,7 +242,7 @@ export function Charges() {
                       <span className="num strong">{fmtYen(c.amount)}</span>
                       <IconChevronDown />
                     </button>
-                    {open === c.id && <ChargeItems chargeId={c.id} onChanged={list.reload} />}
+                    {open === c.id && <ChargeItems chargeId={c.id} title={c.title} onChanged={list.reload} />}
                   </li>
                 ))}
               </ul>
@@ -262,7 +254,7 @@ export function Charges() {
   );
 }
 
-function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () => void }) {
+function ChargeItems({ chargeId, title, onChanged }: { chargeId: string; title: string; onChanged: () => void }) {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<{ items: { id: string; studentName: string; amount: number; paid: boolean }[] }>(`/charges/${chargeId}`), [chargeId]);
   const [target, setTarget] = useState<{ id: string; studentName: string; amount: number } | null>(null);
@@ -278,7 +270,7 @@ function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () 
     }
   });
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={3} />}>
+    <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={3} />}>
       {(d) => (
         <ul className="list charge-items">
           {d.items.map((i) => (
@@ -296,13 +288,7 @@ function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () 
               )}
             </li>
           ))}
-          <ConfirmDialog open={!!target} title="入金済みにしますか" confirmLabel="入金済みにする" pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)}>
-            {target && (
-              <p>
-                {target.studentName}さんの{fmtYen(target.amount)}です。あとから元に戻すことはできません。
-              </p>
-            )}
-          </ConfirmDialog>
+          <CashDialog open={!!target} studentName={target?.studentName ?? ''} what={title} amount={target?.amount ?? null} effect="" pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)} />
         </ul>
       )}
     </Loadable>
@@ -318,11 +304,15 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
   const [ids, setIds] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const total = Number(amount) * ids.length;
+  const dirty = !!(title || amount || ids.length);
+  const [sent, setSent] = useState(false);
+  useUnsaved(dirty && !sent);
   // この請求の番号。通信が切れて送り直しても、同じ請求が2つできない
   const [id] = useState(() => crypto.randomUUID());
   const save = useAction(async () => {
     try {
       await api.post('/charges', { id, title, amount: Number(amount), dueDate, studentIds: ids });
+      setSent(true);
       onDone(`${ids.length}人に「${title}」を請求しました`);
     } catch (e) {
       toast(e instanceof Error ? e.message : '作れませんでした', 'error');
@@ -331,7 +321,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
   return (
     <Panel
       title="請求を作る"
-      onClose={onCancel}
+      onClose={() => okToDiscard(dirty) && onCancel()}
       footer={
         <Button onClick={() => setConfirming(true)} disabled={!title.trim() || !Number(amount) || !dueDate || ids.length === 0}>
           内容を確かめる
@@ -342,7 +332,9 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
       <div className="grid-form">
       <TextField label="請求の名前" hint="例: 発表会参加費" value={title} onChange={(e) => setTitle(e.target.value)} />
       <TextField label="金額（税込）" unit="円" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
-      <TextField label="期限" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+      <div className="field-date">
+        <TextField label="期限" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+      </div>
       </div>
       <Loadable state={students.state} reload={students.reload} skeleton={<Skeleton lines={4} />}>
         {(list) => (
@@ -410,7 +402,7 @@ export function Pricing() {
   return (
     <div>
       <PageHeader title="料金" />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
+      <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
         {([packages, courses]) => (
           <div className="stack-xl">
             <Panel

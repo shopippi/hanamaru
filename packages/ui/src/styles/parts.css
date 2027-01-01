@@ -109,6 +109,63 @@
   }
 }
 
+/* --- 文字だけの操作（カードを変更する など） ------------------------------------------------ */
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  margin-bottom: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-btn:disabled,
+.link-btn[aria-disabled='true'] {
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+/* 止める・消す・取り消す操作。移動や「足す・直す」と見分けられるように、どの画面でも薄くする */
+.link-btn.quiet {
+  color: var(--text-muted);
+  text-decoration-color: var(--field);
+}
+.link-btn.quiet:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+/* 行を足す操作。どの画面でも、印の付いた文字にする */
+.link-btn.add {
+  gap: 6px;
+}
+.panel-header .link-btn,
+.section-title .link-btn,
+.spread > .link-btn,
+.row > .link-btn {
+  margin: 0;
+}
+/* ボタンの隣に置くときは、くっついて見えないように離す */
+.row:has(> .btn + .link-btn) {
+  column-gap: var(--s4);
+}
+/* 一覧や表の行の中では、行の高さを押せる高さに引っぱられないようにする（押せる高さは保つ） */
+.list-row .link-btn {
+  margin: -10px 0;
+}
+.table .link-btn {
+  margin: -8px 0;
+  font-weight: 400;
+}
+
 /* --- まとまり（枠で囲まず、見出しと罫線で分ける） --------------------------------------- */
 
 .panel,

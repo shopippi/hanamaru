@@ -34,9 +34,10 @@ export function Register() {
       await api.post('/registration', { ...form, inviteCode: form.inviteCode || undefined, captchaToken });
       setDone(true);
     } catch (err) {
-      setErrors(fieldErrors(err));
+      const fields = fieldErrors(err);
+      setErrors(fields);
       focusFirstError();
-      setError(err instanceof Error ? err.message : '登録できませんでした');
+      if (Object.keys(fields).length === 0) setError(err instanceof Error ? err.message : '登録できませんでした');
     } finally {
       setPending(false);
     }
@@ -64,7 +65,6 @@ export function Register() {
               </div>
             ) : (
               <form className="stack" onSubmit={submit} noValidate>
-                {error && <Warning title={error} />}
                 {opt.inviteCodeRequired && (
                   <TextField label="招待コード" hint="入会のときにお渡ししたコード" autoCapitalize="characters" autoComplete="off" value={form.inviteCode} error={errors.inviteCode} onChange={set('inviteCode')} />
                 )}
@@ -74,6 +74,7 @@ export function Register() {
                 <TextField label="メールアドレス" hint="ログインに使います" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
                 <PasswordField label="パスワード" hint="8文字以上" autoComplete="new-password" value={form.password} error={errors.password} onChange={set('password')} />
                 <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
+                {error && <Warning live title={error} />}
                 <Button type="submit" block pending={pending}>
                   登録する
                 </Button>

@@ -50,10 +50,12 @@ export function StudentProvider({ children }: { children: ReactNode }) {
         if (students.length === 0) return <Empty message="生徒の登録がありません。教室にご連絡ください。" action={<Contact />} />;
         const linked = usedLink ? undefined : students.find((s) => s.id === asked);
         const current = linked ?? students.find((s) => s.id === selected) ?? students[0]!;
-        return <StudentContext.Provider value={{ students, current, select }}>
+        return (
+          <StudentContext.Provider value={{ students, current, select }}>
             {linked && <Remember id={linked.id} onDone={(id) => (setSelected(id), setUsedLink(true))} />}
             {children}
-          </StudentContext.Provider>;
+          </StudentContext.Provider>
+        );
       }}
     </Loadable>
   );

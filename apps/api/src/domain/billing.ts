@@ -21,7 +21,7 @@ import { adminRecipients, assertAdmin, loadStudent, recipientOfStudent, studentF
 import { audit } from './audit.js';
 import { cancelForCause, sendNotices } from './booking.js';
 import { SYSTEM, type Actor, type Ctx } from './context.js';
-import { addLedger } from './credits.js';
+import { addLedger, hasAutopay } from './credits.js';
 import { conflict, invalid, notFound, ruleViolation } from './errors.js';
 import type { InvoiceStatus, OnlineMethod, PaymentEvent } from './payment-gateway.js';
 import { cancelDeadlineLabel, enabledBillingMethods, getSettings } from './settings.js';
@@ -650,7 +650,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
               `お手数ですが、次のリンクからカードの変更、または本人確認のやり直しをお願いします。\n\n` +
               (ev.hostedUrl ? `お支払い画面: ${ev.hostedUrl}\n` : '') +
               `カードの変更: ${studentLink(ctx, student.id, 'billing=update')}\n\n` +
-              `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約は取り消しとなります。` +
+              `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約はキャンセルになります。` +
               SIGNATURE,
           },
         };
@@ -717,6 +717,10 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
       .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'monthly'), eq(payments.month, input.month)))
       .for('update');
     if (existing?.status === 'succeeded') throw conflict('この月はすでに入金済みです');
+    // これから自動でカードから引き落とす月。現金でも受け取ると、二重のお支払いになる
+    if (!existing && !s.scheduledStatus && hasAutopay(s) && input.month > monthOf(ctx.now()) && (await coveredBySubscription(tx, s, input.month))) {
+      throw ruleViolation(`${monthLabel(input.month)}分は、カードから自動で引き落とします。現金で受け取るときは、先に支払い方法を現金に変えてください`);
+    }
     // 入会した月の分は、入会のお支払いに含まれている。翌月分と取り違えて二重に回数を付けない
     if (!existing && (await coveredByEnrollment(tx, s.id, input.month))) throw conflict(`${monthLabel(input.month)}分は、入会のお支払いに含まれています`);
     const amount = input.amount ?? existing?.amount ?? (await priceForStudent(tx, s)).amount;
@@ -1181,7 +1185,7 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
   const now = ctx.now().getTime();
   // 対応が要るものを上に出す
   const order = { failed: 0, pending: 1, succeeded: 2, cancelled: 3 };
-  rows.sort((a, b) => order[a.status] - order[b.status]);
+  rows.sort((a, b) => order[a.status] - order[b.status] || a.studentName.localeCompare(b.studentName, 'ja'));
   return rows.map((r) => ({
     ...r,
     // 猶予期間の残り日数（DB-03）。過ぎていれば 0
@@ -1253,6 +1257,8 @@ export async function chargeDetail(ctx: Ctx, actor: Actor, chargeId: string) {
     .innerJoin(students, eq(students.id, chargeItems.studentId))
     .where(eq(chargeItems.chargeId, chargeId))
     .orderBy(asc(students.name));
+  // 生徒の一覧と同じ並びにする
+  items.sort((a, b) => a.studentName.localeCompare(b.studentName, 'ja'));
   return { ...charge, items, paidCount: items.filter((i) => i.paid).length };
 }
 

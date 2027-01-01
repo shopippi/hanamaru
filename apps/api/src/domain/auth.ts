@@ -22,7 +22,7 @@ export type Session = typeof sessions.$inferSelect;
 
 /** メールとパスワードのどちらが違うかを特定させない共通のメッセージ（AU-02） */
 export const LOGIN_FAILED = 'メールアドレスまたはパスワードが正しくありません';
-const locked = async (db: Db) => unauthorized(`続けて失敗したため、一時的にログインできません。${(await getSettings(db)).lockMinutes}分ほどたってからお試しください`);
+const locked = async (db: Db) => unauthorized(`間違いが続いたため、ログインを一時的に止めています。${(await getSettings(db)).lockMinutes}分ほどたってからお試しください`);
 
 const unauthorized = (message: string) => new DomainError('unauthorized', message);
 
@@ -233,6 +233,15 @@ export async function requestPasswordReset(ctx: Ctx, portal: Role, email: string
         `このリンクの有効期限は${settings.resetTokenMinutes}分です。お心当たりがない場合は、このメールを破棄してください。\n\n--\nはなまる音楽教室`,
     },
   );
+}
+
+/** 招待・再設定のリンクがまだ使えるか。期限が切れていたら、入力の前に案内する（AU-03） */
+export async function passwordTokenUsable(ctx: Ctx, token: string): Promise<boolean> {
+  const rows = await ctx.db
+    .select({ id: authTokens.id })
+    .from(authTokens)
+    .where(and(eq(authTokens.tokenHash, sha256(token)), isNull(authTokens.usedAt), gt(authTokens.expiresAt, ctx.now())));
+  return rows.length > 0;
 }
 
 /**

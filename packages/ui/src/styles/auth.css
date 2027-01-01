@@ -23,6 +23,7 @@
 }
 /* ログイン: 教室名を濃紺の面に置く。パソコンでは左半分、スマホでは上に出す */
 .auth.split .auth-brand {
+  position: relative;
   display: flex;
   align-items: flex-end;
   margin: 0;
@@ -31,9 +32,6 @@
   background: var(--accent);
   color: var(--paper);
   font-size: clamp(22px, 1.625rem, 32px);
-}
-.auth.split .auth-brand {
-  position: relative;
 }
 .auth.split .auth-brand > :not(.initial-clip) {
   position: relative;

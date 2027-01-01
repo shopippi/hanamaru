@@ -7,10 +7,6 @@
   object-fit: cover;
   border-radius: var(--radius-sm);
 }
-.profile-photo-lg {
-  width: 96px;
-  height: 96px;
-}
 .photo-empty {
   display: grid;
   place-items: center;

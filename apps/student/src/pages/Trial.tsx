@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useLoad, AuthFrame, useUnsaved } from '@hanamaru/ui';
+import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useLoad, AuthFrame, useUnsaved } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -15,6 +15,8 @@ interface PublicSlot {
   endsAt: string;
 }
 
+const slotKey = (s: PublicSlot) => `${s.teacherId}/${s.lessonTypeId}/${s.startsAt}`;
+
 /** 空いている日時を、はじめに出す数 */
 const FIRST_SLOTS = 6;
 
@@ -22,7 +24,7 @@ export function Trial() {
   const slots = useLoad(() => api.get<PublicSlot[]>('/trial/slots').catch(() => null), []);
   const [form, setForm] = useState({ name: '', guardianName: '', email: '', phone: '', instrument: '', preferredTimes: '', message: '' });
   const [captchaToken, setCaptchaToken] = useState('');
-  /** 選んだ日時の番号（slots の順）。'other' は合う日時がない */
+  /** 選んだ日時（slotKey）。並び順では持たない: 読み直して枠が減ると、別の日時を指してしまう。'other' は合う日時がない */
   const [choice, setChoice] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [all, setAll] = useState(false);
@@ -33,17 +35,15 @@ export function Trial() {
   useUnsaved(!done && !pending && Object.values(form).some(Boolean));
   const available = slots.data ?? [];
   const hasSlots = available.length > 0;
-  const picked = choice && choice !== 'other' ? (available[Number(choice)] ?? null) : null;
+  const picked = available.find((s) => slotKey(s) === choice) ?? null;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const validate = () => {
     const local: Record<string, string> = {};
-    if (hasSlots && !choice) local.slot = '日時を選んでください';
+    if (hasSlots && !picked && choice !== 'other') local.slot = '日時を選んでください';
     if (!form.name.trim()) local.name = 'お名前を入力してください';
     if (!form.email.trim()) local.email = 'メールアドレスを入力してください';
     else if (!form.email.includes('@')) local.email = 'メールアドレスの形式が正しくありません';
-    if (!form.instrument.trim()) local.instrument = '習いたい楽器を入力してください（決まっていなければ「未定」）';
-    if (!picked && (!hasSlots || choice === 'other') && !form.preferredTimes.trim()) local.preferredTimes = 'ご希望の日時を入力してください（決まっていなければ「未定」）';
     setErrors(local);
     focusFirstError();
     return Object.keys(local).length === 0;
@@ -62,9 +62,14 @@ export function Trial() {
         setDone({ slot: null });
       }
     } catch (err) {
-      setErrors(fieldErrors(err));
+      const message = err instanceof Error ? err.message : '送信できませんでした';
+      const fields = fieldErrors(err);
+      const taken = slot && err instanceof ApiError && err.code === 'rule';
+      // 先に埋まった日時は選び直してもらう。ほかの誤りは、押したボタンのすぐ上に出す
+      if (taken) setChoice('');
+      setErrors(taken ? { slot: message } : fields);
+      if (!taken && Object.keys(fields).length === 0) setError(message);
       focusFirstError();
-      setError(err instanceof Error ? err.message : '送信できませんでした');
       slots.reload();
     } finally {
       setPending(false);
@@ -103,7 +108,7 @@ export function Trial() {
           <p>
             <strong>{form.email}</strong> に確認のメールをお送りしました。届かないときは、迷惑メールのフォルダもご確認ください。
           </p>
-          <p>体験レッスンの料金は、当日教室でお支払いください。</p>
+          <p>体験レッスンの料金は当日、教室で現金でお支払いください。</p>
           <p>宛先が違うときや、ご都合が変わったときは、教室にご連絡ください。</p>
           <Contact />
         </div>
@@ -120,16 +125,15 @@ export function Trial() {
   // 先の日時まで長く並べない。残りは押して出す
   const shown = all ? available : available.slice(0, FIRST_SLOTS);
   return (
-    <AuthFrame title="体験レッスンのお申し込み" description={`${hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}料金は当日、教室でお支払いください。`} links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
+    <AuthFrame title="体験レッスンのお申し込み" description={`${hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}料金は当日、教室で現金でお支払いください。`} links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
       <form className="stack-lg" onSubmit={submit} noValidate>
-        {error && <Warning title={error} />}
         {hasSlots && (
           <fieldset aria-describedby={errors.slot ? 'slot-error' : undefined}>
             <legend className="section-legend">日時</legend>
             <div className="choices">
-              {shown.map((s, i) => (
-                <label key={s.teacherId + s.startsAt} className="choice">
-                  <input type="radio" name="slot" checked={choice === String(i)} aria-invalid={errors.slot ? true : undefined} onChange={() => setChoice(String(i))} />
+              {shown.map((s) => (
+                <label key={slotKey(s)} className="choice">
+                  <input type="radio" name="slot" checked={choice === slotKey(s)} aria-invalid={errors.slot ? true : undefined} onChange={() => setChoice(slotKey(s))} />
                   <span>
                     <span className="list-title num">{when(s)}</span>
                     <span className="list-meta">
@@ -152,7 +156,7 @@ export function Trial() {
               </button>
             )}
             {errors.slot && (
-              <p className="field-error" id="slot-error" role="alert">
+              <p className="field-error" id="slot-error">
                 {errors.slot}
               </p>
             )}
@@ -163,13 +167,14 @@ export function Trial() {
           <TextField label="保護者のお名前" optional hint="お子さまのお申し込みのとき" autoComplete="name" value={form.guardianName} onChange={set('guardianName')} />
           <TextField label="メールアドレス" hint="この宛先に、日時をお送りします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
           <TextField label="電話番号" optional type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} />
-          <TextField label="習いたい楽器" hint="決まっていなければ「未定」と入れてください" value={form.instrument} error={errors.instrument} onChange={set('instrument')} />
+          <TextField label="習いたい楽器" optional value={form.instrument} error={errors.instrument} onChange={set('instrument')} />
           {(!hasSlots || choice === 'other') && (
-            <TextArea label="ご希望の日時" hint="例: 平日の16時以降、土曜の午前。決まっていなければ「未定」" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
+            <TextArea label="ご希望の日時" optional hint="例: 平日の16時以降、土曜の午前" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
           )}
           <TextArea label="ご質問など" optional value={form.message} onChange={set('message')} />
         </div>
         <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
+        {error && <Warning live title={error} />}
         <Button type="submit" block pending={pending && !picked}>
           {picked ? '内容を確かめる' : '申し込む'}
         </Button>

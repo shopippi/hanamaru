@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { API, login, loginAdmin, MANAGE, settleAnimations, STAFF, STUDENT } from './helpers.js';
 import { a11yIssues } from './a11y.js';
 import { layoutIssues, scaleText } from './layout.js';
@@ -50,6 +50,7 @@ const SCREENS: Screen[] = [
   ['生徒 予約一覧', STUDENT, '/reservations', 'parent', (p) => p.locator('summary').first().click()],
   ['生徒 キャンセル', STUDENT, '/reservations', 'parent', click('button', /の予約をキャンセル/)],
   ['生徒 日時の変更', STUDENT, '/reservations', 'parent', click('link', '日時を変更')],
+  ['生徒 期限切れのリンク', STUDENT, '/invite?token=expired', 'none', (p) => p.getByText('有効期限が切れたか').waitFor()],
   ['生徒 講師', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').first().click()],
   ['講師 予約', STAFF, '/', 'teacher'],
   ['講師 生徒', STAFF, '/students', 'teacher'],
@@ -70,6 +71,16 @@ const SCREENS: Screen[] = [
     await p.getByLabel('担当講師').selectOption({ index: 1 });
     await p.getByLabel('日付').fill('2027-01-26');
     await p.locator('.slot-buttons button').first().click();
+  }],
+  ['管理 繰り返し予約の確認', MANAGE, '/calendar', 'admin', async (p) => {
+    await click('button', '繰り返し予約')(p);
+    await p.getByLabel('生徒', { exact: true }).selectOption({ label: '山田 はな太郎' });
+    await p.getByLabel('担当講師').selectOption({ index: 1 });
+    await p.getByLabel('レッスンの種類').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
+    await p.getByLabel('最初の日').fill('2027-01-28');
+    await p.getByRole('button', { name: '15:00', exact: true }).click();
+    await p.getByRole('button', { name: '内容を確かめる' }).click();
+    await p.getByRole('dialog').waitFor();
   }],
   ['管理 予約の取り消し', MANAGE, '/calendar', 'admin', click('button', '取り消す')],
   ['管理 生徒', MANAGE, '/students', 'admin'],
@@ -97,7 +108,7 @@ const SCREENS: Screen[] = [
   ['管理 操作記録', MANAGE, '/audit', 'admin'],
   ['管理 システム', MANAGE, '/system', 'admin', (p) => p.locator('summary').click()],
   ['管理 講師', MANAGE, '/teachers', 'admin', click('button', '講師を登録')],
-  ['管理 講師の詳細', MANAGE, '/teachers', 'admin', (p) => p.locator('main .list-title').first().click()],
+  ['管理 講師の詳細', MANAGE, '/teachers', 'admin', async (p) => (await p.locator('main .list-title').first().click(), await p.getByLabel('担当の楽器').waitFor())],
 ];
 
 /** API の応答の一部を書き換える */
@@ -133,7 +144,7 @@ const DATA: Screen[] = [
   ['退会の予定', STUDENT, '/', 'parent', sees(/から退会となります/), patch(HOME, (h) => ({ ...h, student: { ...h.student, scheduledStatus: 'withdrawn', scheduledStatusAt: '2027-02-01T00:00:00+09:00' } }))],
   ['翌年の予約', STUDENT, '/', 'parent', sees(/2028年1月5日/), patch(HOME, (h) => ({ ...h, nextReservation: { ...h.nextReservation, startsAt: '2028-01-05T16:00:00+09:00', endsAt: '2028-01-05T17:00:00+09:00', status: 'pending' } }))],
   ['きょうだい5人', STUDENT, '/', 'parent', undefined, patch(/\/api\/students$/, (l) => [...l, ...many(4, (i) => ({ id: `s${i}`, name: i ? `山田 ${'二三四'[i - 1]}郎` : LONG, status: 'active' }))])],
-  ['講師6人の予約', STUDENT, '/book', 'parent', undefined, patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
+  ['講師6人の予約', STUDENT, '/book', 'parent', click('button', '講師やレッスンを変える'), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
   ['講師6人', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').nth(2).click(), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG, instruments: many(8, () => 'アコースティックギター'), career: '経歴が長い場合の確認です。'.repeat(40), message: '🎹🎸 ＡＢＣ１２３ '.repeat(12) }))])],
   ['予約が1件もない', STUDENT, '/reservations', 'parent', sees('予約はまだありません'), patch(/\/api\/.*reservations$/, () => [])],
   ['レビュー50件', STAFF, '/reviews', 'teacher', undefined, patch(/\/api\/.*reviews$/, () => ({ unread: 25, reviews: many(50, (i) => ({ id: `r${i}`, authorName: i % 5 ? '佐藤 結衣' : LONG, body: i % 3 ? '楽しかったです😊' : `${'とても丁寧に教えていただきました。'.repeat(12)}https://example.test/a/very/long/url/without/any/break/points`, createdAt: '2026-12-30T10:00:00+09:00', edited: i % 4 === 0, checked: i % 2 === 0 })) }))],
@@ -300,4 +311,91 @@ test('ST-04 ?student= の付いたリンクを開くと、その子の画面に�
   await page.locator('.big-number').waitFor();
   await expect(current).toHaveCount(1);
   await c.close();
+});
+
+// --- 読み込めないとき・ほかの人の操作と重なったとき ---------------------------------------------
+
+async function openAs(browser: Browser, who: Exclude<Who, 'none'>) {
+  const c = await browser.newContext({ storageState: states.get(who)!, viewport: { width: 390, height: 844 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', serviceWorkers: 'block' });
+  const page = await c.newPage();
+  await page.clock.install({ time: new Date(NOW) });
+  return page;
+}
+
+for (const [name, answer] of [
+  ['電波がない', (r: Route) => r.abort('internetdisconnected')],
+  ['サーバーがエラーを返す', (r: Route) => r.fulfill({ status: 500, json: { error: 'エラーが発生しました', code: 'internal' } })],
+] as const) {
+  test(`PW-04 / UI-11 ${name}ときに開いても、帯とタブと「再読み込み」が出る`, async ({ browser }) => {
+    const page = await openAs(browser, 'parent');
+    await page.route(/\/api\//, answer);
+    await page.goto(STUDENT);
+    await expect(page.getByRole('navigation', { name: 'メインメニュー' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '再読み込み' })).toBeVisible();
+    // つながったら、そのまま続けられる
+    await page.unroute(/\/api\//);
+    await page.getByRole('button', { name: '再読み込み' }).click();
+    await expect(page.locator('.big-number')).toBeVisible();
+    await page.context().close();
+  });
+}
+
+test('MB-01 裏に回していたアプリに戻ると、残り回数を読み直す', async ({ browser }) => {
+  const page = await openAs(browser, 'parent');
+  let remaining = 3;
+  await home({ remaining: 3 })(page);
+  await page.goto(STUDENT);
+  await expect(page.locator('.big-number')).toContainText('3');
+  await page.unroute(HOME);
+  await patch(HOME, (h) => ({ ...h, remaining }))(page);
+  remaining = 1;
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await back(); // すぐ戻ったときは読み直さない
+  await expect(page.locator('.big-number')).toContainText('3');
+  await page.clock.fastForward(61_000);
+  await back();
+  await expect(page.locator('.big-number')).toContainText('1');
+  await page.context().close();
+});
+
+test('TR-02 選んだ体験の日時が先に埋まっても、別の日時に置き換わらない', async ({ page }) => {
+  const slot = (h: number) => ({ teacherId: '00000000-0000-4000-8000-000000000001', teacherName: '松田 悠義', lessonTypeId: '00000000-0000-4000-8000-000000000002', lessonTypeName: '体験 30分', startsAt: `2027-01-25T${h}:00:00+09:00`, endsAt: `2027-01-25T${h}:30:00+09:00` });
+  let open = [slot(15), slot(16), slot(17)];
+  await page.route(/\/api\/trial\/slots/, (r) => r.fulfill({ json: open }));
+  await page.route(/\/api\/trial\/reservations/, (r) => {
+    open = [slot(16), slot(17)];
+    return r.fulfill({ status: 409, json: { error: 'この時間は、先にほかの予約が入りました。ほかの時間を選んでください', code: 'rule' } });
+  });
+  await page.goto(`${STUDENT}/trial`);
+  await page.getByLabel('レッスンを受ける方のお名前').fill('体験 花子');
+  await page.getByLabel('メールアドレス').fill('trial-key@example.test');
+  const group = page.getByRole('group', { name: '日時' });
+  await group.getByRole('radio', { name: /15:00/ }).check();
+  await page.getByRole('button', { name: '内容を確かめる' }).click();
+  await expect(page.getByRole('dialog')).toContainText('15:00');
+  await page.getByRole('dialog').getByRole('button', { name: '予約する' }).click();
+  // 理由は日時の欄に出て、何も選ばれていない状態に戻る（となりの日時を選んだことにしない）
+  await expect(page.locator('#slot-error')).toContainText('先にほかの予約が入りました');
+  await expect(group.getByRole('radio', { name: /15:00/ })).toHaveCount(0);
+  await expect(group.locator('input:checked')).toHaveCount(0);
+  await expect(page.getByLabel('レッスンを受ける方のお名前')).toHaveValue('体験 花子');
+});
+
+test('AV-07 / UI-16 空き時間を書きかけたまま別の日を押すと、消える前に確かめる', async ({ browser }) => {
+  const page = await openAs(browser, 'teacher');
+  await page.goto(`${STAFF}/availability`);
+  const days = page.locator('.cal-day:enabled');
+  await days.nth(2).click();
+  await page.getByRole('button', { name: '時間帯を足す' }).click();
+  const rows = page.locator('.window-row');
+  const n = await rows.count();
+  page.once('dialog', (d) => void d.dismiss());
+  await days.nth(4).click();
+  await expect(days.nth(2)).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveCount(n);
+  page.once('dialog', (d) => void d.accept());
+  await days.nth(4).click();
+  await expect(days.nth(4)).toHaveAttribute('aria-pressed', 'true');
+  await page.context().close();
 });

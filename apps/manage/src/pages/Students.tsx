@@ -7,6 +7,9 @@ import {
   Loadable,
   IconUpload,
   PageHeader,
+  RowsSkeleton,
+  dateKey,
+  useReturnFocus,
   STUDENT_STATUS_LABEL,
   Select,
   Skeleton,
@@ -25,7 +28,7 @@ import {
   MailText,
 } from '@hanamaru/ui';
 import { api, useBillingOptions, type Course, type StudentRow, type Teacher } from '../api.js';
-import { Flag, STUDENT_EMAIL_HINT } from '../parts.js';
+import { FILTER_FROM, Flag, STUDENT_EMAIL_HINT, nameMatches } from '../parts.js';
 
 // 生徒の一覧・登録（ST-01、ST-02、DB-01 の移動先）
 
@@ -38,6 +41,7 @@ export function Students() {
     [status, pending],
   );
   const [mode, setMode] = useState<'list' | 'new' | 'csv'>('list');
+  const [q, setQ] = useState('');
 
   return (
     <div>
@@ -67,13 +71,23 @@ export function Students() {
             承認待ち
           </button>
         </div>
-        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
-          {(list) =>
-            list.length === 0 ? (
+        <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={8} tools />}>
+          {(everyone) => {
+            const list = everyone.filter((s) => nameMatches(s.name, q) || nameMatches(s.guardianName ?? '', q));
+            return (
+            <div className="stack">
+            {(everyone.length > FILTER_FROM || q) && (
+              <div className="name-filter">
+                <TextField label="名前で絞り込む" type="search" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+            )}
+            {everyone.length > 0 && list.length === 0 ? (
+              <Empty message={`「${q}」に当てはまる生徒はいません`} action={<Button variant="secondary" onClick={() => setQ('')}>絞り込みをやめる</Button>} />
+            ) : list.length === 0 ? (
               <Empty message="該当する生徒はいません" text="上の状態を切り替えると、ほかの生徒が出ます。" />
             ) : (
               <table className="table rows-sm" aria-label="生徒の一覧">
-                <caption className="table-caption">{list.length}人</caption>
+                <caption className="table-caption">{q ? `${everyone.length}人中${list.length}人` : `${list.length}人`}</caption>
                 <thead>
                   <tr>
                     <th scope="col">名前</th>
@@ -85,7 +99,7 @@ export function Students() {
                 </thead>
                 <tbody>
                   {list.map((s) => (
-                    <tr key={s.id} role="row">
+                    <tr key={s.id} role="row" className="row-link">
                       <td role="cell" data-m="title">
                         <Link to={`/students/${s.id}`}>{s.name}</Link>
                       </td>
@@ -110,8 +124,10 @@ export function Students() {
                   ))}
                 </tbody>
               </table>
-            )
-          }
+            )}
+            </div>
+            );
+          }}
         </Loadable>
       </div>
     </div>
@@ -120,6 +136,10 @@ export function Students() {
 
 function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
+  useReturnFocus();
+  const settings = useLoad(() => api.get<{ graceDays: number }>('/settings'), []);
+  // 月の途中で「在籍中」として登録すると、今月分が猶予を過ぎた未払いになることがある（PY-10）
+  const pastGrace = settings.data ? Number(dateKey(new Date()).slice(8)) > settings.data.graceDays : false;
   const navigate = useNavigate();
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<Course[]>('/courses')]), []);
   const [form, setForm] = useState({ accountEmail: '', guardianName: '', name: '', phone: '', email: '', address: '', status: 'enrolling', courseId: '', billingMethod: 'card' });
@@ -148,9 +168,10 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         navigate(`/students/${s.id}`);
       }, 50);
     } catch (e) {
-      setErrors(fieldErrors(e));
+      const fields = fieldErrors(e);
+      setErrors(fields);
       focusFirstError();
-      setError(e instanceof Error ? e.message : '登録できませんでした');
+      if (Object.keys(fields).length === 0) setError(e instanceof Error ? e.message : '登録できませんでした');
     }
   });
   const submit = (e: FormEvent) => {
@@ -173,7 +194,6 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
       </div>
       <div className="panel-body stack">
       <p>登録すると、ログインメールに招待が届きます。きょうだいは、同じログインメールで登録してください。</p>
-      {error && <Warning title={error} />}
       <div className="grid-form">
         <TextField label="生徒の名前" value={form.name} error={errors.name} onChange={set('name')} />
         <TextField label="保護者の名前" optional value={form.guardianName} onChange={set('guardianName')} />
@@ -181,7 +201,12 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         <TextField label="生徒のメール" optional hint={STUDENT_EMAIL_HINT} type="email" inputMode="email" value={form.email} error={errors.email} onChange={set('email')} />
         <TextField label="電話番号" optional type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
         <TextField label="住所" optional autoComplete="street-address" value={form.address} onChange={set('address')} />
-        <Select label="状態" value={form.status} onChange={set('status')}>
+        <Select
+          label="状態"
+          value={form.status}
+          onChange={set('status')}
+          hint={form.status === 'active' ? `今月分の月謝が、未払いとして作られます。${pastGrace ? `猶予（${settings.data!.graceDays}日）を過ぎているため、入金を記録するまで今月の予約はできません。` : ''}` : undefined}
+        >
           <option value="trial">体験</option>
           <option value="enrolling">入会手続き中</option>
           <option value="active">在籍中</option>
@@ -224,6 +249,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
       </Loadable>
       </div>
       <div className="panel-footer">
+        {error && <Warning live title={error} />}
         <Button type="submit" pending={save.pending}>
           登録して招待メールを送る
         </Button>
@@ -234,6 +260,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
 
 function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
+  useReturnFocus();
   const [csv, setCsv] = useState('');
   const [confirming, setConfirming] = useState(false);
   // 見出しの行を除いた、空でない行の数
@@ -260,7 +287,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
     <div className="panel">
       <div className="panel-header">
         <h2>CSVで登録する</h2>
-        <button type="button" className="link-btn" onClick={onCancel}>
+        <button type="button" className="link-btn" onClick={() => okToDiscard(!!csv.trim()) && onCancel()}>
           閉じる
         </button>
       </div>

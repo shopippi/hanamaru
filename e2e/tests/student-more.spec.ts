@@ -31,11 +31,7 @@ test('TR-01 体験レッスンの申込', async ({ page }) => {
   await page.goto(`${STUDENT}/trial`);
   await page.getByLabel('レッスンを受ける方のお名前').fill('体験 花子');
   await page.getByLabel('メールアドレス').fill('trial-e2e@example.test');
-  await page.getByRole('button', { name: '申し込む' }).click();
-  // 楽器と希望の日時は、決まっていなくても「未定」と書いてもらう
-  await expect(page.getByText(/習いたい楽器を入力してください/)).toBeVisible();
-  await page.getByLabel('習いたい楽器').fill('未定');
-  await page.getByLabel('ご希望の日時').fill('平日の夕方');
+  // 楽器と希望の日時は、決まっていなければ空のままでよい
   await page.getByRole('button', { name: '申し込む' }).click();
   await expect(page.getByRole('heading', { name: 'お申し込みを受け付けました' })).toBeVisible();
 });

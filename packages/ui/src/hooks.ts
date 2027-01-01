@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** 読み込み中の表示の決まり（UI-10、UI-11） */
 export const SKELETON_DELAY_MS = 300;
 export const LOAD_TIMEOUT_MS = 10_000;
+/** 戻ってきた画面を読み直すまでの時間 */
+const REFRESH_AFTER_MS = 60_000;
 
 export type LoadState<T> =
   | { kind: 'idle' } // 0.3秒未満はまだ何も出さない（ちらつき防止）
@@ -19,8 +21,11 @@ export type LoadState<T> =
  *
  * hold: 条件が変わっても、届くまで前の内容を渡す（stale が付く）。中身が日付で引けて取り違えの起きないカレンダーのように、
  * 枠を消すとちらつく所だけで使う
+ *
+ * fresh: 裏に回っていた画面に戻ってきたとき、前に読んでから1分以上たっていれば読み直す（残り回数・予約・出欠のように、
+ * ほかの人の操作で変わるもの）。入力の途中と、確認の窓を開いているあいだは読み直さない
  */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[], { hold = false }: { hold?: boolean } = {}) {
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[], { hold = false, fresh = false }: { hold?: boolean; fresh?: boolean } = {}) {
   const key = JSON.stringify(deps.map((d) => (d === undefined ? null : typeof d === 'object' && d !== null ? idOf(d) : d)));
   const [held, setHeld] = useState<{ key: string; state: LoadState<T> }>({ key, state: { kind: 'idle' } });
   const [nonce, setNonce] = useState(0);
@@ -64,6 +69,20 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], { hold = fal
   }, [key, nonce]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const loadedAt = useRef(0);
+  useEffect(() => {
+    loadedAt.current = Date.now();
+  }, [held]);
+  useEffect(() => {
+    if (!fresh) return;
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - loadedAt.current < REFRESH_AFTER_MS) return;
+      if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select')) return;
+      reload();
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [fresh, reload]);
   return { state, reload, data: state.kind === 'ready' ? state.data : undefined };
 }
 
@@ -115,6 +134,34 @@ export function useOnline(): boolean {
 /** 入力に誤りがあるとき、最初の誤りの欄へ移る（長い画面で、どこが誤りか探さなくてよいように） */
 export function focusFirstError(): void {
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()));
+}
+
+/** 次の描画のあとで、そこへキーボードの位置を移す（押したボタンが消える操作で、位置が先頭に戻らないように） */
+export function focusSoon(find: () => HTMLElement | null | undefined): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => find()?.focus()));
+}
+
+/** 並んだ行の1つを消したあと、次の行（なければ、その下の「足す」ボタン）へ移る。消すボタンを押したときに呼ぶ */
+export function focusNextRow(button: HTMLElement, row: string): void {
+  const r = button.closest(row);
+  const box = r?.parentElement;
+  if (!r || !box) return;
+  const i = [...box.children].indexOf(r);
+  focusSoon(() => box.children[i]?.querySelector<HTMLElement>('input, button'));
+}
+
+/** 欄を閉じて、その中にあったキーボードの位置が失われたら、開いたボタンへ戻す */
+export function useReturnFocus(on = true): void {
+  const opener = useRef<HTMLElement | null>(null);
+  if (on && !opener.current && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+  useEffect(() => {
+    if (!on) return;
+    return () => {
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body && opener.current?.isConnected) opener.current.focus();
+      });
+    };
+  }, [on]);
 }
 
 /**
@@ -170,8 +217,8 @@ export function usePageEffects(pathname: string, site: string): void {
 
 const LEAVE_MESSAGE = '保存していない内容があります。このまま移ると消えます。移りますか';
 
-/** 入力の欄を「閉じる」「やめる」で閉じる前に確かめる。変えたところがなければ、そのまま閉じる */
-export const okToDiscard = (dirty: boolean): boolean => !dirty || window.confirm('保存していない内容があります。閉じると消えます。閉じますか');
+/** 入力の欄を閉じる・別の日に切り替える前に確かめる。変えたところがなければ、そのまま進む */
+export const okToDiscard = (dirty: boolean): boolean => !dirty || window.confirm('保存していない内容があります。このまま進むと消えます。進みますか');
 
 /** 今、確かめる必要のある画面の数（同じ画面に2つの入力欄があることもある） */
 let guards = 0;

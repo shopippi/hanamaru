@@ -7,7 +7,8 @@ import {
   Loadable,
   MailText,
   PageHeader,
-  Skeleton,
+  ColumnsSkeleton,
+  RowsSkeleton,
   TextArea,
   fmtDateTime,
   useAction,
@@ -24,7 +25,7 @@ export function Students() {
   return (
     <div className="stack">
       <h1>担当生徒</h1>
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={5} />}>
+      <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
         {(list) =>
           list.length === 0 ? (
             <Empty message="担当している生徒はいません" text="担当は教室が設定します。" />
@@ -51,7 +52,7 @@ export function StudentPage() {
   const { id } = useParams();
   const { state, reload } = useLoad(() => api.get<StudentDetail>(`/students/${id}`), [id]);
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
+    <Loadable state={state} reload={reload} skeleton={<ColumnsSkeleton />}>
       {(s) => <Detail s={s} />}
     </Loadable>
   );

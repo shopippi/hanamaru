@@ -104,6 +104,10 @@ export async function layoutIssues(page: Page): Promise<string[]> {
         const r = e.getBoundingClientRect();
         return r.top >= -1 && r.bottom <= window.innerHeight + 1;
       };
+      // スマホでは下の端に付き、パソコンでは上下の真ん中に出る
+      const d = dialog.getBoundingClientRect();
+      const below = window.innerHeight - d.bottom;
+      if (W < 600 ? below > 1 : Math.abs(d.top - below) > 2) issues.push(`確認画面の位置がずれている（上${Math.round(d.top)}px、下${Math.round(below)}px）`);
       if (!inView(dialog)) issues.push('確認画面が画面に収まっていない');
       for (const b of dialog.querySelectorAll('.dialog-actions .btn')) if (!inView(b)) issues.push(`確認画面のボタンが見えない ${label(b)}`);
       const scroll = dialog.querySelector('.dialog-scroll')!.getBoundingClientRect();
@@ -114,6 +118,15 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       const hasText = [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
       if (hasText && parseFloat(getComputedStyle(e).fontSize) < 10) issues.push(`文字が小さすぎる（${getComputedStyle(e).fontSize}） ${label(e)}`);
     }
+    // 押せる高さを広げるための余白（マイナスの margin で打ち消した分）は、見た目の大きさに数えない
+    const seen = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      const s = getComputedStyle(e);
+      // 背景や枠のある部品は、余白も見えているので数える
+      const plain = s.backgroundColor === 'rgba(0, 0, 0, 0)' && s.borderTopWidth === '0px';
+      const cut = (margin: string) => (plain ? Math.max(0, -parseFloat(margin)) : 0);
+      return { left: r.left, right: r.right, top: r.top + cut(s.marginTop), bottom: r.bottom - cut(s.marginBottom) };
+    };
     // 重なり（同じ親の中の、普通に並んでいる要素どうし）
     const parents = new Set(all.map((e) => e.parentElement));
     for (const parent of parents) {
@@ -129,8 +142,8 @@ export async function layoutIssues(page: Page): Promise<string[]> {
         for (let j = i + 1; j < kids.length; j++) {
           const ka = kids[i]!;
           const kb = kids[j]!;
-          const a = ka.getBoundingClientRect();
-          const b = kb.getBoundingClientRect();
+          const a = seen(ka);
+          const b = seen(kb);
           const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
           const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
           if (ox > 2 && oy > 2) issues.push(`重なっている ${label(ka)} と ${label(kb)}`);
@@ -141,6 +154,26 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       if (!visible(e) || e.closest('.cal')) continue;
       const r = e.getBoundingClientRect();
       if (r.width < 44 || r.height < 44) issues.push(`押せる所が小さい（${Math.round(r.width)}x${Math.round(r.height)}） ${label(e)}`);
+    }
+    // それだけで置いたリンク（行の名前、電話、次の画面へ）も同じ。文の途中のリンクは除く（WCAG 2.5.8 の例外）
+    for (const e of document.querySelectorAll('main a[href]')) {
+      if (!visible(e) || e.matches('.btn') || e.closest('.row-link td[data-m=title]')) continue;
+      const own = (e as HTMLElement).innerText.trim();
+      const around = [...e.parentElement!.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE || (n instanceof HTMLElement && getComputedStyle(n).display === 'inline' && !n.matches('a'))).some((n) => n.textContent!.trim());
+      const r = e.getBoundingClientRect();
+      if (own && !around && r.height < 43.5) issues.push(`リンクが低い（${Math.round(r.height)}px） ${label(e)}`);
+    }
+    // 1〜2文字ずつ縦に並んでしまった文字（幅を取り合って押しつぶされたとき）
+    for (const e of all) {
+      if (e.closest('.cal,.timetable,.tabbar')) continue;
+      for (const n of e.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE || (n.textContent?.trim().length ?? 0) < 4) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        const widest = Math.max(0, ...rects.map((r) => r.width));
+        if (new Set(rects.map((r) => Math.round(r.top))).size >= 3 && widest < parseFloat(getComputedStyle(e).fontSize) * 2.2) issues.push(`文字が縦に細長く並んでいる ${label(e)}`);
+      }
     }
     // いちばん下まで送ったとき、最後の中身が下のタブに隠れない
     const bar = [...document.querySelectorAll('.tabbar')].find((b) => getComputedStyle(b).position === 'fixed');

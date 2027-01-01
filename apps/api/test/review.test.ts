@@ -328,7 +328,7 @@ describe('AU-03 / AU-05 / AU-06 ログイン', () => {
     // 使い回しの1回と合わせて、5回目の失敗でロックする（AU-05 と同じ上限）
     const errors: string[] = [];
     for (let i = 0; i < 4; i++) errors.push((await attacker.post('/auth/mfa/verify', { code: String(100000 + i) })).data.error);
-    expect(errors.at(-1)).toContain('一時的にログインできません');
+    expect(errors.at(-1)).toContain('ログインを一時的に止めています');
     f.clock.now = new Date(f.clock.now.getTime() + 60_000);
     expect((await attacker.post('/auth/mfa/verify', { code: totpCode(secret, f.clock.now) })).status).toBe(401);
     const [a] = await f.db.select().from(accounts).where(eq(accounts.id, f.adminAccount.id));

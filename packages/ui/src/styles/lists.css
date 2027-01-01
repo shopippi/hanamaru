@@ -5,9 +5,10 @@
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--disabled);
+  padding: 2px;
+  border: 1px solid var(--field);
+  border-radius: var(--radius);
+  background: var(--paper);
 }
 .segmented button {
   flex: 1 1 auto;
@@ -19,19 +20,28 @@
   min-width: var(--tap);
   padding: 4px var(--s3);
   border: 1px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: none;
   font: inherit;
   font-size: var(--t-base);
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1.35;
-  color: var(--text-muted);
+  color: var(--ink);
   cursor: pointer;
 }
 .segmented button[aria-pressed='true'] {
-  background: var(--paper);
+  background: var(--cell);
   border-color: var(--accent);
   color: var(--accent);
+  font-weight: 700;
+}
+.segmented button[aria-disabled='true'] {
+  cursor: progress;
+}
+@media (hover: hover) {
+  .segmented button:hover:not([aria-pressed='true'], [aria-disabled='true']) {
+    background: var(--wash);
+  }
 }
 .segmented button:focus-visible {
   outline-offset: -2px;
@@ -215,6 +225,10 @@ a.list-row {
   text-align: center;
   white-space: nowrap;
 }
+/* 数字だけのマスは、右の1行目（時刻と名前）と下の線をそろえる */
+.day:has(> .day-only) {
+  align-items: first baseline;
+}
 .day-cell strong {
   display: block;
   min-width: 1.7em;
@@ -238,8 +252,6 @@ a.list-row {
   padding: 12px 0;
 }
 .day.none > .day-body {
-  display: flex;
-  align-items: center;
   color: var(--text-muted);
   font-size: var(--t-sm);
 }
@@ -262,6 +274,37 @@ a.list-row {
 .reservation-actions .link-btn {
   margin: 0;
 }
+.reservation-limit {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+/* 締切の日時は、収まるあいだは途中で折り返さない */
+.reservation-limit .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+}
+/* 予約一覧。パソコンでは、これからの予約の右に、これまでの予約を置く */
+.list-cols {
+  display: grid;
+  gap: var(--s6);
+}
+@container place (min-width: 52rem) {
+  .list-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+    align-items: start;
+  }
+}
+/* 見出しのすぐ下に一覧が来ない「これまでの予約」は、上の線で区切る */
+.history {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.history[open] > summary {
+  border-bottom: 1px solid var(--rule-soft);
+}
+
 /* --- 表 --------------------------------------------------------------------- */
 
 .table-wrap {
@@ -397,7 +440,7 @@ table.table {
   .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
   }
   .table.rows-sm tr:is(:has(> td[data-m='action']), .inline)::before {
     content: '';
@@ -419,6 +462,62 @@ table.table {
   .table.rows-sm td[data-label]::before {
     content: attr(data-label) '\3000';
     color: var(--text-muted);
+  }
+  /* 行のどこを押しても開ける一覧（生徒）。電話だけは、その上に重ねて別に押せる */
+  .table.rows-sm .row-link {
+    position: relative;
+  }
+  .table.rows-sm .row-link td[data-m='title'] a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .table.rows-sm .row-link a[href^='tel:'] {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+/* 列の少ない表（講師別のレッスン数）は、もっと狭くなるまで表のまま出す */
+@container place (min-width: 24rem) {
+  .table.rows-sm.few {
+    display: table;
+  }
+  .table.rows-sm.few thead {
+    display: table-header-group;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .table.rows-sm.few tbody {
+    display: table-row-group;
+    border-top: 0;
+  }
+  .table.rows-sm.few tr {
+    display: table-row;
+  }
+  .table.rows-sm.few :is(td, th) {
+    display: table-cell;
+    padding: 10px 12px 10px 0;
+    border-top: 1px solid var(--rule-soft);
+    white-space: normal;
+  }
+  .table.rows-sm.few thead th {
+    border-top: 0;
+  }
+  .table.rows-sm.few td.num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .table.rows-sm.few :is(td, th):last-child {
+    padding-right: 0;
+  }
+  .table.rows-sm.few td[data-label]::before {
+    content: none;
   }
 }
 
@@ -474,6 +573,19 @@ a.list-title,
   }
 }
 
+/* 名前のリンク。行の高さは変えずに、押せる高さを広げる（UI-04） */
+.list-title > a,
+a.list-title,
+.summary dd > a,
+.facts dd > a,
+.overview dd > a,
+.table td > a {
+  --reach: max(8px, calc((var(--tap) - 1lh) / 2));
+  display: inline-block;
+  margin-block: calc(-1 * var(--reach));
+  padding-block: var(--reach);
+}
+
 /* 状態: ふつうの状態は文字だけ。人が気づくべき例外だけ、枠の付いた札にする */
 .badge {
   font-size: var(--t-sm);
@@ -504,6 +616,6 @@ a.list-title,
 .seg-note {
   display: block;
   font-size: var(--t-xs);
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1.4;
 }

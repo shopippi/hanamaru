@@ -24,6 +24,7 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
 
   const start = async () => {
     setPending(true);
+    setError(null);
     try {
       setSecret(await api.post<{ secret: string; uri: string }>('/auth/mfa/setup'));
     } catch (e) {
@@ -53,6 +54,7 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
         {setup && !secret && (
           <div className="stack">
             <p>管理画面では、パスワードに加えて認証アプリ（Google Authenticator など）の確認コードを使います。最初に認証アプリを登録してください。</p>
+            {error && <Warning live title={error} />}
             <Button block onClick={() => void start()} pending={pending}>
               認証アプリを登録する
             </Button>
@@ -71,7 +73,6 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
         )}
         {(!setup || secret) && (
           <div className="stack">
-            {error && <Warning title={error} />}
             <TextField
               label="確認コード（6桁）"
               inputMode="numeric"
@@ -80,6 +81,7 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
             />
+            {error && <Warning live title={error} />}
             <Button type="submit" block pending={pending} disabled={code.length !== 6}>
               確認する
             </Button>

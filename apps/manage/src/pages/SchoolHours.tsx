@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Button,
   ConfirmDialog,
@@ -7,7 +8,10 @@ import {
   MonthCalendar,
   PageHeader,
   Panel,
-  Skeleton,
+  CalendarSkeleton,
+  focusNextRow,
+  okToDiscard,
+  useUnsaved,
   WEEKDAY_LABELS,
   Warning,
   CalLine,
@@ -54,6 +58,7 @@ export function SchoolHours() {
   const [windows, setWindowsRaw] = useState<Window[]>([DEFAULT_WINDOW]);
   // 時間を手で直したあとは、日を足しても上書きしない
   const [edited, setEdited] = useState(false);
+  useUnsaved(edited);
   const setWindows = (w: Window[]) => (setEdited(true), setWindowsRaw(w));
   const [pending, setPending] = useState<{ body: { dates: string[]; windows: Window[] }; affected: Result['affected'] } | null>(null);
 
@@ -80,7 +85,7 @@ export function SchoolHours() {
   return (
     <div>
       <PageHeader title="受付日" description="時間を入れていない日は、対面の予約を受け付けません。オンラインは、講師の空き時間で受け付けます。" />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
+      <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
         {(cal) => {
           const byDate = new Map(cal.days.map((d) => [d.date, d]));
           const future = datesOfMonth(month).filter((d) => d >= cal.today);
@@ -107,7 +112,7 @@ export function SchoolHours() {
               <div className="stack">
                 <MonthCalendar
                   month={month}
-                  onMonth={(m) => (setMonth(m), setSelected([]))}
+                  onMonth={(m) => okToDiscard(edited) && (setMonth(m), setSelected([]), setEdited(false))}
                   today={cal.today}
                   busy={state.kind === 'ready' && !!state.stale}
                   isSelected={(d) => selected.includes(d)}
@@ -150,12 +155,14 @@ export function SchoolHours() {
                         {w}
                       </button>
                     ))}
-                    {selected.length > 0 && (
-                      <button type="button" className="link-btn" onClick={() => choose([])}>
+                  </div>
+                  {selected.length > 0 && (
+                    <div>
+                      <button type="button" className="link-btn" onClick={() => okToDiscard(edited) && choose([])}>
                         選択を解除する
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
               <Panel title={selected.length ? `選んだ日（${selected.length}日）` : '日付を選んでください'}>
@@ -176,17 +183,17 @@ export function SchoolHours() {
                           <input aria-label={`受付時間${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => updateWindow(i, { endTime: e.target.value })} />
                           </span>
                           {windows.length > 1 && (
-                            <button type="button" className="link-btn quiet" onClick={() => setWindows(windows.filter((_, j) => j !== i))} aria-label={`受付時間${i + 1}を削除する`}>
+                            <button type="button" className="link-btn quiet" onClick={(e) => (focusNextRow(e.currentTarget, '.window-row'), setWindows(windows.filter((_, j) => j !== i)))} aria-label={`受付時間${i + 1}を削除する`}>
                               削除する
                             </button>
                           )}
                         </div>
                       ))}
                       <div>
-                        <Button variant="secondary" onClick={() => setWindows([...windows, { startTime: '15:00', endTime: '18:00' }])}>
-                          <IconPlus size={18} />
+                        <button type="button" className="link-btn add" onClick={() => setWindows([...windows, { startTime: '15:00', endTime: '18:00' }])}>
+                          <IconPlus size={16} />
                           時間帯を足す
-                        </Button>
+                        </button>
                       </div>
                     </div>
                     <div className="stack-sm">
@@ -196,6 +203,9 @@ export function SchoolHours() {
                       <Button variant="secondary" block onClick={() => void apply.run({ dates: selected, windows: [] }, false)} pending={apply.pending}>
                         休みにする
                       </Button>
+                      <p className="small muted">
+                        「休みにする」で止まるのは、対面の予約だけです。オンラインも休むときは、<Link to="/closures">休講</Link>にしてください。
+                      </p>
                     </div>
                   </div>
                 )}

@@ -71,7 +71,7 @@ export const CANCEL_REASON_LABEL: Record<string, string> = {
   student_late: 'ご本人のキャンセル（締切後）',
   teacher: '講師の都合',
   school: '教室の都合・休講',
-  admin: '教室でのキャンセル',
+  admin: '教室によるキャンセル',
   rejected: '予約を承認できなかったため',
   unpaid: 'お支払いが確認できなかったため',
   rescheduled: '日時の変更',

@@ -14,6 +14,7 @@ import {
   fmtMonthShort,
   fmtTimeRange,
   fmtYen,
+  monthKey,
   useAction,
   useLoad,
   useToast,
@@ -85,6 +86,17 @@ function Ticket({ h }: { h: HomeData }) {
       })}
       {Array.from({ length: h.remaining }, (_, i) => (
         <li key={i} aria-hidden="true" />
+      ))}
+    </ul>
+  );
+}
+
+/** 入会前の面に置く、これから使う回数券。まだ何も入っていない */
+function EmptyTicket({ count }: { count: number }) {
+  return (
+    <ul className="ticket" aria-hidden="true" style={{ '--n': Math.min(5, Math.max(4, count)) } as CSSProperties}>
+      {Array.from({ length: count }, (_, i) => (
+        <li key={i} />
       ))}
     </ul>
   );
@@ -169,9 +181,10 @@ function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
           : h.paymentMethod === 'cash'
             ? `教室で、現金${h.paymentAmount !== null ? fmtYen(h.paymentAmount) : ''}をお支払いください。`
             : 'お支払い専用の画面（Stripe）が開きます。'}
-        {h.paymentDueBy && !failed && `${fmtDateKey(h.paymentDueBy)}までにお願いします。`}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
+      {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
+      {h.paymentDueBy && <p>{fmtDateKey(h.paymentDueBy)}までに確認できないと、入っている予約がキャンセルになり、新しい予約もできなくなります。</p>}
       {action}
       {(failed || h.blocker) && <Contact />}
     </div>
@@ -195,7 +208,7 @@ export function Home() {
   const [params, setParams] = useSearchParams();
   const toast = useToast();
   const checkout = params.get('checkout');
-  const { state, reload, data } = useLoad(() => api.get<HomeData>(`/students/${current.id}/home`), [current.id]);
+  const { state, reload, data } = useLoad(() => api.get<HomeData>(`/students/${current.id}/home`), [current.id], { fresh: true });
 
   // 決済画面から戻ったら、入金確定の通知が届くまで数秒おきに確かめる（PY-05、PW-06）
   const [polls, setPolls] = useState(0);
@@ -269,7 +282,9 @@ export function Home() {
             <h1 className="visually-hidden">ホーム</h1>
             {cardDone &&
               (h.needsCard ? (
-                <Notice live>{waitingCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。'}</Notice>
+                <Notice live>
+                  {waitingCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : <StillChecking onRetry={() => (setCardPolls(0), reload())}>確認に時間がかかっています。</StillChecking>}
+                </Notice>
               ) : (
                 <Notice live>カードを登録しました。月謝は翌月から、毎月1日に自動で引き落とします。</Notice>
               ))}
@@ -289,21 +304,25 @@ export function Home() {
             {checkout === 'done' && h.payment === 'paid' && active && <Notice live>お支払いを確認しました。レッスンを予約できます。</Notice>}
             {unconfirmed && (
               <Notice live>
-                {waitingPayment
-                  ? 'お支払いを確認しています。確認できると回数が付きます。この画面のままお待ちください。'
-                  : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。お支払いがお済みなら、もう一度お支払いいただく必要はありません。'}
-                {h.paymentMethod === 'konbini' && 'コンビニ払いの場合は、店頭でお支払いいただいたあとに回数が付きます。'}
+                {waitingPayment ? (
+                  'お支払いを確認しています。確認できると回数が付きます。この画面のままお待ちください。'
+                ) : (
+                  <StillChecking onRetry={() => (setPolls(0), reload())}>確認に時間がかかっています。お支払いがお済みなら、もう一度お支払いいただく必要はありません。</StillChecking>
+                )}
+                {h.paymentMethod === 'konbini' && <p>コンビニ払いの場合は、店頭でお支払いいただいたあとに回数が付きます。</p>}
               </Notice>
             )}
             {!active ? (
               // 支払いの確認を待つ間は、入会手続きへのリンクを出さない（二重のお支払いを防ぐ）
               !unconfirmed && (
                 <div className="home-cols">
+                  <div className="stack-lg">
                   <section className="credit" aria-labelledby="enroll-title">
                     <div className="credit-head">
                       <h2 id="enroll-title">入会手続き</h2>
                     </div>
                     <p className="credit-lead">あと少しで予約できます</p>
+                    {h.course && <EmptyTicket count={h.course.lessonsPerMonth} />}
                     <p className="credit-text">{month}分のお支払いが済むと、レッスンを予約できます。</p>
                     <Link className="btn btn-primary btn-block" to="/enroll">
                       入会手続きへ進む
@@ -312,6 +331,14 @@ export function Home() {
                     {h.payment === 'confirming' && <p className="credit-next">お支払いがお済みの方は、確認できるまでそのままお待ちください。</p>}
                   </section>
                   <HomeTeachers studentId={current.id} />
+                  </div>
+                  <section aria-labelledby="contact-title">
+                    <h2 className="section-title" id="contact-title">
+                      教室への連絡
+                    </h2>
+                    <p>入会やお支払いで分からないことがあれば、教室にご連絡ください。</p>
+                    <Contact />
+                  </section>
                 </div>
               )
             ) : (
@@ -330,6 +357,8 @@ export function Home() {
                   {h.student.scheduledStatus && h.student.scheduledStatusAt && (
                     <Notice>
                       {fmtDate(h.student.scheduledStatusAt)}から{h.student.scheduledStatus === 'suspended' ? '休会' : '退会'}となります。
+                      {/* 休会・退会のあとは予約できないので、残りが無駄になる前に知らせる（PY-07） */}
+                      {h.remaining > 0 && `残りの${h.remaining}回は、${fmtMonthShort(monthKey(new Date(new Date(h.student.scheduledStatusAt).getTime() - 1)))}末を過ぎると使えなくなります。`}
                     </Notice>
                   )}
                   <div className="rows">
@@ -392,6 +421,20 @@ export function Home() {
         );
       }}
     </Loadable>
+  );
+}
+
+/** 待っても確認できなかったとき。自分で確かめ直せるようにし、それでもだめなら教室へ */
+function StillChecking({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+  return (
+    <div className="stack-sm">
+      <p>{children}</p>
+      <Button variant="secondary" onClick={onRetry}>
+        もう一度確認する
+      </Button>
+      <p>何度か試しても変わらないときは、教室にご連絡ください。</p>
+      <Contact />
+    </div>
   );
 }
 

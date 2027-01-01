@@ -5,9 +5,11 @@
 
 const VERSION = '__BUILD_VERSION__';
 const CACHE = `hanamaru-student-${VERSION}`;
+/** 画面の JS・CSS。公開のときに入れる（vite.config.ts）。はじめて開いた次からは、電波がなくても枠と案内を出せる */
+const ASSETS = [/* __BUILD_ASSETS__ */];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png'])));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png', ...ASSETS])));
   self.skipWaiting();
 });
 
@@ -25,12 +27,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (req.mode === 'navigate') {
-    // 画面はネットワークを優先し、つながらなければ保存した画面を出す
+    // 画面はネットワークを優先し、つながらない・サーバーの調子が悪いときは、保存した画面を出す
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('/', copy));
+          // サーバーのエラーの画面は保存しない（次に電波がないとき、それが出てしまう）
+          if (res.status >= 500) return caches.match('/').then((hit) => hit || res);
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put('/', copy));
+          }
           return res;
         })
         .catch(() => caches.match('/')),

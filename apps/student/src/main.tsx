@@ -27,6 +27,7 @@ function Login() {
       help={
         <>
           <p>はじめての方は、教室からのメールにあるリンクで、パスワードを決めてください。</p>
+          <p>メールが届かないときや、ログインできないときは、教室にご連絡ください。</p>
           <Contact />
         </>
       }
@@ -53,8 +54,8 @@ function App() {
       <ToastProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" /> : <ResetRequestPage api={api} captchaSiteKey={TURNSTILE_SITE_KEY} help={<Contact />} />} />
-          <Route path="/invite" element={<SetPasswordPage api={api} mode="invite" />} />
+          <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" help={<Contact />} /> : <ResetRequestPage api={api} captchaSiteKey={TURNSTILE_SITE_KEY} help={<Contact />} />} />
+          <Route path="/invite" element={<SetPasswordPage api={api} mode="invite" help={<Contact />} />} />
           <Route path="/register" element={<Register />} />
           <Route path="/trial" element={<Trial />} />
           <Route element={<Layout />}>

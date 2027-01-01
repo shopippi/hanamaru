@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -14,7 +14,8 @@ function swVersion(): Plugin {
     },
     closeBundle() {
       const file = resolve(outDir, 'sw.js');
-      writeFileSync(file, readFileSync(file, 'utf8').replace('__BUILD_VERSION__', Date.now().toString(36)));
+      const assets = readdirSync(resolve(outDir, 'assets')).filter((f) => /\.(js|css)$/.test(f)).map((f) => `'/assets/${f}'`);
+      writeFileSync(file, readFileSync(file, 'utf8').replace('__BUILD_VERSION__', Date.now().toString(36)).replace('/* __BUILD_ASSETS__ */', assets.join(', ')));
     },
   };
 }

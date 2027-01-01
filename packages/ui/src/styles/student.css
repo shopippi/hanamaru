@@ -89,7 +89,7 @@
  */
 .ticket {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(max(2.75rem, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(2.75em, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
   gap: 6px;
   margin: var(--s3) 0 var(--s3);
   padding: 0;
@@ -176,6 +176,8 @@
 .summary.prose dd {
   font-weight: 400;
   font-size: var(--t-base);
+  word-break: normal;
+  text-wrap: pretty;
 }
 .stack-sm > h2 + .summary,
 .stack-sm > h2 + .rows {
@@ -219,37 +221,6 @@
 }
 .link-btn + .rows-sub {
   margin-top: 10px;
-}
-.panel-header .link-btn {
-  margin-bottom: 0;
-}
-/* 文字だけの操作（カードを変更する など） */
-.link-btn {
-  display: inline-flex;
-  align-items: center;
-  min-width: var(--tap);
-  min-height: var(--tap);
-  margin-bottom: -10px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--accent);
-  text-align: left;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.link-btn:disabled,
-.link-btn[aria-disabled='true'],
-.link-btn.is-closed {
-  color: var(--text-muted);
-  text-decoration: none;
-  cursor: default;
-}
-.link-btn.is-closed {
-  font-size: var(--t-sm);
 }
 
 /* 生徒のホーム: パソコンでは左に残り回数と次の予約、右に記録・お支払い・講師 */
@@ -351,7 +322,7 @@
   width: 100%;
   min-width: 2.6em;
   min-height: 46px;
-  padding: 0;
+  padding: 0 0.12em;
   border: 0;
   border-radius: var(--radius);
   background: var(--cell);
@@ -394,11 +365,22 @@
   }
 }
 
-/* 小さいスマホ（幅 320px）では、時間割を画面の端まで広げて、枠を 44px より狭くしない（UI-04） */
-@media (max-width: 350px) {
+/* 小さいスマホや、文字を大きくしたときは、時間割を画面の端まで広げて、枠を 44px より狭くしない（UI-04） */
+@container place (max-width: 20rem) {
   .timetable-wrap {
     margin-inline: calc(-1 * var(--s4));
   }
+}
+/* 文字をとても大きくしたときは横に送る。隣の時刻とつながって見えないように、間を空ける */
+@container place (max-width: 14rem) {
+  .slot {
+    padding-inline: 0.3em;
+  }
+  .timetable tbody td {
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 350px) {
   .timetable tbody td {
     padding-inline: 0.5px;
   }
@@ -429,4 +411,13 @@
   .book-line {
     justify-content: flex-start;
   }
+}
+/* 月ごとの残り回数。時間割のすぐ上に置く */
+.month-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+}
+.stack > .month-left + section {
+  margin-top: var(--s2);
 }

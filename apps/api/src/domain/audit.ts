@@ -30,7 +30,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'student.note.admin': '管理用備考の変更',
   'student.note.teacher': '講師用備考の変更',
   'student.card_request': 'カード登録のお願いを送った',
-  'student.terms_agreed': '契約の内容と利用規約への同意',
+  'student.terms_agreed': '契約の内容への同意',
   'credits.adjust': '回数の手動調整',
   'payment.cash': '現金の入金記録',
   'settings.update': '設定の変更',
@@ -72,7 +72,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 const STATUS: Record<string, string> = { trial: '体験', enrolling: '入会手続き中', active: '在籍中', suspended: '休会', withdrawn: '退会' };
 const METHOD: Record<string, string> = { card: 'カード', konbini: 'コンビニ', paypay: 'PayPay', cash: '現金' };
 const ATTENDANCE: Record<string, string> = { scheduled: '予定', attended: '出席', no_show: '欠席' };
-const TRIAL_STATUS: Record<string, string> = { new: '日時が未定', scheduled: '日時確定', contacted: '連絡済み', booked: '日時確定', done: '実施済み', cancelled: '取り消し' };
+const TRIAL_STATUS: Record<string, string> = { new: '日時未定', scheduled: '日時確定', contacted: '連絡済み', booked: '日時確定', done: '実施済み', cancelled: '取り消し' };
 
 const yen = (n: unknown) => (typeof n === 'number' ? `${n.toLocaleString('ja-JP')}円` : '');
 const monthLabel = (m: unknown) => (typeof m === 'string' && /^\d{4}-\d{2}$/.test(m) ? `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月` : '');

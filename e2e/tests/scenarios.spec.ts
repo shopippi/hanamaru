@@ -98,10 +98,8 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
   await expect(s.getByRole('heading', { name: '設定しました' })).toBeVisible();
   // 一度使ったリンクは無効
   await s.goto(link.replace('localhost', '127.0.0.1'));
-  await s.getByLabel('パスワード', { exact: true }).fill('student-pass-2');
-  await s.getByLabel('パスワード（確認）').fill('student-pass-2');
-  await s.getByRole('button', { name: '設定する' }).click();
-  await expect(s.getByRole('alert')).toContainText('無効');
+  await expect(s.getByRole('heading', { name: 'このリンクは使えません' })).toBeVisible();
+  await expect(s.getByLabel('パスワード', { exact: true })).toHaveCount(0);
 
   await s.goto(`${STUDENT}/login`);
   await s.getByLabel('メールアドレス').fill(EMAIL);
@@ -471,9 +469,9 @@ test('PY-17 / PY-15 単発の請求の入金状況が分かり、入金履歴を
   await expect(a.getByText(/\d+人に「発表会参加費」を請求しました/)).toBeVisible();
   await a.getByRole('button', { name: /発表会参加費/ }).click();
   await a.getByRole('button', { name: '入金済みにする' }).first().click();
-  await a.getByRole('dialog').getByRole('button', { name: '入金済みにする' }).click();
+  await a.getByRole('dialog').getByRole('button', { name: /円を入金済みにする$/ }).click();
   await expect(a.getByText('入金済みにしました')).toBeVisible();
-  await expect(a.getByText(/入金済み 1／\d+人/)).toBeVisible();
+  await expect(a.getByText(/\d+人中1人が入金済み/)).toBeVisible();
 
   // 日付は日本時間で（UTC の日付だと、日本時間の0時〜9時に流したとき今日の入金が範囲から外れる）
   const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -543,7 +541,7 @@ test('3.4 / PY-07 / PY-09 / PY-10 月が変わると請求が並び、猶予を�
     await a.getByRole('heading', { name: '入金', level: 1 }).waitFor();
     await a.goto(`${MANAGE}/payments?month=${ym}`);
     await a.locator('tr', { hasText: '山田 はな太郎' }).getByRole('button', { name: '現金の入金を記録' }).click();
-    await a.getByRole('dialog').getByRole('button', { name: '入金済みにする' }).click();
+    await a.getByRole('dialog').getByRole('button', { name: /円を入金済みにする$/ }).click();
     await expect(a.getByText(/山田 はな太郎さんの\d+月分を入金済みにしました/)).toBeVisible();
     await p.reload();
     await expect(p.getByText(/お支払いが確認できていない?/)).toHaveCount(0);
@@ -739,7 +737,7 @@ test('TC-06 / TC-07 管理者が講師を登録し、プロフィールと写真
   await a.getByRole('link', { name: '空き時間' }).first().click();
   await openCalendarDay(a, date);
   await a.getByRole('button', { name: '時間帯を足す' }).click();
-  await a.getByLabel('時間帯1のレッスンの種類').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
+  await a.getByLabel('時間帯1のレッスンの種類').selectOption({ label: '対面 ポピュラーピアノ 60分' });
   await a.getByRole('button', { name: 'この日の空き時間を保存' }).click();
   await expect(a.getByText(/空き時間を変更しました/)).toBeVisible();
 

@@ -9,6 +9,7 @@ import {
   MailText,
   PageHeader,
   Panel,
+  RowsSkeleton,
   SaveBar,
   Select,
   Skeleton,
@@ -44,7 +45,7 @@ interface TrialRequest {
   /** 決まっている日時 */
   reservation: { startsAt: string; endsAt: string; teacherName: string; lessonTypeName: string } | null;
 }
-const TRIAL_STATUS = { new: '日時が未定', scheduled: '日時確定', done: '実施済み', cancelled: '取り消し' };
+const TRIAL_STATUS = { new: '日時未定', scheduled: '日時確定', done: '実施済み', cancelled: '取り消し' };
 
 export function Trials() {
   const toast = useToast();
@@ -68,7 +69,7 @@ export function Trials() {
   return (
     <div>
       <PageHeader title="体験" description="日時を決めると、申し込んだ方に確定のメールを送ります。" />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
+      <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
         {([list, teachers, types]) => {
           const active = teachers.filter((x) => x.active);
           // 講師が1人だけなら、選ぶ手間をなくす
@@ -81,7 +82,7 @@ export function Trials() {
                 <li key={t.id} className="trial">
                   <div className="spread">
                     <h2>{t.name}</h2>
-                    <span>{t.status === 'new' ? <Flag>日時が未定</Flag> : TRIAL_STATUS[t.status]}</span>
+                    <span>{t.status === 'new' ? <Flag>日時未定</Flag> : TRIAL_STATUS[t.status]}</span>
                   </div>
                   <dl className="facts">
                     {(
@@ -288,7 +289,9 @@ export function Closures() {
         >
           <div className="stack">
             <div className="grid-form">
-              <TextField label="日付" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              <div className="field-date">
+                <TextField label="日付" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              </div>
               <TextField label="理由" optional hint="教室だけが見るメモです（例: 台風のため）" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
             </div>
             <Checkbox label="終日" checked={form.allDay} onChange={(e) => setForm({ ...form, allDay: e.target.checked })} />
@@ -302,7 +305,7 @@ export function Closures() {
           </div>
         </Panel>
         <Panel title="登録済みの休講" flush>
-          <Loadable state={state} reload={reload} skeleton={<div className="panel-body"><Skeleton lines={4} /></div>}>
+          <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={3} />}>
             {(list) =>
               list.length === 0 ? (
                 <None>休講はありません</None>
@@ -431,7 +434,7 @@ export function SettingsPage() {
   return (
     <div>
       <PageHeader title="設定" />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={14} />}>
+      <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={9} />}>
         {(loaded) => {
           const s = draft ?? loaded;
           const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...s, [k]: v });
@@ -467,7 +470,7 @@ export function SettingsPage() {
                     <option value="previousDayAt">前日の決まった時刻まで</option>
                     <option value="hoursBefore">レッスンの何時間前まで</option>
                   </Select>
-                  {s.cancelDeadlineMode === 'previousDayAt' ? numField('cancelDeadlinePrevDayHour', '前日の何時まで', '時まで') : numField('cancelDeadlineHours', '何時間前まで', '時間前まで')}
+                  {s.cancelDeadlineMode === 'previousDayAt' ? numField('cancelDeadlinePrevDayHour', '締切の時刻', '時まで') : numField('cancelDeadlineHours', '締切の時間', '時間前まで')}
                   {check('approvalRequired', '予約は、管理者が承認してから確定する')}
                 </div>
               </Panel>
@@ -745,7 +748,7 @@ export function Audit() {
   return (
     <div>
       <PageHeader title="操作記録" description="最新500件" />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
+      <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={8} />}>
         {(list) =>
           list.length === 0 ? (
             <Empty message="操作記録はありません" />

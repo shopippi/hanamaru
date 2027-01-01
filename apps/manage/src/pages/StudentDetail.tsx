@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   Button,
   Checkbox,
+  ColumnsSkeleton,
   ConfirmDialog,
   Loadable,
   MailText,
@@ -15,7 +16,9 @@ import {
   Skeleton,
   TextArea,
   TextField,
+  dateKey,
   fmtDate,
+  fmtDateKey,
   fmtDateTime,
   fmtMonth,
   fmtMonthShort,
@@ -30,7 +33,7 @@ import {
   okToDiscard,
 } from '@hanamaru/ui';
 import { api, type AuditEntry, useBillingOptions, type Course, type Package, type StudentStatus, type Teacher } from '../api.js';
-import { Flag, MonthSelect, None, STUDENT_EMAIL_HINT, UnpaidNotice, backTo, type Credit } from '../parts.js';
+import { CashDialog, Flag, MonthSelect, None, STUDENT_EMAIL_HINT, UnpaidNotice, backTo, type Credit } from '../parts.js';
 
 // 生徒の詳細（4.1）: 基本情報、状態、管理用備考、講師用備考、レッスン記録、回数の履歴、入金記録
 
@@ -70,6 +73,8 @@ interface Detail {
   credits: Credit[];
   /** 月謝が未払いのまま猶予を過ぎた月 */
   unpaidMonths: string[];
+  /** 今月分の月謝の猶予の最後の日（'YYYY-MM-DD'） */
+  graceUntil: string;
   creditLedger: {
     id: string;
     month: string;
@@ -77,6 +82,8 @@ interface Detail {
     reason: string;
     note: string;
     createdAt: string;
+    /** どのレッスンの分か（予約と、その取り消し） */
+    lessonAt: string | null;
   }[];
   payments: {
     id: string;
@@ -123,8 +130,9 @@ export function StudentDetail() {
       ]),
     [id],
   );
+  const [cash, setCash] = useState<CashTarget | null>(null);
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
+    <Loadable state={state} reload={reload} skeleton={<ColumnsSkeleton head={<Skeleton lines={3} />} />}>
       {([d, teachers, courses, packages, logs]) => (
         <div>
           <PageHeader
@@ -153,14 +161,14 @@ export function StudentDetail() {
           <div className="stack-lg">
             {!d.approved && <ApproveNotice studentId={d.id} onChanged={reload} />}
             {d.needsCard && <CardRequest studentId={d.id} />}
-            {d.unpaidMonths.length > 0 && <UnpaidNotice months={d.unpaidMonths} />}
+            {d.unpaidMonths.length > 0 && <UnpaidNotice months={d.unpaidMonths} onRecord={(month) => setCash({ kind: 'monthly', month })} />}
             <Overview d={d} courses={courses} />
             {/* 並びは、スマホで1列にしたときによく使う順。広い画面では左右に分ける */}
             <div className="detail-cols">
               <div className="stack-xl">
                 <NotesSection d={d} />
                 <CreditsSection d={d} onChanged={reload} />
-                <PaymentsSection d={d} packages={packages} onChanged={reload} />
+                <PaymentsSection d={d} packages={packages} open={cash} setOpen={setCash} onChanged={reload} />
               </div>
               <div className="stack-xl">
                 <TeachersSection d={d} teachers={teachers} onSaved={reload} />
@@ -229,6 +237,23 @@ function RecordsSection({ records }: { records: Detail['lessonRecords'] }) {
   );
 }
 
+/** 今月の回数券を、生徒の画面と同じ並びで小さく出す。塗り＝受けた分、枠＝予約、空き＝残り */
+function MiniTicket({ d, month }: { d: Detail; month: string }) {
+  const net = new Map<string, number>();
+  for (const l of d.creditLedger) if (l.month === month && l.lessonAt && (l.reason === 'consume' || l.reason === 'refund')) net.set(l.lessonAt, (net.get(l.lessonAt) ?? 0) + l.delta);
+  const taken = [...net].filter(([, n]) => n < 0).map(([at]) => at);
+  const used = taken.filter((at) => new Date(at) < new Date()).length;
+  const marks = [...Array<string>(used).fill('used'), ...Array<string>(taken.length - used).fill('booked'), ...Array<string>(Math.max(0, balance(d, month))).fill('')];
+  if (marks.length === 0) return null;
+  return (
+    <span className="mini-ticket" role="img" aria-label={`受講${used}回、予約${taken.length - used}回`}>
+      {marks.map((m, i) => (
+        <span key={i} className={m || undefined} />
+      ))}
+    </span>
+  );
+}
+
 /** いちばん先に知りたいこと。残り・コース・今月の入金・連絡先 */
 function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
   const month = monthKey(new Date());
@@ -240,6 +265,7 @@ function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
         <dt>{fmtMonthShort(month)}の残り</dt>
         <dd className="num">
           <strong>{balance(d, month)}</strong>回
+          <MiniTicket d={d} month={month} />
         </dd>
       </div>
       <div>
@@ -281,6 +307,10 @@ function ApproveNotice({ studentId, onChanged }: { studentId: string; onChanged:
 
 /** 状態を変えると何が起きるか。お金・予約・メールのことを、確かめてから進めてもらう（UI-15） */
 function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[] {
+  const thisMonth = monthKey(new Date());
+  const left = balance(d, thisMonth);
+  // 月の途中で在籍中にすると、猶予を過ぎた未払いになり、その場で予約できなくなる（PY-10）
+  const late = dateKey(new Date()) > d.graceUntil ? [`今月分の未払いの猶予（${fmtDateKey(d.graceUntil)}まで）は過ぎています。入金を記録するまで、${fmtMonthShort(thisMonth)}の予約はできません。`] : [];
   const next = `${fmtMonthShort(shiftMonthKey(monthKey(new Date()), 1))}1日`;
   if (undo) {
     const plan = STUDENT_STATUS_LABEL[d.scheduledStatus!]!.replace(/中$/, '');
@@ -291,13 +321,14 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
     return [
       `${STUDENT_STATUS_LABEL[target]!.replace(/中$/, '')}は${next}からです。今月末までは予約できます。返金はしません。`,
       `${next}から月謝を止めます。${target === 'withdrawn' ? 'この生徒の画面は使えなくなります。' : '休会中は予約できません。'}`,
+      ...(left > 0 ? [`今月の残り${left}回は、${fmtMonthShort(thisMonth)}末を過ぎると使えなくなります。`] : []),
       d.laterReservations > 0 ? `${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。` : `${next}以降の予約は入っていません。`,
     ];
   }
   if (target === 'active' && d.status === 'suspended') return ['今日から予約できる状態に戻ります。', `月謝は${next}から再開します。今月分の回数は付かないので、必要なら「回数を調整する」で足してください。`];
   if (target === 'active' && d.status !== 'enrolling')
-    return ['入会の手続きをしないまま在籍中になります。今月分の月謝は、未払いとして作られます。', '入会のお支払いを受けるときは、先に「入会手続き中」にしてから、「入金」の「現金の入金を記録する」で記録してください。'];
-  if (target === 'active') return ['今月分の月謝が、未払いとして作られます。', '入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは、「入金」の「現金の入金を記録する」から記録してください。自動で在籍中になり、回数が付きます。'];
+    return ['入会の手続きをしないまま在籍中になります。今月分の月謝は、未払いとして作られます。', ...late, '入会のお支払いを受けるときは、先に「入会手続き中」にしてから、「入金」の「現金の入金を記録する」で記録してください。'];
+  if (target === 'active') return ['今月分の月謝が、未払いとして作られます。', ...late, '入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは、「入金」の「現金の入金を記録する」から記録してください。自動で在籍中になり、回数が付きます。'];
   if (target === 'enrolling') return ['生徒の画面に入会手続きが出ます。お支払いが済むまで、予約はできません。'];
   return ['体験の状態では、予約はできません。'];
 }
@@ -641,7 +672,7 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
                     増減
                   </th>
                   <th scope="col">メモ</th>
-                  <th scope="col">日時</th>
+                  <th scope="col">記録した日時</th>
                 </tr>
               </thead>
               <tbody>
@@ -650,12 +681,13 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
                     <td role="cell" className="short">{fmtMonth(l.month)}</td>
                     <td role="cell" data-m="title">
                       {REASON[l.reason] ?? l.reason}
+                      {l.lessonAt && <span className="list-meta num">{fmtDateTime(l.lessonAt)}のレッスン</span>}
                     </td>
                     <td role="cell" data-m="end" className="num strong">
                       {l.delta > 0 ? `+${l.delta}` : `−${Math.abs(l.delta)}`}
                     </td>
                     <td role="cell">{l.note}</td>
-                    <td role="cell" className="nowrap muted">
+                    <td role="cell" data-label="記録" className="nowrap muted">
                       {fmtDateTime(l.createdAt)}
                     </td>
                   </tr>
@@ -687,9 +719,12 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
   );
 }
 
-function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Package[]; onChanged: () => void }) {
+/** 現金の入金を記録する窓で、何を記録するか */
+type CashTarget = { kind: 'monthly'; month: string } | { kind: 'enrollment' };
+
+function PaymentsSection({ d, packages, open, setOpen, onChanged }: { d: Detail; packages: Package[]; open: CashTarget | null; setOpen: (t: CashTarget | null) => void; onChanged: () => void }) {
   const toast = useToast();
-  const [open, setOpen] = useState<'monthly' | 'enrollment' | null>(null);
+  const kind = open?.kind;
   // 未払いがあれば、いちばん古い月から記録する（今月分と取り違えないように）
   const monthly = d.payments.filter((p) => p.kind === 'monthly' && p.month);
   const oldest = monthly
@@ -700,16 +735,18 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
   const covered = (m: string) => d.payments.some((p) => p.kind === 'enrollment' && p.status === 'succeeded' && p.month === m);
   const thisMonth = monthKey(new Date());
   const firstMonth = oldest ?? (covered(thisMonth) ? shiftMonthKey(thisMonth, 1) : thisMonth);
-  const [month, setMonth] = useState(firstMonth);
+  const month = open?.kind === 'monthly' ? open.month : firstMonth;
   const [pkg, setPkg] = useState('');
   const record = monthly.find((p) => p.month === month);
   const alreadyPaid = record?.status === 'succeeded';
-  const included = open === 'monthly' && covered(month);
+  const included = kind === 'monthly' && covered(month);
+  // カードで引き落とす先の月。現金でも受け取ると二重になる（API も止める）
+  const byCard = kind === 'monthly' && d.autopay && !d.scheduledStatus && !record && month > thisMonth;
   const chosen = packages.find((p) => p.id === pkg);
-  const amount = open === 'enrollment' ? (chosen ? chosen.admissionFee + chosen.lessonsPrice : null) : (record?.amount ?? d.monthlyAmount);
+  const amount = kind === 'enrollment' ? (chosen ? chosen.admissionFee + chosen.lessonsPrice : null) : (record?.amount ?? d.monthlyAmount);
   const cash = useAction(async () => {
     try {
-      if (open === 'enrollment') {
+      if (kind === 'enrollment') {
         await api.post(`/students/${d.id}/enrollment/cash`, { packageId: pkg });
         toast('入会セットを入金済みにしました');
       } else {
@@ -727,7 +764,7 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
       title="入金"
       flush
       actions={
-        <button type="button" className="link-btn" onClick={() => (setMonth(firstMonth), setPkg(''), setOpen(d.status === 'enrolling' ? 'enrollment' : 'monthly'))}>
+        <button type="button" className="link-btn" onClick={() => (setPkg(''), setOpen(d.status === 'enrolling' ? { kind: 'enrollment' } : { kind: 'monthly', month: firstMonth }))}>
           現金の入金を記録する
         </button>
       }
@@ -767,42 +804,41 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
           </tbody>
         </table>
       )}
-      <ConfirmDialog
+      <CashDialog
         open={open !== null}
-        title={open === 'enrollment' ? '入会のお支払いを現金で記録する' : '現金の入金を記録する'}
-        confirmLabel={amount !== null && !included && !(open === 'monthly' && alreadyPaid) ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'}
+        title={kind === 'enrollment' ? '入会のお支払いを現金で記録する' : undefined}
+        studentName={d.name}
+        what={kind === 'enrollment' ? chosen?.name : `${fmtMonth(month)}分の月謝`}
+        amount={amount}
+        effect="記録すると、回数が付きます。"
+        blocked={
+          included
+            ? `${fmtMonth(month)}分は、入会のお支払いに含まれています。`
+            : kind === 'monthly' && alreadyPaid
+              ? `${fmtMonth(month)}分は入金済みです。`
+              : byCard
+                ? `${fmtMonthShort(month)}分は、${fmtMonthShort(month)}1日にカードから引き落とします。現金で受け取るときは、先に「基本情報」で支払い方法を現金に変えてください。`
+                : kind === 'monthly' && amount === null
+                  ? '月額コースが決まっていません。先に「基本情報」でコースを選んでください。'
+                  : undefined
+        }
         pending={cash.pending}
-        confirmDisabled={amount === null || (open === 'monthly' && (!month || alreadyPaid || included))}
         onCancel={() => setOpen(null)}
         onConfirm={() => void cash.run()}
       >
-        <div className="stack">
-          {open === 'enrollment' ? (
-            <Select label="入会セット" value={pkg} onChange={(e) => setPkg(e.target.value)}>
-              <option value="">選んでください</option>
-              {packages.filter((p) => p.active).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}（{fmtYen(p.admissionFee + p.lessonsPrice)}）
-                </option>
-              ))}
-            </Select>
-          ) : (
-            <MonthSelect label="どの月の月謝ですか" value={month} onChange={setMonth} />
-          )}
-          {included ? (
-            <p className="strong">{fmtMonth(month)}分は、入会のお支払いに含まれています。</p>
-          ) : open === 'monthly' && alreadyPaid ? (
-            <p className="strong">{fmtMonth(month)}分は入金済みです。</p>
-          ) : amount !== null ? (
-            <>
-              <p className="cash-amount num">{fmtYen(amount)}</p>
-              <p>受け取った金額を確かめてください。記録すると、{d.name}さんに回数が付きます。あとから取り消すことはできません。</p>
-            </>
-          ) : (
-            open === 'monthly' && <p className="strong">月額コースが決まっていません。先に基本情報でコースを選んでください。</p>
-          )}
-        </div>
-      </ConfirmDialog>
+        {kind === 'enrollment' ? (
+          <Select label="入会セット" value={pkg} onChange={(e) => setPkg(e.target.value)}>
+            <option value="">選んでください</option>
+            {packages.filter((p) => p.active).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}（{fmtYen(p.admissionFee + p.lessonsPrice)}）
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <MonthSelect label="どの月の月謝ですか" value={month} onChange={(m) => setOpen({ kind: 'monthly', month: m })} />
+        )}
+      </CashDialog>
     </Panel>
   );
 }

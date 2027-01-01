@@ -128,8 +128,11 @@
 
 /* --- 確認画面（UI-15）。スマホでは下から出る ----------------------------------------- */
 
-.dialog {
+/* dialog.dialog[open]: .stack などの「並びの余白」に負けないようにする（負けると、窓が上にずれる） */
+dialog.dialog[open] {
   margin: auto;
+}
+.dialog {
   border: 0;
   padding: 0;
   border-radius: var(--radius-lg);
@@ -159,6 +162,13 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--s5) var(--s5) 0;
+}
+/* 下に続きがあるとき。ボタンの上に線を出し、最後の行をうすくする */
+.dialog-body.more > .dialog-scroll {
+  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+.dialog-body.more > .dialog-actions {
+  border-top: 1px solid var(--rule);
 }
 .dialog-scroll > h2 {
   margin-bottom: var(--s3);
@@ -203,7 +213,6 @@
   .dialog {
     width: 100%;
     max-width: 100%;
-    margin: auto 0 0;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
     animation: sheet-in 240ms var(--ease);
@@ -216,6 +225,11 @@
   }
   .dialog-failure {
     padding: 0 var(--s4);
+  }
+}
+@media (max-width: 599px) {
+  dialog.dialog[open] {
+    margin: auto 0 0;
   }
 }
 @keyframes sheet-in {

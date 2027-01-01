@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { IconChevronLeft, IconChevronRight } from './icons.js';
 import { fmtDateKey, fmtMonth, WEEKDAY_LABELS, weekdayOfKey } from './format.js';
 
@@ -20,8 +20,9 @@ export const datesOfMonth = (m: string) => {
 
 /** 時間帯を短く書く（カレンダーのマスの中）。10:00〜21:00 → 10〜21時、10:30〜13:00 → 10:30〜13:00 */
 export const compactRange = (start: string, end: string) => start.endsWith(':00') && end.endsWith(':00') ? `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2))}時` : `${start}〜${end}`;
-/** スマホの狭いマス用に、時だけで書く。10:30〜13:00 → 10〜13 */
-export const hourRange = (start: string, end: string) => `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2)) + (end.endsWith(':00') ? 0 : 1)}`;
+/** スマホの狭いマス用に、0分は書かない。13:00〜14:30 → 13〜14:30 */
+export const hourRange = (start: string, end: string) => `${shortTime(start)}〜${shortTime(end)}`;
+const shortTime = (t: string) => (t.endsWith(':00') ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}${t.slice(2)}`);
 
 /** 続いている・重なっている時間帯を1つにまとめ、早い順に並べる */
 export function mergeRanges(list: readonly { startTime: string; endTime: string }[]): { startTime: string; endTime: string }[] {
@@ -36,10 +37,17 @@ export function mergeRanges(list: readonly { startTime: string; endTime: string 
 
 /** マスの中の1行。スマホでは短い書き方（short）を出す。short を渡さなければ、広いマスにだけ出す。count は予約の件数（下の端に太字） */
 export function CalLine({ full, short, count }: { full: string; short?: string; count?: boolean }) {
+  // 入りきらないときは「〜」のあとで折り返す（数字の途中で切らない）
+  const text = (s: string) => s.split(/(?<=〜)/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
   return (
     <span className={count ? 'cal-line count' : 'cal-line'}>
-      <span className="cal-full">{full}</span>
-      {short && <span className="cal-short">{short}</span>}
+      <span className="cal-full">{text(full)}</span>
+      {short && <span className="cal-short">{text(short)}</span>}
     </span>
   );
 }

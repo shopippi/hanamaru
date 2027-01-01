@@ -151,6 +151,20 @@ describe('PY-06 現金の入金', () => {
   });
 });
 
+describe('PY-06 カードの自動引き落としとの二重払いを防ぐ', () => {
+  test('これからカードで引き落とす月は、現金で入金済みにできない。今月分と、支払い方法を変えたあとは記録できる', async () => {
+    const { f, course } = await billingWorld();
+    const { student } = await f.mkStudent('太郎'); // 自動課金あり
+    await f.db.update(students).set({ courseId: course.id, billingMethod: 'card' }).where(eq(students.id, student.id));
+    await expect(recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' })).rejects.toThrow('カードから自動で引き落とします');
+    expect(await f.db.select().from(payments).where(eq(payments.studentId, student.id))).toHaveLength(0);
+    await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-10' });
+    await f.db.update(students).set({ billingMethod: 'cash' }).where(eq(students.id, student.id));
+    await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' });
+    expect(await balance(f.db, student.id, '2026-11')).toBe(4);
+  });
+});
+
 describe('PY-09 / PY-16 月初の請求と入金状況', () => {
   test('月初に在籍中の生徒ごとに請求を用意し、コンビニ・PayPay の生徒には支払いリンクを送る', async () => {
     const { f, course } = await billingWorld(jst('2026-11-01', '00:10'));
@@ -346,8 +360,8 @@ describe('PY-17 単発の請求', () => {
     await markChargePaid(f.ctx, f.admin, detail.items.find((i) => i.studentName === '太郎')!.id);
     const after = await chargeDetail(f.ctx, f.admin, charge.id);
     expect(after.items.map((i) => [i.studentName, i.paid])).toEqual([
-      ['太郎', true],
       ['花子', false],
+      ['太郎', true],
     ]);
   });
 });

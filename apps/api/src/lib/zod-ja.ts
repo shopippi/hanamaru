@@ -7,7 +7,7 @@ type Issue = { code?: string; input?: unknown; origin?: string; maximum?: unknow
 function message(issue: Issue): string | undefined {
   switch (issue.code) {
     case 'invalid_type':
-      return issue.input === undefined || issue.input === null || issue.input === '' ? '入力してください' : '入力の形が正しくありません';
+      return issue.input === undefined || issue.input === null || issue.input === '' ? '入力してください' : '入力の内容をご確認ください';
     case 'too_big':
       if (issue.origin === 'string') return `${String(issue.maximum)}文字以内で入力してください`;
       if (issue.origin === 'array') return `${String(issue.maximum)}件までにしてください`;
@@ -21,7 +21,7 @@ function message(issue: Issue): string | undefined {
       if (issue.format === 'regex') return '形式が正しくありません';
       return '形式が正しくありません';
     case 'invalid_value':
-      return '選べる値から選んでください';
+      return '一覧から選んでください';
     case 'unrecognized_keys':
       return undefined;
     default:

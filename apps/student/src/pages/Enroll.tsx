@@ -63,10 +63,8 @@ export function Enroll() {
               <fieldset>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
-                  {month}は、今日を入れてあと{daysLeft}日です。{month}末までに通う回数を選んでください。
-                  {o.terms.carryover && `余った回数は${nextMonth}末まで使えます。`}
-                  {nextMonth}からは{course.name}
-                  {course.amount !== null && <span className="nowrap">（毎月{fmtYen(course.amount)}）</span>}です。
+                  {month}末（今日を入れてあと{daysLeft}日）までに通う回数を選んでください。
+                  {o.terms.carryover && <span className="block-note">余った回数は、{nextMonth}末まで使えます。</span>}
                 </p>
                 <div className="choices">
                   {o.packages.map((p) => (
@@ -80,7 +78,10 @@ export function Enroll() {
                           </span>
                         )}
                       </span>
-                      <span className="choice-price num">{fmtYen(p.total)}</span>
+                      <span className="choice-price num">
+                        {fmtYen(p.total)}
+                        <small>税込</small>
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -110,6 +111,7 @@ export function Enroll() {
                   </div>
                 )}
                 <p className="small muted">現金でのお支払いをご希望の方は、教室にご相談ください。</p>
+                <Contact />
               </fieldset>
               <section className="stack-sm" aria-labelledby="terms-title">
                 <h2 id="terms-title">契約の内容</h2>
@@ -119,7 +121,7 @@ export function Enroll() {
                     <dd>退会のお申し出をいただくまで、毎月続きます。</dd>
                   </div>
                   <div>
-                    <dt>月謝</dt>
+                    <dt>{nextMonth}からの月謝</dt>
                     <dd>
                       {course.name}
                       {course.amount !== null && <span className="nowrap">（{fmtYen(course.amount)}・税込）</span>}
@@ -143,7 +145,7 @@ export function Enroll() {
                   {o.terms.carryover && (
                     <div>
                       <dt>余った回数</dt>
-                      <dd>使わなかった回数は、翌月末まで使えます。</dd>
+                      <dd>使わなかった回数は、翌月末まで使えます。休会・退会のときは、その月の末日までです。</dd>
                     </div>
                   )}
                 </dl>
@@ -157,7 +159,9 @@ export function Enroll() {
                 <Checkbox label={TERMS_URL ? '契約の内容と利用規約に同意します' : '契約の内容に同意します'} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
               </section>
               </div>
-              <div className="stack-sm enroll-pay">
+              <section className="enroll-pay" aria-labelledby="pay-heading">
+                <h2 id="pay-heading">お支払い</h2>
+                <div className="stack-sm">
                 <p className="pay-total">
                   <span>今回のお支払い（税込）</span>
                   {selected ? <strong className="num">{fmtYen(selected.total)}</strong> : <span className="muted">回数を選ぶと出ます</span>}
@@ -173,7 +177,8 @@ export function Enroll() {
                 </Button>
                 {(!agreed || !selected) && <p className="small muted">{selected ? '契約の内容に同意すると押せます。' : agreed ? `${month}分の回数を選ぶと押せます。` : `${month}分の回数を選び、契約の内容に同意すると押せます。`}</p>}
                 <p className="small muted">次の画面でお支払いが済むと、入会手続きは完了です。領収書はメールでお送りします。</p>
-              </div>
+                </div>
+              </section>
             </form>
           );
         }}

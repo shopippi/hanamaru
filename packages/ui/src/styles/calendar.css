@@ -19,7 +19,6 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 1px;
-  padding: 1px 0;
   background: var(--rule-soft);
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
@@ -76,6 +75,7 @@
   font-size: clamp(11.5px, 0.71875rem, 16px);
   line-height: 1.4;
   letter-spacing: -0.02em;
+  word-break: keep-all;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
@@ -117,7 +117,7 @@
   }
   .cal-day {
     min-height: 92px;
-    padding: 8px;
+    padding: 8px 6px;
   }
   .cal-line {
     font-size: clamp(13px, 0.8125rem, 18px);

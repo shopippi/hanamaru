@@ -7,6 +7,7 @@ import {
   logout,
   requestPasswordReset,
   setPasswordWithToken,
+  passwordTokenUsable,
   startMfaSetup,
   verifyMfa,
 } from '../domain/auth.js';
@@ -61,10 +62,16 @@ export function authRoutes(deps: AppDeps, portal: Portal) {
   app.post('/password-reset', async (c) => {
     const input = await body(c, z.object({ email: z.string().max(200), captchaToken: z.string().optional() }));
     if (!(await deps.captcha.verify(input.captchaToken, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '確認に失敗しました。もう一度お試しください');
+      throw new DomainError('validation', '自動の操作でないことを確認できませんでした。画面を読み込み直して、もう一度お試しください');
     }
     await requestPasswordReset(ctx, PORTALS[portal], input.email);
     return c.json({ ok: true });
+  });
+
+  // 招待リンク・再設定リンクがまだ使えるか。入力の前に確かめる（AU-03）
+  app.post('/password/check', async (c) => {
+    const input = await body(c, z.object({ token: z.string().max(200) }));
+    return c.json({ usable: await passwordTokenUsable(ctx, input.token) });
   });
 
   // 招待リンク・再設定リンクからパスワードを設定する（ST-01、AU-03）

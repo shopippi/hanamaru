@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DayCell, Loadable, Skeleton, Stepper, addDaysKey, dateKey, fmtDate, fmtDayRange, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
+import { DayCell, Loadable, Skeleton, Stepper, addDaysKey, dateKey, focusSoon, fmtDate, fmtDayRange, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
 
 // 担当レッスン一覧（4.1）。1週間を7日とも並べ、終わったレッスンの記録をここから書く（SR-04）
@@ -25,15 +25,13 @@ function WeekSkeleton() {
 /** 終わったのに、まだ記録がないレッスン */
 const needsRecord = (l: Lesson, now: Date) => !!l.studentId && l.status !== 'pending' && !l.hasRecord && l.attendance !== 'no_show' && new Date(l.endsAt) <= now;
 
-/** 記録への入り口。終わってまだ書いていないレッスンだけを、目立つボタンにする */
+/** 記録への入り口。「書く」はボタン、「見る・直す」は文字にする */
 function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   const now = new Date();
-  // 欠席のレッスンは、書かなくてよい（書くことはできる）
-  const waiting = needsRecord(lesson, now);
   // まだ始まっていないレッスンには出さない
   if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
   return (
-    <Link className={waiting ? 'btn btn-secondary' : 'link-btn'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
+    <Link className={lesson.hasRecord ? 'link-btn' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
       {lesson.hasRecord ? '記録を見る・直す' : '記録を書く'}
       <span className="visually-hidden">
         （{lesson.studentName}さん {fmtDate(lesson.startsAt)}）
@@ -51,9 +49,10 @@ export function Lessons() {
   const week = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? mondayOf(asked) : thisWeek;
   const setWeek = (w: string) => setParams(w === thisWeek ? {} : { week: w }, { replace: true });
   const to = addDaysKey(week, 6);
-  const { state, reload, data } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week]);
+  const { state, reload, data } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week], { fresh: true });
   // 今週の、記録が済んだ過ぎた日は畳む（今日から見えるように）
   const [showPast, setShowPast] = useState(false);
+  const days = useRef<HTMLUListElement>(null);
   const now = new Date();
   const folded =
     week === thisWeek && !showPast && data
@@ -77,12 +76,12 @@ export function Lessons() {
             <>
             {folded.length > 0 && (
               <p className="week-note">
-                <button type="button" className="link-btn quiet" onClick={() => setShowPast(true)}>
+                <button type="button" className="link-btn quiet" onClick={() => (setShowPast(true), focusSoon(() => days.current?.querySelector<HTMLElement>('a, button')))}>
                   終わった日を見る（{folded.length}日）
                 </button>
               </p>
             )}
-            <ul className="days">
+            <ul className="days" ref={days}>
               {Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).filter((d) => !folded.includes(d)).map((day) => {
                 const ls = lessons.filter((l) => dateKey(l.startsAt) === day);
                 return (

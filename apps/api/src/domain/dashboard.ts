@@ -83,6 +83,7 @@ async function unpaid(ctx: Ctx) {
     .where(and(eq(payments.kind, 'monthly'), inArray(payments.status, ['pending', 'failed'])))
     .orderBy(asc(payments.month), asc(students.name));
   const now = ctx.now().getTime();
+  rows.sort((a, b) => a.month!.localeCompare(b.month!) || a.studentName.localeCompare(b.studentName, 'ja'));
   return rows.map((r) => ({
     ...r,
     graceDaysLeft: Math.max(0, Math.ceil((startOfMonth(r.month!).getTime() + settings.graceDays * DAY_MS - now) / DAY_MS)),

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ConfirmDialog, DayCell, Loadable, PageHeader, Select, Skeleton, Stepper, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDateKey, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, monthKey, shiftMonthKey, useLoad } from '@hanamaru/ui';
+import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, RowsSkeleton, Select, Stepper, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useLoad } from '@hanamaru/ui';
 import { api, type LessonType, type Slot } from './api.js';
 
 // 管理の画面だけで使う小さな部品
@@ -57,17 +57,115 @@ export function MonthSelect({ label, value, onChange, from = -3, to = 3, hint }:
 export type Credit = { month: string; remaining: number; advance: number };
 
 /** 月謝が未払いのまま猶予を過ぎた月。予約を入れても取り消されるので、先に入金を記録してもらう */
-export function UnpaidNotice({ studentId, months }: { /** 生徒の画面の外で出すとき。入金を記録する画面へのリンクを付ける */ studentId?: string; months: string[] }) {
+export function UnpaidNotice({ studentId, months, onRecord }: { /** 生徒の画面の外で出すとき。入金を記録する画面へのリンクを付ける */ studentId?: string; months: string[]; /** 生徒の画面で、その月の入金の記録を開く */ onRecord?: (month: string) => void }) {
   if (months.length === 0) return null;
   return (
     <Warning title={`${months.map(fmtMonthShort).join('・')}分の月謝が未払いです`}>
       <p>猶予を過ぎているため、{months.map(fmtMonthShort).join('・')}の予約は入れられません。先に入金を記録してください。</p>
+      {onRecord && (
+        <div className="row">
+          {months.map((m) => (
+            <Button key={m} variant="secondary" onClick={() => onRecord(m)}>
+              {fmtMonthShort(m)}分の現金の入金を記録する
+            </Button>
+          ))}
+        </div>
+      )}
       {studentId && (
         <p>
           <Link to={`/students/${studentId}`}>生徒の画面で入金を記録する</Link>
         </p>
       )}
     </Warning>
+  );
+}
+
+/** 生徒が多いときだけ、上に「名前で絞り込む」を出す選択欄（代理予約・繰り返し予約） */
+export function StudentSelect({ students, value, onChange }: { students: { id: string; name: string }[]; value: string; onChange: (id: string) => void }) {
+  const [q, setQ] = useState('');
+  const shown = students.filter((s) => s.id === value || nameMatches(s.name, q));
+  return (
+    <div className="stack-sm">
+      {students.length > FILTER_FROM && <TextField label="生徒を名前で絞り込む" value={q} onChange={(e) => setQ(e.target.value)} />}
+      <Select label="生徒" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{q && shown.length === 0 ? '当てはまる生徒がいません' : '選んでください'}</option>
+        {shown.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+}
+/** 絞り込みの欄を出す人数 */
+export const FILTER_FROM = 10;
+/** 名前に含まれるか。空白のあり・なしと、全角・半角は区別しない */
+export const nameMatches = (name: string, q: string) => plain(name).includes(plain(q));
+const plain = (s: string) => s.normalize('NFKC').replace(/\s/g, '').toLowerCase();
+
+/** 現金を受け取ったことを記録する前の確かめ（PY-06）。どの画面から開いても、同じ窓・同じ並びにする */
+export function CashDialog({
+  open,
+  title = '現金の入金を記録する',
+  studentName,
+  what,
+  amount,
+  effect,
+  blocked,
+  pending,
+  onCancel,
+  onConfirm,
+  children,
+}: {
+  open: boolean;
+  title?: string;
+  studentName: string;
+  /** 何の分か（「2027年1月分の月謝」など） */
+  what?: string;
+  amount: number | null;
+  /** 記録すると起きること */
+  effect: string;
+  /** 記録できない理由。あれば押せない */
+  blocked?: ReactNode;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  /** 月やセットを選ぶ欄 */
+  children?: ReactNode;
+}) {
+  const ok = amount !== null && !blocked;
+  return (
+    <ConfirmDialog open={open} title={title} confirmLabel={ok ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'} pending={pending} confirmDisabled={!ok} onCancel={onCancel} onConfirm={onConfirm}>
+      <div className="stack">
+        {children}
+        {blocked ? (
+          <Warning title="記録できません">{blocked}</Warning>
+        ) : (
+          amount !== null && (
+            <>
+              <dl className="summary">
+                <div>
+                  <dt>生徒</dt>
+                  <dd>{studentName}</dd>
+                </div>
+                {what && (
+                  <div>
+                    <dt>内容</dt>
+                    <dd>{what}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>金額</dt>
+                  <dd className="num">{fmtYen(amount)}</dd>
+                </div>
+              </dl>
+              <p>受け取った金額を確かめてください。{effect}あとから取り消すことはできません。</p>
+            </>
+          )
+        )}
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -120,7 +218,6 @@ export function SlotPicker({
   const pickMonth = pick ? monthKey(pick.startsAt) : '';
   const credit = pick && credits ? (credits.find((c) => c.month === pickMonth) ?? { month: pickMonth, remaining: 0, advance: 0 }) : null;
   const left = credit?.remaining ?? null;
-  const unpaid = blockedMonths.includes(pickMonth) && !!pick && new Date(pick.startsAt) > new Date();
   return (
     <div className="stack-sm">
       <div className="field-date">
@@ -136,11 +233,15 @@ export function SlotPicker({
           onPrev={() => setFrom(addDaysKey(from, -7) < today ? today : addDaysKey(from, -7))}
           onNext={() => setFrom(addDaysKey(from, 7))}
         />
-        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
+        <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
           {(slots) => {
             const every = slots.filter((s) => s.booked < s.capacity && (only?.(s) ?? true));
             const open = all ? every : every.filter((s) => s.forTrial);
-            const days = [...new Set(open.map((s) => dateKey(s.startsAt)))].sort();
+            const all7 = [...new Set(open.map((s) => dateKey(s.startsAt)))].sort();
+            // 未払いで予約を入れられない月は、時刻を並べずに理由だけを書く
+            const days = all7.filter((d) => !blockedMonths.includes(d.slice(0, 7)));
+            const stopped = [...new Set(all7.filter((d) => !days.includes(d)).map((d) => d.slice(0, 7)))];
+            const reason = stopped.length > 0 && <p className="week-note">{stopped.map(fmtMonthShort).join('・')}は、月謝が未払いのため予約できません。</p>;
             const others = all ? 0 : every.length - open.length;
             const more = others > 0 && (
               <p className="week-note">
@@ -150,7 +251,9 @@ export function SlotPicker({
               </p>
             );
             if (days.length === 0)
-              return (
+              return stopped.length > 0 ? (
+                reason
+              ) : (
                 <>
                   <p className="none-yet">{all ? 'この7日間に空きはありません。次の7日間を見るか、講師の空き時間を足してください。' : 'この7日間に、体験専用の時間はありません。'}</p>
                   {more}
@@ -158,6 +261,7 @@ export function SlotPicker({
               );
             return (
               <>
+              {reason}
               <ul className="days">
                 {days.map((day) => {
                   const list = open.filter((s) => dateKey(s.startsAt) === day);
@@ -195,19 +299,15 @@ export function SlotPicker({
       </div>
       <ConfirmDialog
         open={!!pick}
-        title={unpaid ? 'この月の予約は入れられません' : title}
+        title={title}
         confirmLabel={confirmLabel}
         pending={pending}
-        confirmDisabled={unpaid}
         onCancel={() => setPick(null)}
         onConfirm={() => pick && void onBook(pick).then((ok) => ok && (setPick(null), reload()))}
       >
         {pick && (
           <div className="stack">
-            {unpaid && (
-              <Warning title={`${fmtMonthShort(pickMonth)}分の月謝が未払いです`}>猶予を過ぎています。先に入金を記録してください。</Warning>
-            )}
-            {!unpaid && left !== null && left <= 0 && (
+            {left !== null && left <= 0 && (
               <Warning title={`${fmtMonthShort(monthKey(pick.startsAt))}の回数が足りません`}>予約はできますが、残りが{left - 1}回になります。あとで生徒の画面から回数を足してください。</Warning>
             )}
             <dl className="summary">
@@ -230,7 +330,7 @@ export function SlotPicker({
                 <dt>レッスン</dt>
                 <dd>{typeName(pick.lessonTypeId)}</dd>
               </div>
-              {!unpaid && left !== null && (
+              {left !== null && (
                 <div>
                   <dt>{fmtMonthShort(monthKey(pick.startsAt))}の残り</dt>
                   <dd className="num">
@@ -244,7 +344,7 @@ export function SlotPicker({
                 </div>
               )}
             </dl>
-            {!unpaid && <p>{note}</p>}
+            <p>{note}</p>
           </div>
         )}
       </ConfirmDialog>

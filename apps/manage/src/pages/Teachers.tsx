@@ -14,6 +14,9 @@ import {
   type PhotoUpload,
   type TeacherProfileData,
   Skeleton,
+  RowsSkeleton,
+  CalendarSkeleton,
+  okToDiscard,
   TextField,
   Warning,
   fieldErrors,
@@ -49,9 +52,10 @@ export function Teachers() {
       // 続けてプロフィール・空き時間・担当生徒を入れてもらう
       navigate(`/teachers/${t.id}?new=1`);
     } catch (e) {
-      setErrors(fieldErrors(e));
+      const fields = fieldErrors(e);
+      setErrors(fields);
       focusFirstError();
-      setError(e instanceof Error ? e.message : '登録できませんでした');
+      if (Object.keys(fields).length === 0) setError(e instanceof Error ? e.message : '登録できませんでした');
     }
   });
   const [target, setTarget] = useState<Teacher | null>(null);
@@ -84,19 +88,19 @@ export function Teachers() {
                 登録して招待メールを送る
               </Button>
             }
-            onClose={() => setAdding(false)}
+            onClose={() => okToDiscard(!!(form.name || form.email)) && setAdding(false)}
           >
             <div className="stack">
-              {error && <Warning title={error} />}
               <div className="grid-form">
                 <TextField label="名前" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 <TextField label="メールアドレス" type="email" inputMode="email" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <p className="muted">続けて、プロフィールと空き時間を入れます。</p>
+              {error && <Warning live title={error} />}
             </div>
           </Panel>
         )}
-        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={5} />}>
+        <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
           {(list) =>
             list.length === 0 ? (
               <Empty message="講師はまだいません" text="「講師を登録する」から追加すると、招待メールが届きます。" />
@@ -142,7 +146,7 @@ export function TeacherAvailability() {
   const { id } = useParams();
   const { state, reload } = useLoad(() => Promise.all([api.get<LessonType[]>('/lesson-types'), api.get<Teacher[]>('/teachers')]), []);
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
+    <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
       {([types, teachers]) => (
         <div>
           <PageHeader

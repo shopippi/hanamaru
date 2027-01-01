@@ -14,10 +14,10 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { LoadState } from './hooks.js';
-import { useAction, useOnline, usePageEffects } from './hooks.js';
+import { useAction, useOnline, usePageEffects, useReturnFocus } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
 import { dateParts } from './format.js';
-import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo, IconLogout, IconWifiOff } from './icons.js';
+import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo, IconWifiOff } from './icons.js';
 
 // 3つのロールで共通の部品（UI-06）
 
@@ -82,7 +82,7 @@ function Shell({ id, label, hint, error, optional, unit, children }: FieldShell 
         children
       )}
       {error && (
-        <span className="field-error" id={`${id}-error`} role="alert">
+        <span className="field-error" id={`${id}-error`}>
           <IconAlert size={18} />
           {error}
         </span>
@@ -147,6 +147,57 @@ export function Skeleton({ lines = 1, block, width }: { lines?: number; block?: 
       {Array.from({ length: lines }, (_, i) => (
         <div key={i} className="skeleton skeleton-line" style={{ width: i === lines - 1 && lines > 1 ? '60%' : (width ?? '100%') }} />
       ))}
+    </div>
+  );
+}
+
+/** 一覧の読み込み中。1件ずつの高さを、出てくる行にそろえる */
+export function RowsSkeleton({ rows = 6, tools }: { rows?: number; /** 上に絞り込みや切り替えがある画面 */ tools?: boolean }) {
+  return (
+    <div aria-hidden="true">
+      {tools && <div className="skeleton" style={{ height: 48, marginBottom: 16 }} />}
+      <ul className="list ruled">
+        {Array.from({ length: rows }, (_, i) => (
+          <li key={i}>
+            <div className="skeleton skeleton-line" style={{ width: '40%' }} />
+            <div className="skeleton skeleton-line" style={{ width: '65%' }} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 左右に分かれた画面の読み込み中。狭いときは1列に並ぶ */
+export function ColumnsSkeleton({ head }: { /** 上に全幅で出るもの */ head?: ReactNode }) {
+  return (
+    <div className="stack-lg" aria-hidden="true">
+      {head}
+      <div className="detail-cols">
+        <RowsSkeleton rows={6} />
+        <RowsSkeleton rows={4} />
+      </div>
+    </div>
+  );
+}
+
+/** 月のカレンダーの読み込み中。見出しと7列のマスを、出てくる形にそろえる */
+export function CalendarSkeleton() {
+  return (
+    <div className="cal-area" aria-hidden="true">
+      <div className="cal-layout">
+        <div className="cal">
+          <div className="cal-head">
+            <div className="skeleton" style={{ height: 24, width: '8rem', margin: '0 auto' }} />
+          </div>
+          <div className="cal-grid">
+            {Array.from({ length: 35 }, (_, i) => (
+              <span key={i} className="cal-day" />
+            ))}
+          </div>
+        </div>
+        <Skeleton lines={4} />
+      </div>
     </div>
   );
 }
@@ -235,10 +286,13 @@ export function Notice({ children, icon, live }: { children: ReactNode; icon?: R
   );
 }
 
-/** 強い警告。色に頼らず、太い黒枠・警告アイコン・太字で目立たせる */
-export function Warning({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
+/**
+ * 強い警告。色に頼らず、太い黒枠・警告アイコン・太字で目立たせる。
+ * live: 押した結果として出すもの（送信の失敗など）。出たときに読み上げる。はじめから出ている案内には付けない
+ */
+export function Warning({ title, children, icon, live }: { title: string; children?: ReactNode; icon?: ReactNode; live?: boolean }) {
   return (
-    <div className="notice warning" role="alert">
+    <div className="notice warning" role={live ? 'alert' : 'note'}>
       <span className="notice-icon" aria-hidden="true">
         {icon ?? <IconAlert />}
       </span>
@@ -345,7 +399,12 @@ export function ConfirmDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  /** 下に続きがあるか（ボタンの上に線を出して、送れることを示す） */
+  const [more, setMore] = useState(false);
+  /** 読むだけの窓なら、開いたときに中身も読み上げる。入力欄があるときは、欄の順に読んでもらう */
+  const [readAll, setReadAll] = useState(false);
   const { failures, clear, setCovered } = useContext(FailureContext);
   // 開いているあいだの失敗は、この窓の中に出す。開いたとき・閉じたときに、前の失敗は消す
   useEffect(() => {
@@ -363,14 +422,31 @@ export function ConfirmDialog({
     }
     if (!open && d.open) d.close();
   }, [open]);
+  useEffect(() => {
+    const box = scroll.current;
+    if (!open || !box || !content.current) return;
+    setReadAll(!content.current.querySelector('input, select, textarea'));
+    const update = () => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 4);
+    update();
+    const watch = new ResizeObserver(update);
+    watch.observe(box);
+    watch.observe(content.current);
+    box.addEventListener('scroll', update, { passive: true });
+    return () => {
+      watch.disconnect();
+      box.removeEventListener('scroll', update);
+    };
+  }, [open]);
   const close = () => (clear(), onCancel());
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby={titleId} onCancel={(e) => (e.preventDefault(), !pending && close())}>
-      <div className="dialog-body">
+    <dialog ref={ref} className="dialog" aria-labelledby={titleId} aria-describedby={readAll ? `${titleId}-body` : undefined} onCancel={(e) => (e.preventDefault(), !pending && close())}>
+      <div className={more ? 'dialog-body more' : 'dialog-body'}>
         {/* 中身が長いときは、ここだけを送る。下のボタンはいつも見える */}
         <div className="dialog-scroll" ref={scroll}>
           <h2 id={titleId}>{title}</h2>
-          {children}
+          <div id={`${titleId}-body`} ref={content}>
+            {children}
+          </div>
         </div>
         <div className="dialog-failure" aria-live="assertive">
           {open &&
@@ -413,14 +489,14 @@ export function SaveBar({ changed, pending, disabled, onSave, onReset }: { chang
   );
 }
 
-/** 帯のログアウトの印。押し間違えても、確かめてからログアウトする */
+/** 帯のログアウト。押し間違えても、確かめてからログアウトする */
 export function LogoutButton({ onLogout }: { onLogout: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const logout = useAction(onLogout);
   return (
     <>
-      <button type="button" className="btn btn-icon appbar-end appbar-last" aria-label="ログアウト" title="ログアウト" onClick={() => setAsking(true)}>
-        <IconLogout />
+      <button type="button" className="appbar-end appbar-logout" onClick={() => setAsking(true)}>
+        ログアウト
       </button>
       <ConfirmDialog
         open={asking}
@@ -537,6 +613,7 @@ export function Panel({
   id?: string;
   className?: string;
 }) {
+  useReturnFocus(!!onClose);
   return (
     <section className={['panel', className ?? ''].join(' ').trim()} id={id}>
       {(title || actions || onClose) && (
@@ -581,12 +658,13 @@ export function Segmented<T extends string>({
   /** 横幅いっぱいに広げる */
   full?: boolean;
   many?: boolean;
+  /** 処理中。disabled にすると、キーボードの位置が外れるので、押しても動かないようにするだけ */
   disabled?: boolean;
 }) {
   const group = (
     <div className={['segmented', full ? 'full' : '', many ? 'many' : ''].join(' ').trim()} role="group" aria-label={label}>
       {options.map(([k, text, image, note]) => (
-        <button key={k} type="button" aria-pressed={value === k} disabled={disabled} onClick={() => onChange(k)}>
+        <button key={k} type="button" aria-pressed={value === k} aria-disabled={disabled || undefined} onClick={() => !disabled && onChange(k)}>
           {image !== undefined && <Avatar name={text} photo={image} size={34} />}
           {note ? (
             <span>
@@ -666,7 +744,7 @@ export function Row({ id, title, children }: { id: string; title: ReactNode; chi
 export function DayCell({ at, as: As = 'p', month = true }: { at: Date | string; as?: 'p' | 'h2' | 'h3'; month?: boolean }) {
   const p = dateParts(at);
   return (
-    <As className="day-cell">
+    <As className={month ? 'day-cell' : 'day-cell day-only'}>
       {p.otherYear && <span className="num">{p.year}年<br /></span>}
       {month && `${p.month}月`}
       <strong>

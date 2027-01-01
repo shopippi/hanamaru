@@ -6,7 +6,7 @@ import {
   Loadable,
   PageHeader,
   Panel,
-  Skeleton,
+  RowsSkeleton,
   Warning,
   fmtDateTime,
   fmtTime,
@@ -65,7 +65,7 @@ function StateText({ state }: { state: State }) {
   return <>{state === 'unset' ? '未設定' : '正常'}</>;
 }
 
-const at = (d: string | null) => (d ? fmtDateTime(d) : '—');
+const at = (d: string | null) => (d ? fmtDateTime(d) : '記録なし');
 
 export function SystemPage() {
   const toast = useToast();
@@ -97,7 +97,7 @@ export function SystemPage() {
           </Button>
         }
       />
-      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
+      <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
         {(s) => (
           <div className="stack-xl">
             {s.attention.length > 0 ? (
@@ -112,7 +112,7 @@ export function SystemPage() {
               <p className="all-clear">
                 <IconCheck size={18} />
                 <span>
-                  要確認の項目はありません <span className="muted nowrap">{fmtDateTime(s.checkedAt)}</span>
+                  問題はありません<wbr /><span className="muted">（{fmtDateTime(s.checkedAt)}時点）</span>
                 </span>
               </p>
             )}

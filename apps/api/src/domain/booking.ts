@@ -286,7 +286,7 @@ async function cancelInTx(
     .set({ status: 'cancelled', cancelKind: kind, cancelledAt: now, cancelledBy: actorId(actor) })
     .where(and(eq(reservations.id, r.id), inArray(reservations.status, ['pending', 'confirmed'])))
     .returning({ id: reservations.id });
-  if (updated.length === 0) throw conflict('この予約はすでに取り消されています');
+  if (updated.length === 0) throw conflict('この予約は、すでにキャンセルされています');
   // 体験の予約がなくなったら、申し込みを「日時が未定」に戻して、決め直せるようにする（TR-01）
   if (r.trialRequestId) {
     await db.update(trialRequests).set({ status: 'new' }).where(and(eq(trialRequests.id, r.trialRequestId), eq(trialRequests.status, 'scheduled')));
@@ -387,12 +387,12 @@ async function bookStudentInTx(db: Db, ctx: Ctx, studentId: string, input: BookI
   const reason = await studentBookingBlocker(db, student, input.startsAt, now, settings);
   if (reason) throw ruleViolation(reason);
   const slot = await findOpenSlot(db, input);
-  if (!slot) throw ruleViolation('この枠は予約できません。ほかの時間を選んでください');
+  if (!slot) throw ruleViolation('この時間は予約できません。ほかの時間を選んでください');
   await assertNoOverlap(db, student.id, slot.startsAt, slot.endsAt);
   await lockTeacher(db, slot.teacherId, slot.roomId);
   // ロックを取ってから、もう一度空きを確かめる
   const again = await findOpenSlot(db, input);
-  if (!again) throw ruleViolation('この枠は先に予約されました。ほかの時間を選んでください');
+  if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました。ほかの時間を選んでください');
   // 承認制のときは仮予約（RS-06）
   return insertReservation(db, student, again, settings.approvalRequired ? 'pending' : 'confirmed', actor);
 }
@@ -401,7 +401,7 @@ async function bookStudentInTx(db: Db, ctx: Ctx, studentId: string, input: BookI
 export async function bookAsStudent(ctx: Ctx, actor: Actor, input: BookInput): Promise<Reservation> {
   const student = await studentForActor(ctx.db, actor, input.studentId);
   // 担当外の講師はサーバー側で拒否する（TC-03）。担当を外した講師も同じ（TC-04）
-  if (!(await isAssigned(ctx.db, student.id, input.teacherId))) throw forbidden('この講師の枠は予約できません');
+  if (!(await isAssigned(ctx.db, student.id, input.teacherId))) throw forbidden('この講師のレッスンは予約できません');
   const r = await ctx.db.transaction((tx) => bookStudentInTx(tx, ctx, student.id, input, actor));
   const d = await describe(ctx.db, r);
   await flush(ctx, [
@@ -444,7 +444,7 @@ export async function cancelPreview(ctx: Ctx, actor: Actor, reservationId: strin
 export async function cancelAsStudent(ctx: Ctx, actor: Actor, reservationId: string): Promise<{ refunded: boolean }> {
   const r = await reservationForStudentActor(ctx.db, actor, reservationId);
   const now = ctx.now();
-  if (r.status === 'cancelled') throw conflict('この予約はすでに取り消されています');
+  if (r.status === 'cancelled') throw conflict('この予約は、すでにキャンセルされています');
   if (r.startsAt <= now) throw ruleViolation('開始時刻を過ぎた予約はキャンセルできません。教室にご連絡ください');
   const settings = await getSettings(ctx.db);
   const late = now.getTime() > cancelDeadlineOf(settings, r.startsAt).getTime();
@@ -466,13 +466,13 @@ export async function changeAsStudent(
 ): Promise<Reservation> {
   const r = await reservationForStudentActor(ctx.db, actor, reservationId);
   const now = ctx.now();
-  if (r.status === 'cancelled') throw conflict('この予約はすでに取り消されています');
+  if (r.status === 'cancelled') throw conflict('この予約は、すでにキャンセルされています');
   const settings = await getSettings(ctx.db);
   if (now > changeDeadlineOf(settings, r.startsAt)) {
     throw ruleViolation(`変更の締切（レッスンの${settings.changeDeadlineHours}時間前）を過ぎています`);
   }
   const student = await loadStudent(ctx.db, r.studentId!);
-  if (!(await isAssigned(ctx.db, student.id, next.teacherId))) throw forbidden('この講師の枠は予約できません');
+  if (!(await isAssigned(ctx.db, student.id, next.teacherId))) throw forbidden('この講師のレッスンは予約できません');
   const created = await ctx.db.transaction(async (tx) => {
     await lockStudent(tx, student.id);
     await cancelInTx(tx, r, 'rescheduled', true, actor, now);
@@ -497,7 +497,7 @@ export async function slotsForStudent(
   changingId?: string,
 ): Promise<(Slot & { cancelDeadline: Date | null })[]> {
   const student = await studentForActor(ctx.db, actor, studentId);
-  if (!(await isAssigned(ctx.db, student.id, teacherId))) throw forbidden('この講師の枠は表示できません');
+  if (!(await isAssigned(ctx.db, student.id, teacherId))) throw forbidden('この講師の空き時間は表示できません');
   const settings = await getSettings(ctx.db);
   const now = ctx.now();
   const earliest = new Date(now.getTime() + settings.reserveDeadlineHours * HOUR_MS);
@@ -602,12 +602,12 @@ export async function bookAsAdmin(
   const reservation = await ctx.db.transaction(async (tx) => {
     await lockStudent(tx, student.id);
     const slot = await findOpenSlot(tx, input);
-    if (!slot) throw ruleViolation('この枠は予約できません（空き時間外か、埋まっています）');
+    if (!slot) throw ruleViolation('この時間は予約できません（講師の空き時間外か、埋まっています）');
     await assertMonthPaid(tx, student.id, slot.startsAt, ctx.now());
     await assertNoOverlap(tx, student.id, slot.startsAt, slot.endsAt);
     await lockTeacher(tx, slot.teacherId, slot.roomId);
     const again = await findOpenSlot(tx, input);
-    if (!again) throw ruleViolation('この枠は先に予約されました');
+    if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました');
     const r = await insertReservation(tx, student, again, 'confirmed', actor);
     await audit(tx, actor, 'reservation.create', 'reservation', r.id, { studentId: student.id, startsAt: r.startsAt });
     return r;

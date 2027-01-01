@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
@@ -14,7 +14,7 @@ import {
   teachers,
   trialRequests,
 } from '../db/schema.js';
-import { addMonths, monthOf, startOfMonth } from '../lib/time.js';
+import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js';
 import { assertAdmin, loadStudent, studentForActor, teacherOfActor } from './access.js';
 import { audit } from './audit.js';
 import { issueInvite, normalizeEmail, type Account } from './auth.js';
@@ -413,12 +413,18 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
       .innerJoin(teachers, eq(teachers.id, studentTeachers.teacherId))
       .where(eq(studentTeachers.studentId, studentId)),
     recordsOf(ctx.db, studentId),
-    ctx.db.select().from(creditLedger).where(eq(creditLedger.studentId, studentId)).orderBy(desc(creditLedger.createdAt)),
+    ctx.db
+      .select({ ...getTableColumns(creditLedger), /** どのレッスンの分か（予約と、その取り消し） */ lessonAt: reservations.startsAt })
+      .from(creditLedger)
+      .leftJoin(reservations, eq(reservations.id, creditLedger.reservationId))
+      .where(eq(creditLedger.studentId, studentId))
+      .orderBy(desc(creditLedger.createdAt)),
     ctx.db.select().from(payments).where(eq(payments.studentId, studentId)).orderBy(desc(payments.createdAt)),
     s.courseId ? ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : Promise.resolve([]),
   ]);
   const thisMonth = monthOf(ctx.now());
   const nextMonth = startOfMonth(addMonths(thisMonth, 1));
+  const { graceDays } = await getSettings(ctx.db);
   const later = await ctx.db
     .select({ startsAt: reservations.startsAt })
     .from(reservations)
@@ -439,7 +445,9 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
       }),
     ),
     /** 月謝が未払いのまま猶予を過ぎている月。この月には予約を入れられない（PY-10） */
-    unpaidMonths: await unpaidMonths(ctx.db, s.id, ctx.now(), (await getSettings(ctx.db)).graceDays),
+    unpaidMonths: await unpaidMonths(ctx.db, s.id, ctx.now(), graceDays),
+    /** 今月分の月謝の猶予の最後の日。過ぎてから在籍中にすると、入金の記録まで今月の予約を入れられない（PY-10） */
+    graceUntil: dateOf(new Date(startOfMonth(thisMonth).getTime() + graceDays * DAY_MS - 1)),
     /** この生徒の月謝（PY-14）。コースが未設定なら null */
     monthlyAmount: await monthlyAmountOf(ctx.db, s),
     accountEmail: account?.email ?? null,
@@ -474,12 +482,12 @@ export async function studentDetailForTeacher(ctx: Ctx, actor: Actor, studentId:
 export async function studentsOfTeacher(ctx: Ctx, actor: Actor) {
   const teacher = await teacherOfActor(ctx.db, actor);
   if (!teacher) throw forbidden();
-  return ctx.db
+  const rows = await ctx.db
     .select({ id: students.id, name: students.name, status: students.status })
     .from(studentTeachers)
     .innerJoin(students, eq(students.id, studentTeachers.studentId))
-    .where(and(eq(studentTeachers.teacherId, teacher.id), inArray(students.status, ['trial', 'enrolling', 'active', 'suspended'])))
-    .orderBy(asc(students.name));
+    .where(and(eq(studentTeachers.teacherId, teacher.id), inArray(students.status, ['trial', 'enrolling', 'active', 'suspended'])));
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 }
 
 // --- レッスン記録（SR-04、SR-05） ------------------------------------------------

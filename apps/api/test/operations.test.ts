@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { availabilityRules, chargeItems, charges, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
 import { createCharge, createCourse, expireUnpaid, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
 import { bookAsAdmin, bookAsStudent, createSeries, decidePending, previewSeries, slotsForStudent } from '../src/domain/booking.js';
+import { issueInvite } from '../src/domain/auth.js';
 import { balance } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
 import { changeStudentStatus, listStudents, studentDetailForAdmin, updateStudent } from '../src/domain/people.js';
@@ -354,5 +355,33 @@ describe('生徒に見せる文', () => {
     const closed = f.mail.sent.filter((m) => m.to === rejected.to).at(-1)!;
     expect(closed.subject).toContain('キャンセル');
     expect(closed.text).toContain('ご迷惑をおかけし申し訳ありません');
+  });
+});
+
+describe('管理の画面に出す情報', () => {
+  test('OP-04 回数の履歴に、どのレッスンの分かが入っている', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, '15:00') });
+    const d = await studentDetailForAdmin(f.ctx, f.admin, s.id);
+    expect(d.creditLedger.find((l) => l.reason === 'consume')!.lessonAt).toEqual(jst(WED, '15:00'));
+    expect(d.creditLedger.find((l) => l.delta === 2)!.lessonAt).toBeNull();
+    // 猶予の最後の日（初期設定は7日）
+    expect(d.graceUntil).toBe('2026-10-07');
+  });
+});
+
+describe('AU-03 招待・再設定のリンク', () => {
+  test('使えるかどうかを、入力の前に確かめられる。期限が切れたら使えない', async () => {
+    const f = await setupHttp();
+    const { account } = await f.mkStudent('太郎');
+    const token = await issueInvite(f.ctx, account);
+    const b = f.browser('student');
+    const usable = async (t: string) => (await b.post('/auth/password/check', { token: t })).data.usable;
+    expect(await usable(token)).toBe(true);
+    expect(await usable('ちがう')).toBe(false);
+    f.clock.now = new Date(f.clock.now.getTime() + 60 * 24 * 3600_000);
+    expect(await usable(token)).toBe(false);
   });
 });
