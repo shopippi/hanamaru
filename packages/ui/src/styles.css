@@ -189,7 +189,8 @@ legend {
 
 /* --- 並べ方 --------------------------------------------------------------- */
 
-.stack > * + * {
+.stack > * + *,
+.stack > * + .list.ruled {
   margin-top: var(--s4);
 }
 .stack-sm > * + * {
@@ -2289,6 +2290,12 @@ details[open] > summary::after {
   gap: var(--s6);
   align-items: start;
 }
+/* マスに言葉のまま書ける幅があれば、略し方の説明はいらない */
+@container cal-area (min-width: 620px) {
+  .cal-area .cal-legend {
+    display: none;
+  }
+}
 @container cal-area (min-width: 860px) {
   .cal-layout {
     grid-template-columns: minmax(0, 1fr) 320px;
@@ -2306,7 +2313,8 @@ details[open] > summary::after {
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
-.window-row {
+.window-row,
+.rule-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2317,13 +2325,32 @@ details[open] > summary::after {
   width: auto;
 }
 .rule-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s4) 0;
+  padding: var(--s3) 0;
 }
 .rule-row + .rule-row {
   border-top: 1px solid var(--rule-soft);
+}
+/* 開始〜終了は途中で折り返さない */
+.time-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.time-pair .input {
+  min-width: 0;
+  padding: 0 10px;
+}
+.window-row .type,
+.rule-row .type {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 24rem;
+}
+@media (max-width: 599px) {
+  .time-pair input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
 }
 
 /* --- 番号の付いた「次にすること」 ------------------------------------------------------ */
@@ -2479,4 +2506,22 @@ details[open] > summary::after {
   .stamp-mark {
     forced-color-adjust: none;
   }
+}
+
+/* --- 講師の画面 ---------------------------------------------------------------- */
+
+.list.ruled {
+  border-top: 2px solid var(--accent);
+  border-bottom: 1px solid var(--rule);
+}
+.review-author {
+  color: var(--ink);
+  font-size: var(--t-base);
+}
+/* 前回の記録は、書く欄と見分けられるように地の色だけ変える */
+.last-record {
+  background: var(--wash);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding: var(--s3) var(--s4);
 }

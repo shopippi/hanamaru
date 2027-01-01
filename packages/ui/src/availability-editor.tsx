@@ -170,7 +170,6 @@ function WeeklyEditor({
               {current.length === 0 && <Empty message="空き時間はまだありません" />}
               {current.map((r, i) => (
                 <div key={i} className="rule-row">
-                  <div className="row">
                     <label className="visually-hidden" htmlFor={`wd-${i}`}>
                       曜日
                     </label>
@@ -181,6 +180,7 @@ function WeeklyEditor({
                         </option>
                       ))}
                     </select>
+                    <span className="time-pair">
                     <label className="visually-hidden" htmlFor={`st-${i}`}>
                       開始
                     </label>
@@ -190,12 +190,11 @@ function WeeklyEditor({
                       終了
                     </label>
                     <input id={`et-${i}`} type="time" step={900} className="input inline" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
-                  </div>
-                  <div className="row">
+                    </span>
                     <label className="visually-hidden" htmlFor={`lt-${i}`}>
                       レッスン種別
                     </label>
-                    <select id={`lt-${i}`} className="select inline" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
+                    <select id={`lt-${i}`} className="select inline type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
                       {types.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name}
@@ -209,10 +208,9 @@ function WeeklyEditor({
                       </label>
                     )}
                     {!allowTrial && r.forTrial && <span className="badge">体験専用</span>}
-                    <Button variant="quiet" onClick={() => setRules(current.filter((_, j) => j !== i))}>
+                    <Button variant="quiet" aria-label={`${WEEKDAY_LABELS[r.weekday]}曜日 ${r.startTime}からの時間帯を削除`} onClick={() => setRules(current.filter((_, j) => j !== i))}>
                       削除
                     </Button>
-                  </div>
                 </div>
               ))}
             </Panel>
@@ -263,10 +261,12 @@ function DayWindowRows({
     <div className="stack-sm">
       {windows.map((w, i) => (
         <div key={i} className="window-row">
-          <input aria-label={`時間帯${i + 1}の開始`} type="time" step={900} className="input" value={w.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
-          <span>〜</span>
-          <input aria-label={`時間帯${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
-          <select aria-label={`時間帯${i + 1}のレッスン種別`} className="select" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
+          <span className="time-pair">
+            <input aria-label={`時間帯${i + 1}の開始`} type="time" step={900} className="input" value={w.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
+            <span>〜</span>
+            <input aria-label={`時間帯${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+          </span>
+          <select aria-label={`時間帯${i + 1}のレッスン種別`} className="select type" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
             {types.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}

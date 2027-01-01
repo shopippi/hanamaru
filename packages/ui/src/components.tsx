@@ -442,13 +442,18 @@ export function Row({ id, title, children }: { id: string; title: ReactNode; chi
 }
 
 /** 一覧の左に置く日付のマス。今年でなければ年も出す */
-export function DayCell({ at, as: As = 'p' }: { at: Date | string; as?: 'p' | 'h2' | 'h3' }) {
+export function DayCell({ at, as: As = 'p', month = true }: { at: Date | string; as?: 'p' | 'h2' | 'h3'; month?: boolean }) {
   const p = dateParts(at);
   return (
     <As className="day-cell">
       {p.otherYear && <span className="num">{p.year}年<br /></span>}
-      {p.month}月<strong>{p.day}</strong>
+      {month && `${p.month}月`}
+      <strong>
+        {p.day}
+        {!month && <span className="visually-hidden">日</span>}
+      </strong>
       {p.weekday}
+      <span className={month ? undefined : 'visually-hidden'}>曜</span>
     </As>
   );
 }

@@ -104,7 +104,7 @@ export function ProfileEditor({
   save,
   savePhoto,
   deletePhoto,
-  title = 'プロフィール',
+  title,
   description,
 }: {
   load: () => Promise<TeacherProfileData>;
@@ -132,7 +132,7 @@ function ProfileForm({
   onChanged,
 }: {
   initial: TeacherProfileData;
-  title: string;
+  title?: string;
   description?: string;
   save: (input: { instruments: string[]; career: string; message: string }) => Promise<TeacherProfileData>;
   savePhoto: (upload: PhotoUpload) => Promise<TeacherProfileData>;

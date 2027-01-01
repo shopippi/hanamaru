@@ -1,122 +1,109 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Button,
-  Empty,
-  IconCalendar,
-  IconChevronLeft,
-  IconChevronRight,
-  Loadable,
-  PageHeader,
-  Skeleton,
-  addDaysKey,
-  dateKey,
-  fmtDateKey,
-  fmtTime,
-  fmtTimeRange,
-  useLoad,
-  weekdayOfKey,
-} from '@hanamaru/ui';
+import { DayCell, IconChevronLeft, IconChevronRight, Loadable, Skeleton, addDaysKey, dateKey, fmtDateKey, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
 
-// 担当レッスン一覧（4.1）。1週間ずつ表示し、ここからレッスン記録を書く（SR-04）
+// 担当レッスン一覧（4.1）。1週間を7日とも並べ、終わったレッスンの記録をここから書く（SR-04）
 
 const mondayOf = (key: string) => addDaysKey(key, -((weekdayOfKey(key) + 6) % 7));
+/** 「1月18日」。曜日は日付のマスに出るので省く */
+const fmtDay = (key: string) => fmtDateKey(key).replace(/（.*/, '');
+
+function WeekSkeleton() {
+  return (
+    <div className="days" aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+        <div key={i} className="day">
+          <div className="day-cell" style={{ minHeight: 72 }} />
+          <div className="day-body">
+            <Skeleton lines={2} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 記録への入り口。終わってまだ書いていないレッスンだけを、目立つボタンにする */
+function RecordLink({ lesson }: { lesson: Lesson }) {
+  const now = new Date();
+  const waiting = !lesson.hasRecord && new Date(lesson.endsAt) <= now;
+  // まだ始まっていないレッスンには出さない
+  if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
+  return (
+    <Link className={waiting ? 'btn btn-secondary' : 'link-btn'} to={`/lessons/${lesson.id}/record`}>
+      {lesson.hasRecord ? '記録を直す' : '記録を書く'}
+      <span className="visually-hidden">（{lesson.studentName}）</span>
+    </Link>
+  );
+}
 
 export function Lessons() {
-  const [week, setWeek] = useState(() => mondayOf(dateKey(new Date())));
+  const today = dateKey(new Date());
+  const thisWeek = mondayOf(today);
+  const [week, setWeek] = useState(thisWeek);
   const to = addDaysKey(week, 6);
   const { state, reload } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week]);
 
-  const thisWeek = mondayOf(dateKey(new Date()));
   return (
-    <div>
-      <PageHeader title="担当レッスン" description="レッスンが終わったら、ここから記録を書きます。" />
-      <div className="stack">
+    <div className="stack">
+      <h1>担当レッスン</h1>
+      <div>
         <div className="week-nav">
-          <Button variant="secondary" className="btn-icon" onClick={() => setWeek(addDaysKey(week, -7))} aria-label="前の週">
+          <button type="button" className="btn btn-icon" onClick={() => setWeek(addDaysKey(week, -7))} aria-label="前の週">
             <IconChevronLeft />
-          </Button>
-          <p className="week-nav-label">
-            <strong className="num">
-              {fmtDateKey(week)}〜{fmtDateKey(to)}
-            </strong>
-            {week === thisWeek && <span className="badge badge-muted">今週</span>}
-          </p>
-          <Button variant="secondary" className="btn-icon" onClick={() => setWeek(addDaysKey(week, 7))} aria-label="次の週">
+          </button>
+          <h2 className="week-nav-label" aria-live="polite">
+            {fmtDay(week)}〜{to.slice(0, 7) === week.slice(0, 7) ? `${Number(to.slice(8))}日` : fmtDay(to)}
+          </h2>
+          <button type="button" className="btn btn-icon" onClick={() => setWeek(addDaysKey(week, 7))} aria-label="次の週">
             <IconChevronRight />
-          </Button>
+          </button>
         </div>
-        <Loadable
-          state={state}
-          reload={reload}
-          skeleton={
-            <div className="panel">
-              <ul className="list">
-                {[0, 1, 2, 3].map((i) => (
-                  <li key={i}>
-                    <Skeleton lines={2} />
+        <Loadable state={state} reload={reload} skeleton={<WeekSkeleton />}>
+          {(lessons) => (
+            <ul className="days">
+              {Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).map((day) => {
+                const ls = lessons.filter((l) => dateKey(l.startsAt) === day);
+                return (
+                  <li key={day} className={['day', day === today ? 'today' : '', ls.length === 0 ? 'none' : ''].join(' ').trim()}>
+                    <DayCell at={`${day}T12:00:00+09:00`} month={false} />
+                    {ls.length === 0 ? (
+                      <p className="day-body">レッスンなし</p>
+                    ) : (
+                      <div className="day-body">
+                        <ul className="list">
+                          {ls.map((l) => (
+                            <li key={l.id} className="list-row">
+                              <span className="list-row-main">
+                                <span className="num">{fmtTimeRange(l.startsAt, l.endsAt)}</span>
+                                <span className="list-title">
+                                  {l.studentId ? <Link to={`/students/${l.studentId}`}>{l.studentName}</Link> : '体験レッスン'}
+                                  {l.status === 'pending' && ' '}
+                                  {l.status === 'pending' && <span className="badge-strong">仮予約</span>}
+                                </span>
+                                <span className="list-meta">{l.lessonTypeName}</span>
+                              </span>
+                              {l.studentId && l.status !== 'pending' && <RecordLink lesson={l} />}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </li>
-                ))}
-              </ul>
-            </div>
-          }
-        >
-          {(lessons) => {
-            if (lessons.length === 0)
-              return (
-                <div className="panel">
-                  <Empty
-                    icon={<IconCalendar />}
-                    message="この週の担当レッスンはありません"
-                    action={
-                      <Link className="btn btn-secondary" to="/availability">
-                        空き時間を確認する
-                      </Link>
-                    }
-                  />
-                </div>
-              );
-            const days = new Map<string, Lesson[]>();
-            for (const l of lessons) days.set(dateKey(l.startsAt), [...(days.get(dateKey(l.startsAt)) ?? []), l]);
-            return (
-              <div className="stack">
-                {[...days].map(([day, ls]) => (
-                  <section key={day} className="panel" aria-label={fmtDateKey(day)}>
-                    <h2 className="day-heading">
-                      {fmtDateKey(day)}
-                      <span className="badge badge-muted">{ls.length}件</span>
-                    </h2>
-                    <ul className="list">
-                      {ls.map((l) => (
-                        <li key={l.id} className="list-row">
-                          <span className="time-cell num">
-                            <strong>{fmtTime(l.startsAt)}</strong>
-                            <span className="small muted">{fmtTimeRange(l.startsAt, l.endsAt).split('〜')[1]}まで</span>
-                          </span>
-                          <span className="list-row-main">
-                            <span className="list-title">{l.studentId ? <Link to={`/students/${l.studentId}`}>{l.studentName}</Link> : '体験レッスン'}</span>
-                            <span className="list-meta">
-                              {l.lessonTypeName}
-                              {l.online && <span className="badge" style={{ marginLeft: 8 }}>オンライン</span>}
-                              {l.status === 'pending' && <span className="badge badge-strong" style={{ marginLeft: 8 }}>仮予約</span>}
-                            </span>
-                          </span>
-                          {l.studentId && (
-                            <Link className={`btn ${l.hasRecord ? 'btn-quiet' : 'btn-secondary'}`} to={`/lessons/${l.id}/record`}>
-                              {l.hasRecord ? '記録を直す' : '記録を書く'}
-                            </Link>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </div>
-            );
-          }}
+                );
+              })}
+            </ul>
+          )}
         </Loadable>
       </div>
+      {week !== thisWeek && (
+        <p>
+          <button type="button" className="link-btn" onClick={() => setWeek(thisWeek)}>
+            今週へ戻る
+          </button>
+        </p>
+      )}
     </div>
   );
 }

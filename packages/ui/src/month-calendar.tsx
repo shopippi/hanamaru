@@ -58,6 +58,7 @@ export function MonthCalendar({
 }) {
   const dates = datesOfMonth(month);
   const lead = weekdayOfKey(dates[0]!);
+  const tail = (7 - ((lead + dates.length) % 7)) % 7;
   return (
     <div className="cal">
       <div className="cal-head">
@@ -97,6 +98,9 @@ export function MonthCalendar({
             </button>
           );
         })}
+        {Array.from({ length: tail }, (_, i) => (
+          <span key={`tail-${i}`} aria-hidden="true" />
+        ))}
       </div>
     </div>
   );

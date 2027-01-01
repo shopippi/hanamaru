@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Button, IconHistory, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, fmtDateTime, useLoad, useToast } from '@hanamaru/ui';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useLoad, useToast } from '@hanamaru/ui';
 import { api, type Lesson, type StudentDetail } from '../api.js';
 
 // レッスン記録の入力（SR-04）。その回の内容と、どこまで進んだか
@@ -15,8 +15,12 @@ export function Record() {
     return [lesson, await api.get<StudentDetail>(`/students/${lesson.studentId}`)] as const;
   }, [id]);
   return (
-    <div>
-      <PageHeader title="レッスン記録" description="その回の内容と、どこまで進んだかを残します。教室と担当講師が読めます。" />
+    <div className="page-narrow">
+      <PageHeader
+        title="レッスン記録"
+        description="教室と、この生徒の担当講師が読めます。生徒には見えません。"
+        back={{ to: '/', label: '担当レッスン', as: ({ to, className, children }) => <Link to={to} className={className}>{children}</Link> }}
+      />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
         {([lesson, s]) => (
           <RecordForm
@@ -48,6 +52,7 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
     if (pending) return;
     if (!content.trim()) {
       setErrors({ content: 'レッスンの内容を入力してください' });
+      focusFirstError();
       return;
     }
     setPending(true);
@@ -57,7 +62,8 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
       onSaved();
     } catch (err) {
       setErrors(fieldErrors(err));
-      setError(err instanceof Error ? err.message : '保存できませんでした');
+      focusFirstError();
+      setError(err instanceof Error ? err.message : '記録を保存できませんでした。もう一度お試しください');
     } finally {
       setPending(false);
     }
@@ -76,22 +82,20 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
         </div>
       </dl>
       {last && (
-        <div className="notice" role="note">
-          <span className="notice-icon" aria-hidden="true">
-            <IconHistory />
-          </span>
-          <div className="notice-body">
-            <strong>
-              前回（{fmtDateTime(last.startsAt)}・{last.teacherName}）
-            </strong>
-            <p style={{ whiteSpace: 'pre-wrap' }}>{last.content}</p>
-            {last.progress && <p className="small secondary">進み具合: {last.progress}</p>}
-          </div>
-        </div>
+        <section className="last-record" aria-labelledby="last-title">
+          <h2 id="last-title" className="field-label">
+            前回の記録
+          </h2>
+          <p className="small muted num">
+            {fmtDateTime(last.startsAt)}・{last.teacherName}
+          </p>
+          <p className="pre">{last.content}</p>
+          {last.progress && <p className="small">進み具合: {last.progress}</p>}
+        </section>
       )}
       {error && <Warning title={error} />}
       <TextArea label="その回の内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
-      <TextArea label="どこまで進んだか" value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
+      <TextArea label="どこまで進んだか" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
       <Button type="submit" block pending={pending}>
         保存する
       </Button>

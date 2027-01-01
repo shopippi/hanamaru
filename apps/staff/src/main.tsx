@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
-import { LoginPage, ResetRequestPage, SetPasswordPage, ToastProvider } from '@hanamaru/ui';
+import { LoginPage, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
 import { api } from './api.js';
 import { Layout } from './layout.js';
 import { Availability } from './pages/Availability.js';
@@ -17,8 +17,11 @@ import { StudentPage, Students } from './pages/Students.js';
 function Login() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  return <LoginPage api={api} title="講師ログイン" onLoggedIn={() => navigate(params.get('next') ?? '/', { replace: true })} />;
+  return <LoginPage api={api} title="講師ログイン" portal="講師" onLoggedIn={() => navigate(params.get('next') ?? '/', { replace: true })} />;
 }
+
+// 端末の文字サイズの設定に合わせる（MB-09）
+followDeviceTextSize();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

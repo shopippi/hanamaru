@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendar, IconClock, IconInbox, IconLogout, IconUser, IconUsers, LogoMark, OfflineBanner, useAction, useLoad } from '@hanamaru/ui';
+import { IconCalendar, IconClock, IconInbox, IconLogout, IconUser, IconUsers, LogoMark, OfflineBanner, PortalTag, useAction, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
 
 const TABS = [
@@ -32,22 +32,34 @@ export function Layout() {
       <header className="appbar">
         <div className="appbar-inner">
           <a className="brand" href="/">
-            <LogoMark size={26} />
-            <span>
-              はなまる音楽教室<span className="brand-sub">講師</span>
-            </span>
+            <LogoMark />
+            <span>はなまる音楽教室</span>
+            <PortalTag>講師</PortalTag>
           </a>
-          <Link className="btn btn-ghost btn-icon" to="/profile" aria-label="プロフィール" title="プロフィール" aria-current={pathname === '/profile' ? 'page' : undefined}>
+          <nav className="tabbar" aria-label="メインメニュー">
+            <ul>
+              {TABS.map(({ to, label, icon: Icon, end }) => (
+                <li key={to}>
+                  <NavLink to={to} end={end}>
+                    <Icon size={22} />
+                    <span className="tab-label">
+                      {label}
+                      {to === '/reviews' && unreadCount > 0 && (
+                        <>
+                          <span className="tab-dot" aria-hidden="true" />
+                          <span className="visually-hidden">（未確認 {unreadCount}件）</span>
+                        </>
+                      )}
+                    </span>
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <Link className="btn btn-icon appbar-end" to="/profile" aria-label="プロフィール" title="プロフィール" aria-current={pathname === '/profile' ? 'page' : undefined}>
             <IconUser />
           </Link>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="ログアウト"
-            title="ログアウト"
-            onClick={() => void logout.run()}
-            disabled={logout.pending}
-          >
+          <button type="button" className="btn btn-icon appbar-end" aria-label="ログアウト" title="ログアウト" onClick={() => void logout.run()} disabled={logout.pending}>
             <IconLogout />
           </button>
         </div>
@@ -58,24 +70,6 @@ export function Layout() {
           <Outlet />
         </div>
       </main>
-      <nav className="tabbar" aria-label="メインメニュー">
-        <ul>
-          {TABS.map(({ to, label, icon: Icon, end }) => (
-            <li key={to}>
-              <NavLink to={to} end={end}>
-                <Icon size={22} />
-                {label}
-                {to === '/reviews' && unreadCount > 0 && (
-                  <>
-                    <span className="tab-dot" aria-hidden="true" />
-                    <span className="visually-hidden">（未確認 {unreadCount}件）</span>
-                  </>
-                )}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
     </div>
   );
 }
