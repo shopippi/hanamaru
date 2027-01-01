@@ -74,7 +74,7 @@ function Detail({ s }: { s: StudentDetail }) {
         title={s.name}
         back={{ to: '/students', label: '担当生徒', as: ({ to, className, children }) => <Link to={to} className={className}>{children}</Link> }}
       />
-      <div className="detail-cols">
+      <div className="detail-cols records-wide">
         <div className="stack-xl side">
         <dl className="summary">
           <div>

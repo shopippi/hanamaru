@@ -247,7 +247,7 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
   }
   if (target === 'withdrawn' || target === 'suspended') {
     return [
-      `${next}からです。今月末までは予約でき、返金はしません。`,
+      `${STUDENT_STATUS_LABEL[target]!.replace(/中$/, '')}は${next}からです。今月末までは予約できます。返金はしません。`,
       `${next}から課金を止めます。${target === 'withdrawn' ? 'ログインもできなくなります。' : '休会中は予約できません。'}`,
       d.laterReservations > 0 ? `${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。` : `${next}以降の予約は入っていません。`,
     ];
@@ -700,7 +700,7 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
           </thead>
           <tbody>
             {d.payments.map((p) => (
-              <tr key={p.id} role="row">
+              <tr key={p.id} role="row" className="inline">
                 <td role="cell" data-m="title" className="short">
                   {p.month && `${fmtMonth(p.month)}の`}
                   {KIND[p.kind]}

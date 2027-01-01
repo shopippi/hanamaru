@@ -116,8 +116,11 @@ function LessonSheet({ h }: { h: HomeData }) {
       <div className="sheet-count">
         <p className="big-number num">
           <small>あと</small>
-          {h.remaining}
-          <small>回{h.remaining > 0 && !h.blocker && <span className="big-tail">予約できます</span>}</small>
+          <span>
+            {h.remaining}
+            <small>回</small>
+          </span>
+          {h.remaining > 0 && !h.blocker && <small className="big-tail">予約できます</small>}
         </p>
         {(h.carried > 0 || h.carriesOver) && (
           <p className="sheet-note">
@@ -144,7 +147,7 @@ function LessonSheet({ h }: { h: HomeData }) {
               <span className="stamp-date num">
                 {d.day}日<small>{d.weekday}</small>
               </span>
-              <span className="stamp-mark">{kind === 'done' ? <LogoMark /> : kind === 'booked' ? fmtTime(l.startsAt) : null}</span>
+              <span className="stamp-mark">{kind === 'done' ? <LogoMark /> : kind === 'booked' ? <ClockText at={l.startsAt} /> : null}</span>
               <span className="stamp-text">{MARK_TEXT[l.mark]}</span>
             </li>
           );
@@ -171,6 +174,17 @@ function LessonSheet({ h }: { h: HomeData }) {
 }
 
 // --- 画面 ---------------------------------------------------------------------
+
+/** まるの中の時刻。文字を大きくしていて入らないときは「:」の後ろで折り返す */
+function ClockText({ at }: { at: string }) {
+  const [h, m] = fmtTime(at).split(':');
+  return (
+    <span>
+      {h}:<wbr />
+      {m}
+    </span>
+  );
+}
 
 export function Home() {
   const { current } = useStudent();

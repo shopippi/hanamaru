@@ -819,8 +819,9 @@ legend {
 }
 .big-number {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  gap: 0 6px;
   font-size: 3.75rem;
   font-weight: 700;
   line-height: 1.12;
@@ -828,8 +829,7 @@ legend {
   color: var(--accent);
   white-space: nowrap;
 }
-.big-tail {
-  margin-left: 0.5em;
+.big-number .big-tail {
   font-size: var(--t-md);
   color: var(--ink);
 }
@@ -879,7 +879,9 @@ legend {
   font-weight: 400;
 }
 .stamp-mark {
+  /* 時刻は、文字を大きくしていて入らないときだけ「:」の後ろで折り返す */
   white-space: nowrap;
+  line-height: 1.15;
   display: grid;
   place-items: center;
   width: min(52px, 90%);
@@ -1480,7 +1482,6 @@ a.list-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--s5);
-  margin-bottom: -4px;
 }
 .reservation-actions .link-btn {
   margin: 0;
@@ -1620,21 +1621,21 @@ table.table {
     text-align: right;
   }
   /* 操作のある行。1行目に名前と金額、2行目に残りと操作。入りきらなければ折り返す */
-  .table.rows-sm tr:has(> td[data-m='action']) {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
   }
-  .table.rows-sm tr:has(> td[data-m='action'])::before {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline)::before {
     content: '';
     order: -1;
     flex: 0 0 100%;
   }
-  .table.rows-sm tr:has(> td[data-m='action']) > td[data-m='title'] {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='title'] {
     order: -2;
     flex: 1 1 60%;
   }
-  .table.rows-sm tr:has(> td[data-m='action']) > td[data-m='end'] {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='end'] {
     order: -2;
   }
   .table.rows-sm td[data-m='action'] {
@@ -2789,28 +2790,22 @@ fieldset {
   min-width: 7.5em;
 }
 @media (max-width: 599px) {
-  .list > .res-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0 var(--s2);
-  }
   .res-row .time-cell {
     min-width: 0;
   }
   .res-row > .list-row-main {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    order: 3;
+    flex: 1 0 100%;
   }
   .res-row > .res-actions {
-    grid-row: 1;
-    grid-column: 2;
+    order: 2;
+    margin-left: auto;
   }
   /* ボタンが2つ以上並ぶとき（出欠と取り消し）は、名前の下に置く */
   .res-row > .res-actions:has(> :nth-child(2)) {
-    grid-column: 1 / -1;
-    grid-row: 3;
+    order: 4;
+    flex: 1 0 100%;
     justify-content: space-between;
-    padding-top: var(--s1);
   }
 }
 .link-btn.quiet {
@@ -2823,6 +2818,12 @@ fieldset {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
+}
+/* 種類の名前が長いときは、ボタンの中で折り返す */
+.slot-buttons .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
 }
 .filters {
   gap: var(--s1) var(--s5);
@@ -2867,6 +2868,12 @@ fieldset {
   line-height: 1.2;
 }
 /* 確認の窓で「何が起きるか」を並べる */
+.summary + .effects {
+  margin-top: var(--s4);
+}
+.todo-list + p {
+  margin-top: var(--s2);
+}
 .effects {
   display: grid;
   gap: var(--s2);
@@ -2894,6 +2901,12 @@ fieldset {
 }
 .regular {
   font-weight: 400;
+}
+/* 講師の「生徒の詳細」。長い文の入るレッスン記録のほうを広くする */
+@media (min-width: 1000px) {
+  .detail-cols.records-wide {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
 }
 /* 担当生徒。広い画面では2列 */
 @media (min-width: 760px) {

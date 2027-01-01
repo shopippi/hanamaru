@@ -63,6 +63,13 @@ const SCREENS: Screen[] = [
   ['管理 予約', MANAGE, '/calendar', 'admin'],
   ['管理 代理予約', MANAGE, '/calendar', 'admin', click('button', '代理予約')],
   ['管理 繰り返し予約', MANAGE, '/calendar', 'admin', click('button', '繰り返し予約')],
+  ['管理 代理予約の確認', MANAGE, '/calendar', 'admin', async (p) => {
+    await click('button', '代理予約')(p);
+    await p.getByLabel('生徒', { exact: true }).selectOption({ label: '山田 はな太郎' });
+    await p.getByLabel('担当講師').selectOption({ index: 1 });
+    await p.getByLabel('日付').fill('2027-01-26');
+    await p.locator('.slot-buttons button').first().click();
+  }],
   ['管理 予約の取り消し', MANAGE, '/calendar', 'admin', click('button', '取り消す')],
   ['管理 生徒', MANAGE, '/students', 'admin'],
   ['管理 生徒の登録', MANAGE, '/students', 'admin', async (p) => (await click('button', '生徒を登録')(p), await click('button', /^登録して招待/)(p))],
@@ -70,6 +77,9 @@ const SCREENS: Screen[] = [
   ['管理 生徒の詳細', MANAGE, '/students', 'admin', async (p) => (await student(p), await p.locator('summary').first().click())],
   ['管理 基本情報の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '編集する')(p))],
   ['管理 回数の調整', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '回数を調整する')(p))],
+  ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await p.getByLabel('新しい状態').selectOption('suspended'), await click('button', '状態を変える')(p))],
+  ['管理 コース変更の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '編集する')(p), await p.getByLabel('月額コース').selectOption({ index: 1 }), await p.getByLabel('支払い方法').selectOption('cash'), await click('button', '保存する')(p))],
+  ['管理 生徒の現金の記録', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '現金で受け取った')(p))],
   ['管理 承認待ち', MANAGE, '/students?pending=1', 'admin', (p) => p.locator('tbody a').first().click()],
   ['管理 入金', MANAGE, '/payments', 'admin', (p) => p.locator('summary').click()],
   ['管理 現金の記録', MANAGE, '/payments', 'admin', click('button', '現金で入金済み')],
@@ -77,9 +87,11 @@ const SCREENS: Screen[] = [
   ['管理 請求を作る', MANAGE, '/charges', 'admin', click('button', '請求を作る')],
   ['管理 料金', MANAGE, '/pricing', 'admin'],
   ['管理 入会セットの追加', MANAGE, '/pricing', 'admin', click('button', '入会セットを追加')],
+  ['管理 料金の改定', MANAGE, '/pricing', 'admin', async (p) => (await click('button', /改定/)(p), await p.getByRole('dialog').getByText('今の生徒にも').click())],
   ['管理 体験', MANAGE, '/trials', 'admin', click('button', '日時を決める')],
   ['管理 受付日', MANAGE, '/school-hours', 'admin', (p) => p.locator('.cal-day:enabled').nth(3).click()],
   ['管理 休講', MANAGE, '/closures', 'admin', (p) => p.getByLabel('終日').uncheck()],
+  ['管理 休講の確認', MANAGE, '/closures', 'admin', async (p) => (await p.getByLabel('日付').fill('2027-01-25'), await p.getByRole('main').getByRole('button', { name: '休講にする' }).first().click(), await p.getByText('予約が取り消されます').waitFor())],
   ['管理 設定', MANAGE, '/settings', 'admin', async (p) => (await p.locator('summary').click(), await p.getByLabel('予約の締切').fill('12'))],
   ['管理 操作記録', MANAGE, '/audit', 'admin'],
   ['管理 システム', MANAGE, '/system', 'admin', (p) => p.locator('summary').click()],
