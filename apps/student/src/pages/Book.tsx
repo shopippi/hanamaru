@@ -158,7 +158,7 @@ export function Book() {
   const preferred = modeChoice ?? (original?.online ? 'online' : 'inPerson');
   const mode = hasOnline && !hasInPerson ? 'online' : !hasOnline ? 'inPerson' : preferred;
 
-  // 講師が何種類か教えているときは、先にレッスンを選ぶ。表のまるが何のレッスンか、押す前に分かるように
+  // 講師が何種類か教えているときは、先にレッスンを選ぶ。表の時刻が何のレッスンか、押す前に分かるように
   const typeName = (id: string) => base.data?.[1].find((t) => t.id === id)?.name ?? '';
   const modeSlots = allSlots.filter((s) => (mode === 'online') === onlineTypes.has(s.lessonTypeId));
   const typeIds = [...new Set(modeSlots.map((s) => s.lessonTypeId))].sort((a, b) => typeName(a).localeCompare(typeName(b), 'ja'));

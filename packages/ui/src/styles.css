@@ -2765,6 +2765,9 @@ fieldset {
   line-height: 1.2;
 }
 /* 確認の窓で「何が起きるか」を並べる */
+.dialog .summary + p {
+  margin-top: var(--s4);
+}
 .summary + .effects {
   margin-top: var(--s4);
 }

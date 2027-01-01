@@ -51,7 +51,7 @@ export async function runJobs() {
 }
 
 /**
- * 予約の時間割で、空いている枠（押せるまる）を選ぶ。その日に nth+1 個以上の空きがある日の、nth 番目の枠を返す。
+ * 予約の時間割で、空いている枠（押せる時刻）を選ぶ。その日に nth+1 個以上の空きがある日の、nth 番目の枠を返す。
  * skipDays 日ぶんの空いている日を飛ばす（締切の近い日を避けるとき）。見つからなければ次の週へ進む。
  */
 export async function findSlot(page: Page, { nth = 0, skipDays = 0 } = {}) {
