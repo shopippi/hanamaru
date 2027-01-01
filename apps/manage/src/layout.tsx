@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, LogoMark, OfflineBanner, PortalTag, useAction } from '@hanamaru/ui';
+import { Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, Wordmark, OfflineBanner, PortalTag, useAction } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 管理画面（manage.hanamarumusic.com）。手前に Cloudflare Access を置く（URL-02）
@@ -41,8 +41,7 @@ const TABS = [
 function Brand() {
   return (
     <a className="brand" href="/">
-      <LogoMark />
-      <span>はなまる音楽教室</span>
+      <Wordmark />
       <PortalTag>管理</PortalTag>
     </a>
   );

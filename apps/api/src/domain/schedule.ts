@@ -218,6 +218,8 @@ export async function setSchoolHours(
           dates.flatMap((d) => windows.map((w) => ({ date: d, ...w, updatedBy: actor.kind === 'account' ? actor.accountId : null }))),
         );
       }
+      // オンラインのレッスンは教室を使わないので、受付時間に関係なく続ける（RS-09）
+      const online = new Set((await tx.select({ id: lessonTypes.id }).from(lessonTypes).where(eq(lessonTypes.online, true))).map((t) => t.id));
       const hit = await tx
         .select()
         .from(reservations)
@@ -231,7 +233,7 @@ export async function setSchoolHours(
           ),
         )
         .orderBy(asc(reservations.startsAt));
-      const affected = hit.filter((r) => dates.includes(dateOf(r.startsAt)) && !fitsIn(r, intervals));
+      const affected = hit.filter((r) => dates.includes(dateOf(r.startsAt)) && !online.has(r.lessonTypeId) && !fitsIn(r, intervals));
       if (affected.length && !confirm) throw new NeedsConfirmation(await toAffected(tx, affected));
       const notices = await cancelForCause(tx, affected, 'school', actor, now);
       await audit(tx, actor, 'school_hours.set', 'school_hours', null, { dates, windows, cancelled: affected.map((r) => r.id) });

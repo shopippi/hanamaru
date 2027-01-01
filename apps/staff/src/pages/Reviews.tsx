@@ -12,7 +12,7 @@ import {
 import { api } from '../api.js';
 import { REVIEWS_CHANGED } from '../layout.js';
 
-// 生徒から届いたレビュー（RV-04、RV-05）。誰からかを確かめ、未確認のものには赤い印を付ける
+// 生徒から届いたレビュー（RV-04、RV-05）。誰からかを確かめ、未確認のものには印を付ける
 
 interface TeacherReview {
   id: string;

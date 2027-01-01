@@ -7,7 +7,7 @@ import { studentHome } from '../src/domain/home.js';
 import { jst } from '../src/lib/time.js';
 import { setup } from './fixtures.js';
 
-// 生徒のホームの出席票と、予約の画面に渡す値
+// 生徒のホームの記録と、予約の画面に渡す値
 
 describe('RS-02 残り回数が0のときは、予約の画面に入る前に理由を示す', () => {
   test('公開中のすべての月が0回なら creditBlocker に理由が入る。回数があれば null', async () => {
@@ -44,7 +44,7 @@ describe('RS-02 残り回数が0のときは、予約の画面に入る前に理
   });
 });
 
-describe('MB-01 出席票の印', () => {
+describe('MB-01 今月の記録の状態', () => {
   test('予約 → レッスン中 → 受講。欠席と締切後のキャンセルは回数を使ったまま残り、締切前のキャンセルは消える', async () => {
     const f = await setup();
     const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
@@ -66,7 +66,7 @@ describe('MB-01 出席票の印', () => {
     f.clock.now = jst('2026-10-22', '20:00');
     await markAttendance(f.ctx, f.admin, b.id, 'no_show');
     expect(await marks()).toEqual(['attended', 'absent', 'late_cancel']);
-    // 翌月になったら、新しい月の出席票に変わる
+    // 翌月になったら、新しい月の記録に変わる
     f.clock.now = jst('2026-11-01', '00:00');
     expect(await marks()).toEqual([]);
   });

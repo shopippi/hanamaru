@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, LogoMark, LogoutButton, OfflineBanner, PortalTag, useLoad } from '@hanamaru/ui';
+import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, Wordmark, LogoutButton, OfflineBanner, PortalTag, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
 
 /** label は言葉の切れ目で分けておく（文字を大きくしたときだけ、そこで折り返す） */
@@ -16,7 +16,7 @@ export const REVIEWS_CHANGED = 'hanamaru:reviews-changed';
 
 export function Layout() {
   const { pathname } = useLocation();
-  // 未確認のレビューがあれば、タブに赤い印を付ける（RV-04）
+  // 未確認のレビューがあれば、タブに印を付ける（RV-04）
   const unread = useLoad(() => api.get<{ unread: number }>('/reviews'), [pathname]);
   useEffect(() => {
     const onChange = () => unread.reload();
@@ -33,8 +33,7 @@ export function Layout() {
       <header className="appbar">
         <div className="appbar-inner">
           <a className="brand" href="/">
-            <LogoMark />
-            <span>はなまる音楽教室</span>
+            <Wordmark />
             <PortalTag>講師</PortalTag>
           </a>
           <nav className="tabbar" aria-label="メインメニュー">

@@ -60,7 +60,7 @@ import {
   teacherCalendar,
   teacherMonthStats,
 } from '../domain/schedule.js';
-import { getSettings, settingsPatchSchema, updateSettings } from '../domain/settings.js';
+import { cancelDeadlineOf, getSettings, settingsPatchSchema, updateSettings } from '../domain/settings.js';
 import { audit, auditLogsForAdmin } from '../domain/audit.js';
 import { jst, monthOf } from '../lib/time.js';
 import { body, rawBody, dateParam, isoDateTime, monthParam, photoResponse, query, requireAuth, type AppDeps, type Env } from './app.js';
@@ -198,7 +198,8 @@ export function manageRoutes(deps: AppDeps) {
       .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
       .where(and(...conds))
       .orderBy(asc(reservations.startsAt));
-    return c.json(rows);
+    const settings = await getSettings(ctx.db);
+    return c.json(rows.map((r) => ({ ...r, cancelDeadline: cancelDeadlineOf(settings, r.startsAt) })));
   });
   priv.get('/reservations/pending', async (c) => c.json(await pendingReservations(ctx, c.get('actor'))));
   priv.get('/slots', async (c) => {

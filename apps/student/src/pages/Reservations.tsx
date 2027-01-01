@@ -5,7 +5,6 @@ import {
   DayCell,
   Empty,
   Loadable,
-  LogoMark,
   Skeleton,
   Warning,
   fmtDate,
@@ -79,14 +78,7 @@ function PastList({ past }: { past: Reservation[] }) {
                 {r.teacherName}・{r.lessonTypeName}
               </span>
             </span>
-            {r.mark === 'attended' ? (
-              <span className="history-done">
-                <LogoMark className="history-mark" />
-                受講
-              </span>
-            ) : (
-              <span className="small muted">{r.status === 'cancelled' ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席'}</span>
-            )}
+            <span className="small muted">{r.mark === 'attended' ? '受講' : r.status === 'cancelled' ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席'}</span>
           </li>
         ))}
       </ul>
@@ -211,6 +203,8 @@ export function Reservations() {
       >
         {preview && (
           <div className="stack">
+            {/* 読まずに押さないよう、いちばん上に出す（UI-15） */}
+            {!preview.refund && <Warning title="締切を過ぎているため、回数は戻りません">この予約で使った1回は、キャンセルしても戻りません。</Warning>}
             <dl className="summary">
               {students.length > 1 && (
                 <div>
@@ -235,11 +229,7 @@ export function Reservations() {
                 <dd className="num regular">{fmtDateTime(preview.deadline)}</dd>
               </div>
             </dl>
-            {preview.refund ? (
-              <p>締切前なので、回数を1回お戻しします。</p>
-            ) : (
-              <Warning title="締切を過ぎているため、回数は戻りません">この予約で使った1回は、キャンセルしても戻りません。</Warning>
-            )}
+            {preview.refund && <p>締切前なので、回数を1回お戻しします。</p>}
           </div>
         )}
       </ConfirmDialog>

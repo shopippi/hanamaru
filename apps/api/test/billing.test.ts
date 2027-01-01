@@ -78,7 +78,7 @@ describe('PY-03 / PY-05 入会の支払い', () => {
     const { url } = await startEnrollment(f.ctx, actor, student.id, { packageId: pkg.id, method: 'card', agreed: true });
     expect(url).toMatch(/^https:\/\/checkout\.stripe\.test\//);
     const checkout = f.gateway.checkouts.at(-1)!;
-    expect(checkout).toMatchObject({ amount: 19800, method: 'card', saveCard: true, successUrl: 'https://student.example.test/?checkout=done' });
+    expect(checkout).toMatchObject({ amount: 19800, method: 'card', saveCard: true, successUrl: `https://student.example.test/?checkout=done&student=${student.id}` });
 
     // 決済画面から戻っただけでは回数は付かない
     const before = await studentHome(f.ctx, actor, student.id);

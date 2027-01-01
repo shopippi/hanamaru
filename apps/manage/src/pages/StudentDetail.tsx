@@ -27,7 +27,7 @@ import {
   useToast,
 } from '@hanamaru/ui';
 import { api, type AuditEntry, useBillingOptions, type Course, type Package, type StudentStatus, type Teacher } from '../api.js';
-import { Flag, None, backTo } from '../parts.js';
+import { Flag, None, STUDENT_EMAIL_HINT, backTo } from '../parts.js';
 
 // 生徒の詳細（4.1）: 基本情報、状態、管理用備考、講師用備考、レッスン記録、回数の履歴、入金記録
 
@@ -50,6 +50,8 @@ interface Detail {
   laterReservations: number;
   /** カード払いなのにカードが未登録（PY-03） */
   needsCard: boolean;
+  /** カードの自動引き落としが動いている */
+  autopay: boolean;
   adminNote: string;
   teacherNote: string;
   accountEmail: string | null;
@@ -243,17 +245,21 @@ function ApproveNotice({ studentId, onChanged }: { studentId: string; onChanged:
 function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[] {
   const next = `${fmtMonthShort(shiftMonthKey(monthKey(new Date()), 1))}1日`;
   if (undo) {
-    return [`${STUDENT_STATUS_LABEL[d.scheduledStatus!]!.replace(/中$/, '')}の予定を取りやめ、${next}からの課金を続けます。`, 'すでに取り消した予約は戻りません。必要なら、代理予約で入れ直してください。'];
+    const plan = STUDENT_STATUS_LABEL[d.scheduledStatus!]!.replace(/中$/, '');
+    if (d.status === 'suspended') return [`${plan}の予定だけを取りやめます。休会は続き、課金もしません。`];
+    return [`${plan}の予定を取りやめ、${next}からの課金を続けます。`, 'すでに取り消した予約は戻りません。必要なら、代理予約で入れ直してください。'];
   }
   if (target === 'withdrawn' || target === 'suspended') {
     return [
       `${STUDENT_STATUS_LABEL[target]!.replace(/中$/, '')}は${next}からです。今月末までは予約できます。返金はしません。`,
-      `${next}から課金を止めます。${target === 'withdrawn' ? 'ログインもできなくなります。' : '休会中は予約できません。'}`,
+      `${next}から課金を止めます。${target === 'withdrawn' ? 'この生徒の画面は使えなくなります。' : '休会中は予約できません。'}`,
       d.laterReservations > 0 ? `${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。` : `${next}以降の予約は入っていません。`,
     ];
   }
   if (target === 'active' && d.status === 'suspended') return ['今日から予約できる状態に戻ります。', `月謝の課金は${next}から再開します。今月分の回数は付かないので、必要なら「回数を調整する」で足してください。`];
-  if (target === 'active') return ['入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは「現金で受け取った」から記録してください。自動で在籍中になり、回数が付きます。'];
+  if (target === 'active' && d.status !== 'enrolling')
+    return ['入会の手続きをしないまま在籍中になります。今月分の月謝は、未払いとして作られます。', '入会のお支払いを受けるときは、先に「入会手続き中」にしてから「現金で受け取った」で記録してください。'];
+  if (target === 'active') return ['今月分の月謝が、未払いとして作られます。', '入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは「現金で受け取った」から記録してください。自動で在籍中になり、回数が付きます。'];
   if (target === 'enrolling') return ['生徒の画面に入会手続きが出ます。お支払いが済むまで、予約はできません。'];
   return ['体験の状態では、予約はできません。'];
 }
@@ -295,7 +301,7 @@ function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
             <Select label="新しい状態" value={target} onChange={(e) => setTarget(e.target.value as StudentStatus | '')}>
               <option value="">選んでください</option>
               {(['active', 'suspended', 'withdrawn', 'enrolling', 'trial'] as const)
-                .filter((s) => s !== d.status)
+                .filter((s) => s !== d.status && !(d.autopay && (s === 'enrolling' || s === 'trial')))
                 .map((s) => (
                   <option key={s} value={s}>
                     {STUDENT_STATUS_LABEL[s]}
@@ -303,6 +309,7 @@ function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
                   </option>
                 ))}
             </Select>
+            {d.autopay && <p className="small muted">カードの自動引き落としが動いています。止めるときは、休会か退会を選んでください。</p>}
             <Button variant="secondary" disabled={!target} onClick={() => setConfirming('change')}>
               状態を変える
             </Button>
@@ -315,11 +322,11 @@ function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
           cancelLabel="戻る"
           pending={change.pending}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => void change.run(undo ? 'active' : (target as StudentStatus))}
+          onConfirm={() => void change.run(undo ? d.status : (target as StudentStatus))}
         >
           {(undo || target) && (
             <ul className="effects">
-              {statusEffects(d, undo ? 'active' : (target as StudentStatus), undo).map((t) => (
+              {statusEffects(d, undo ? d.status : (target as StudentStatus), undo).map((t) => (
                 <li key={t}>{t}</li>
               ))}
             </ul>
@@ -412,10 +419,10 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
         <TextField label="名前" value={form.name} onChange={set('name')} />
         <TextField label="保護者" optional value={form.guardianName} onChange={set('guardianName')} />
         <TextField label="電話番号" optional type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
-        <TextField label="生徒のメール" optional type="email" inputMode="email" value={form.email} onChange={set('email')} />
+        <TextField label="生徒のメール" optional hint={STUDENT_EMAIL_HINT} type="email" inputMode="email" value={form.email} onChange={set('email')} />
         <TextField label="住所" optional value={form.address} onChange={set('address')} />
         <Select label="月額コース" value={form.courseId} onChange={set('courseId')}>
-          <option value="">未設定</option>
+          {!(d.status === 'active' && saved.courseId) && <option value="">未設定</option>}
           {courses.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -651,11 +658,15 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
     .filter((p) => p.status === 'pending' || p.status === 'failed')
     .map((p) => p.month!)
     .sort()[0];
-  const firstMonth = oldest ?? monthKey(new Date());
+  // 入会のお支払いには、その月の回数が含まれている。同じ月の月謝は受け取らない
+  const covered = (m: string) => d.payments.some((p) => p.kind === 'enrollment' && p.status === 'succeeded' && p.month === m);
+  const thisMonth = monthKey(new Date());
+  const firstMonth = oldest ?? (covered(thisMonth) ? shiftMonthKey(thisMonth, 1) : thisMonth);
   const [month, setMonth] = useState(firstMonth);
   const [pkg, setPkg] = useState('');
   const record = monthly.find((p) => p.month === month);
   const alreadyPaid = record?.status === 'succeeded';
+  const included = open === 'monthly' && covered(month);
   const chosen = packages.find((p) => p.id === pkg);
   const amount = open === 'enrollment' ? (chosen ? chosen.admissionFee + chosen.lessonsPrice : null) : (record?.amount ?? d.monthlyAmount);
   const cash = useAction(async () => {
@@ -721,9 +732,9 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
       <ConfirmDialog
         open={open !== null}
         title="現金で受け取った分を記録する"
-        confirmLabel={amount !== null && !(open === 'monthly' && alreadyPaid) ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'}
+        confirmLabel={amount !== null && !included && !(open === 'monthly' && alreadyPaid) ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'}
         pending={cash.pending}
-        confirmDisabled={amount === null || (open === 'monthly' && (!month || alreadyPaid))}
+        confirmDisabled={amount === null || (open === 'monthly' && (!month || alreadyPaid || included))}
         onCancel={() => setOpen(null)}
         onConfirm={() => void cash.run()}
       >
@@ -740,7 +751,9 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
           ) : (
             <TextField label="どの月の月謝ですか" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
           )}
-          {open === 'monthly' && alreadyPaid ? (
+          {included ? (
+            <p className="strong">{fmtMonth(month)}分は、入会のお支払いに含まれています。</p>
+          ) : open === 'monthly' && alreadyPaid ? (
             <p className="strong">{fmtMonth(month)}分は入金済みです。</p>
           ) : amount !== null ? (
             <>

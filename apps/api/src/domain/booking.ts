@@ -23,7 +23,7 @@ import {
 } from './access.js';
 import { audit } from './audit.js';
 import { actorId, type Actor, type Ctx } from './context.js';
-import { addLedger, availableCredits } from './credits.js';
+import { addLedger, availableCredits, hasAutopay } from './credits.js';
 import { conflict, DomainError, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { listSlots, type Slot } from './availability.js';
 import { CANCEL_REASON_LABEL, messages } from './messages.js';
@@ -91,7 +91,26 @@ export async function studentBlocker(db: Db, student: Student, now: Date, settin
 const stopsAt = (s: Student): Date | null =>
   s.scheduledStatusAt && (s.scheduledStatus === 'suspended' || s.scheduledStatus === 'withdrawn') ? s.scheduledStatusAt : null;
 
-const usedUp = (month: Month, now: Date) => (month === monthOf(now) ? '今月の回数を使い切りました' : `${monthLabel(month)}の回数を使い切りました`);
+/**
+ * その月に残り回数がない理由。お支払いの前で回数がまだ付いていないだけのときは、「使い切った」とは言わない（PY-05）。
+ */
+async function noCreditReason(db: Db, student: Student, month: Month, now: Date): Promise<string> {
+  const current = month === monthOf(now);
+  const [p] = await db
+    .select({ status: payments.status, method: payments.method })
+    .from(payments)
+    .where(and(eq(payments.studentId, student.id), eq(payments.kind, 'monthly'), eq(payments.month, month)));
+  // 休会から戻った月は、月謝も回数もない（ST-05）
+  if (current && student.billingFrom && student.billingFrom > month) return `今月の回数はありません。${monthLabel(student.billingFrom)}分の月謝から再開します`;
+  const waiting = p ? p.status === 'pending' || p.status === 'failed' : !current && !hasAutopay(student);
+  if (waiting) {
+    // カードの引き落としは自動で確認が届く。それ以外は、お支払いをしてもらう
+    return p?.status === 'pending' && hasAutopay(student)
+      ? `${monthLabel(month)}分のお支払いを確認しています。確認できると予約できます`
+      : `${monthLabel(month)}分のお支払いが確認できると予約できます`;
+  }
+  return current ? '今月の回数を使い切りました' : `${monthLabel(month)}の回数を使い切りました`;
+}
 
 /**
  * 予約を公開している月ごとの残り回数と、回数がなくて予約できない理由（RS-02）。
@@ -102,10 +121,10 @@ export async function bookableMonths(db: Db, student: Student, now: Date, settin
   const months: { month: Month; remaining: number; blocker: string | null }[] = [];
   for (let m = monthOf(now); m <= last; m = addMonths(m, 1)) {
     const remaining = Math.max(0, await availableCredits(db, student, m, now));
-    months.push({ month: m, remaining, blocker: remaining > 0 ? null : usedUp(m, now) });
+    months.push({ month: m, remaining, blocker: remaining > 0 ? null : await noCreditReason(db, student, m, now) });
   }
   const open = months.some((m) => m.remaining > 0);
-  return { months, creditBlocker: open ? null : usedUp(months[0]!.month, now) };
+  return { months, creditBlocker: open ? null : months[0]!.blocker };
 }
 
 /** 生徒が startsAt の枠を予約できない理由。予約できるなら null */
@@ -131,7 +150,7 @@ export async function studentBookingBlocker(
   }
   const month = monthOf(startsAt);
   if ((await availableCredits(db, student, month, now)) <= 0) {
-    return usedUp(month, now);
+    return noCreditReason(db, student, month, now);
   }
   return null;
 }
@@ -439,7 +458,7 @@ export async function changeAsStudent(
   });
   const d = await describe(ctx.db, created);
   await flush(ctx, [
-    { type: 'reservation_changed', to: await recipientOfStudent(ctx.db, student), message: messages.reservationChanged(d, r.startsAt) },
+    { type: 'reservation_changed', to: await recipientOfStudent(ctx.db, student), message: messages.reservationChanged(d, r.startsAt, created.status === 'pending') },
   ]);
   return created;
 }
@@ -468,7 +487,7 @@ export async function slotsForStudent(
 }
 
 /**
- * 出席票に付ける印。受講は「終わった、取り消していない、欠席でない」予約。
+ * 今月の記録に出す状態。受講は「終わった、取り消していない、欠席でない」予約。
  * 締切後のキャンセルと欠席は回数を使ったまま（RS-05）なので、印を残す。回数を戻した取り消しは印なし
  */
 export type LessonMark = 'booked' | 'pending' | 'now' | 'attended' | 'absent' | 'late_cancel';

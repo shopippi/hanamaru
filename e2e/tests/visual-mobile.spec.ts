@@ -71,6 +71,9 @@ test.beforeAll(async ({ browser }) => {
       const list = (await (await fetch('/api/students')).json()) as { id: string; accountEmail: string }[];
       const s = list.find((x) => x.accountEmail === 'parent@example.test')!;
       await fetch(`/api/students/${s.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+      // ほかのテストで回数を使い切っていても、予約の確認画面まで進めるようにする
+      const month = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7);
+      await fetch(`/api/students/${s.id}/credits`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ month, delta: 2, note: '見た目の確認' }) });
     },
     [LONG_NAME],
   );

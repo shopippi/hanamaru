@@ -146,6 +146,7 @@ describe('3.4 翌月分の先行予約', () => {
   test('自動課金でない生徒は、翌月分の支払い前に予約できない', async () => {
     const f = await setup(jst('2026-10-26', '10:00'));
     const { student, actor } = await f.mkStudent('花子', { credits: 4, autopay: false });
+    // 使い切ったのではなく、まだ回数が付いていない
     await expectError(
       bookAsStudent(f.ctx, actor, {
         studentId: student.id,
@@ -154,7 +155,7 @@ describe('3.4 翌月分の先行予約', () => {
         startsAt: jst('2026-11-02', '15:00'),
       }),
       'rule',
-      /11月の回数を使い切りました/,
+      /11月分のお支払いが確認できると予約できます/,
     );
   });
 });

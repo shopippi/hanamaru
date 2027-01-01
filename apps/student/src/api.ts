@@ -21,7 +21,8 @@ export interface Home {
   student: { id: string; name: string; status: string; scheduledStatus: string | null; scheduledStatusAt: string | null };
   month: string;
   remaining: number;
-  nextMonth: { month: string; remaining: number };
+  /** opensOn: まだ公開していないとき、予約の受付が始まる日 */
+  nextMonth: { month: string; remaining: number; opensOn: string | null };
   nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean } | null;
   /** 残り回数のうち、先月から繰り越した分（今月末まで。PY-07） */
   carried: number;
@@ -45,13 +46,18 @@ export interface Home {
   months: { month: string; remaining: number; blocker: string | null }[];
   /** 予約を公開している最後の日（'YYYY-MM-DD'） */
   publishUntil: string;
-  /** 今月の、回数を使ったレッスン（出席票のマス） */
+  /** 今月の、回数を使ったレッスン */
   lessons: { id: string; startsAt: string; mark: LessonMark }[];
+  /** 今月分の払い方と、まだのときの期限 */
+  paymentMethod: string | null;
+  paymentDueBy: string | null;
+  /** 教室が確認してから確定する（承認制） */
+  approvalRequired: boolean;
   /** キャンセルの締切の言い方（「レッスンの前日20時まで」など） */
   cancelDeadline: string;
 }
 
-/** 出席票の印。受講になったら花丸を付ける */
+/** 今月の記録に出す、レッスンの状態 */
 export type LessonMark = 'booked' | 'pending' | 'now' | 'attended' | 'absent' | 'late_cancel';
 
 export interface TeacherProfile {

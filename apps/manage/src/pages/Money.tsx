@@ -175,6 +175,7 @@ export function Payments() {
             </div>
           </dl>
         )}
+        <p>記録すると、回数が付き、生徒に確認のメールが届きます。カードの請求が残っていれば取り消します。あとから元に戻すことはできません。</p>
       </ConfirmDialog>
     </div>
   );
@@ -190,7 +191,7 @@ export function Charges() {
       <PageHeader
         title="単発の請求"
         actions={
-          <Button onClick={() => setCreating(!creating)} aria-expanded={creating}>
+          <Button variant={creating ? 'secondary' : 'primary'} onClick={() => setCreating(!creating)} aria-expanded={creating}>
             請求を作る
           </Button>
         }
@@ -265,7 +266,7 @@ function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () 
           <ConfirmDialog open={!!target} title="入金済みにしますか" confirmLabel="入金済みにする" pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)}>
             {target && (
               <p>
-                {target.studentName}さんの{fmtYen(target.amount)}です。
+                {target.studentName}さんの{fmtYen(target.amount)}です。あとから元に戻すことはできません。
               </p>
             )}
           </ConfirmDialog>
@@ -555,7 +556,7 @@ export function Pricing() {
                 {(
                   [
                     [false, 'これから入会する生徒だけ', '今の生徒の月謝は変わりません'],
-                    [true, '今の生徒にも', '選んだ月の月謝から変わります'],
+                    [true, '今の生徒にも', '選んだ月の月謝から変わります。生徒へのお知らせは送りません。別にお伝えください'],
                   ] as const
                 ).map(([all, label, text]) => (
                   <label key={label} className="choice">

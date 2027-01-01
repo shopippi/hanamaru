@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Button,
   ConfirmDialog,
+  IconPlus,
   Loadable,
   MonthCalendar,
   PageHeader,
@@ -74,7 +75,7 @@ export function SchoolHours() {
 
   return (
     <div>
-      <PageHeader title="受付日" description="時間を入れていない日は、予約を受け付けません。" />
+      <PageHeader title="受付日" description="時間を入れていない日は、対面の予約を受け付けません。オンラインは、講師の空き時間で受け付けます。" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
         {(cal) => {
           const byDate = new Map(cal.days.map((d) => [d.date, d]));
@@ -155,14 +156,16 @@ export function SchoolHours() {
                 ) : (
                   <div className="stack">
                     <p>{selected.length <= 4 ? selected.map(fmtDateKey).join('、') : `${fmtDateKey(selected[0]!)} ほか${selected.length - 1}日`}</p>
-                    {affectedCount > 0 && <p>選んだ日には予約が{affectedCount}件あります。受付時間の外になる予約は、確かめてから取り消します。</p>}
+                    {affectedCount > 0 && <p>選んだ日には予約が{affectedCount}件あります。受付時間の外になる対面の予約は、確かめてから取り消します。</p>}
                     <div className="stack-sm">
                       <p className="field-label">受け付ける時間</p>
                       {windows.map((w, i) => (
                         <div key={i} className="window-row">
+                          <span className="time-pair">
                           <input aria-label={`受付時間${i + 1}の開始`} type="time" step={900} className="input" value={w.startTime} onChange={(e) => updateWindow(i, { startTime: e.target.value })} />
                           <span>〜</span>
                           <input aria-label={`受付時間${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => updateWindow(i, { endTime: e.target.value })} />
+                          </span>
                           {windows.length > 1 && (
                             <Button variant="quiet" onClick={() => setWindows(windows.filter((_, j) => j !== i))} aria-label={`受付時間${i + 1}を削除`}>
                               削除
@@ -172,6 +175,7 @@ export function SchoolHours() {
                       ))}
                       <div>
                         <Button variant="secondary" onClick={() => setWindows([...windows, { startTime: '15:00', endTime: '18:00' }])}>
+                          <IconPlus size={18} />
                           時間帯を足す
                         </Button>
                       </div>

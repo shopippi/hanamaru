@@ -62,7 +62,7 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       if ((s.overflowX === 'hidden' || s.overflow === 'hidden') && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2) issues.push(`文字が切れている ${label(e)}`);
     }
     // ボタンや札から、文字がはみ出していないか（文字を大きくしたときに起こりやすい）
-    for (const box of document.querySelectorAll('.btn,.badge-strong,.portal-tag,.choice,.slot,.segmented button,.tabs button,.tabbar a,.tabbar button,.nav-link,.day-cell,.cal-day,.stamp')) {
+    for (const box of document.querySelectorAll('.btn,.badge-strong,.portal-tag,.choice,.slot,.segmented button,.tabs button,.tabbar a,.tabbar button,.nav-link,.day-cell,.cal-day')) {
       if (!visible(box) || box.closest('.tabs')) continue;
       const b = box.getBoundingClientRect();
       const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, fieldErrors, type Api } from './api.js';
 import { Button, Notice, TextField, Warning } from './components.js';
-import { LogoMark } from './icons.js';
+import { Wordmark } from './icons.js';
 
 // ログイン・パスワード再設定・招待（3.1、ST-01）。3つのポータルで共通の画面
 
@@ -38,33 +38,36 @@ export function Turnstile({ siteKey, onToken }: { siteKey: string | undefined; o
 export const PortalTag = ({ children }: { children: string }) => <span className="portal-tag">{children}</span>;
 
 /**
- * ログインなどの1枚の画面。枠で囲まず、左上の花丸と教室名から始める。
- * big は生徒のログインで、花丸を大きく出す（パソコンでは左半分に置く）
+ * ログインなどの1枚の画面。
+ * split はログインで、教室名を濃紺の面に置く（パソコンでは左半分、スマホでは上）
  */
 export function AuthFrame({
   title,
   description,
   children,
   links,
-  big,
+  split,
   portal,
 }: {
   title: string;
   description?: ReactNode;
   children: ReactNode;
   links?: ReactNode;
-  big?: boolean;
+  split?: boolean;
   portal?: string;
 }) {
+  const brand = (
+    <a className="auth-brand" href="/">
+      <Wordmark />
+      {portal && <PortalTag>{portal}</PortalTag>}
+    </a>
+  );
   return (
-    <div className="auth">
+    <div className={split ? 'auth split' : 'auth'}>
+      {split && brand}
       <main className="auth-main">
-        <a className={big ? 'auth-brand' : 'auth-brand small-mark'} href="/">
-          <LogoMark />
-          はなまる音楽教室
-          {portal && <PortalTag>{portal}</PortalTag>}
-        </a>
-        <h1 className={big || portal ? undefined : 'page'}>{title}</h1>
+        {!split && brand}
+        <h1 className="page">{title}</h1>
         {description && <p className="auth-description">{description}</p>}
         <div className="stack-lg">{children}</div>
         {links && <div className="auth-links">{links}</div>}
@@ -109,7 +112,7 @@ export function LoginPage({
   return (
     <AuthFrame
       title={title}
-      big={!portal}
+      split
       portal={portal}
       links={
         <>

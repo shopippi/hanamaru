@@ -266,3 +266,21 @@ test('UI-13 予約したあとに戻る・再読み込みをしても、予約�
   expect(await count()).toBe(before + 1);
   await context.close();
 });
+
+// きょうだいの取り違え（ST-04）。見本データの3人の家庭を使うので、データを入れ直しているこのファイルに置く
+test('ST-04 ?student= の付いたリンクを開くと、その子の画面になる。知らない生徒の番号は無視する', async ({ browser }) => {
+  const c = await browser.newContext({ storageState: states.get('siblings'), viewport: { width: 390, height: 844 } });
+  const page = await c.newPage();
+  await page.clock.install({ time: new Date(NOW) });
+  await page.goto(STUDENT);
+  const kids: { id: string; name: string }[] = await page.evaluate(async () => (await fetch('/api/students')).json());
+  expect(kids.length).toBeGreaterThan(1);
+  const target = kids.at(-1)!;
+  await page.goto(`${STUDENT}/?student=${target.id}`);
+  const current = page.getByRole('group', { name: 'お子さまの切り替え' }).locator('[aria-pressed=true]');
+  await expect(current).toHaveText(target.name);
+  await page.goto(`${STUDENT}/?student=00000000-0000-4000-8000-000000000000`);
+  await page.locator('.big-number').waitFor();
+  await expect(current).toHaveCount(1);
+  await c.close();
+});

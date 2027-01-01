@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { courses, lessonTypes, payments, reservations, students, teachers } from '../db/schema.js';
 import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js';
 import { studentForActor } from './access.js';
@@ -53,7 +53,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   const paymentRows = await ctx.db
     .select()
     .from(payments)
-    .where(and(eq(payments.studentId, s.id), inArray(payments.status, ['pending', 'failed', 'succeeded'])));
+    .where(and(eq(payments.studentId, s.id), inArray(payments.status, ['pending', 'failed', 'succeeded'])))
+    .orderBy(desc(payments.createdAt));
   const monthly = paymentRows.find((p) => p.kind === 'monthly' && p.month === month);
   const enrollment = paymentRows.find((p) => p.kind === 'enrollment');
   // 決済画面から戻っても、入金確定の通知が届くまでは「確認中」（PY-05）
@@ -80,7 +81,7 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   }
   const [course] = s.courseId ? await ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : [];
 
-  // 出席票のマス: 今月のレッスンのうち、回数を使ったもの（受講・予約・欠席など）
+  // 今月の記録: 今月のレッスンのうち、回数を使ったもの（受講・予約・欠席など）
   const lessons = (await reservationsOfStudent(ctx, actor, s.id, { from: startOfMonth(month) }))
     .filter((r) => r.mark !== null && monthOf(r.startsAt) === month)
     .map((r) => ({ id: r.id, startsAt: r.startsAt, mark: r.mark! }));
@@ -88,6 +89,10 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   const carried = await carriedRemaining(ctx.db, s.id, month);
   const own = Math.max(0, remaining - carried);
   const { months, creditBlocker } = await bookableMonths(ctx.db, s, now, settings);
+
+  const next1 = startOfMonth(addMonths(month, 1));
+  // 未払いの月謝の期限（猶予期間の最後の日。PY-10）。過ぎたあとは、予約できない理由のほうを出す
+  const dueBy = new Date(startOfMonth(month).getTime() + settings.graceDays * DAY_MS - 1);
 
   return {
     student: { id: s.id, name: s.name, status: s.status, scheduledStatus: s.scheduledStatus, scheduledStatusAt: s.scheduledStatusAt },
@@ -99,9 +104,18 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     carriedIn: await carriedInto(ctx.db, s.id, month),
     /** 使わなかった分が、すべて翌月末まで使えるか（PY-07）。休会・退会の予定があるときは案内しない */
     carriesOver: own > 0 && settings.carryoverEnabled && own <= settings.carryoverMax && s.status === 'active' && !s.scheduledStatus,
-    nextMonth: { month: addMonths(month, 1), remaining: Math.max(0, await availableCredits(ctx.db, s, addMonths(month, 1), now)) },
+    nextMonth: {
+      month: addMonths(month, 1),
+      remaining: Math.max(0, await availableCredits(ctx.db, s, addMonths(month, 1), now)),
+      /** まだ1日も公開していないとき、予約の受付が始まる日（RS-03）。受け付けていれば null */
+      opensOn: months.some((m) => m.month === addMonths(month, 1)) ? null : dateOf(new Date(next1.getTime() - settings.publishWeeks * 7 * DAY_MS)),
+    },
     nextReservation: next ?? null,
     payment,
+    /** 今月分（入会前は入会のお支払い）の払い方 */
+    paymentMethod: target?.method ?? null,
+    /** 今月の月謝がまだのとき、お支払いの期限 */
+    paymentDueBy: target?.kind === 'monthly' && (payment === 'unpaid' || payment === 'failed') && dueBy > now ? dateOf(dueBy) : null,
     autopay: hasAutopay(s),
     /** カード払いなのにカードが未登録。トップで登録をお願いする（PY-03） */
     needsCard: needsCard(s),
@@ -121,5 +135,7 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     lessons,
     /** キャンセルの締切の言い方（予約の確認画面に出す） */
     cancelDeadline: cancelDeadlineLabel(settings),
+    /** 教室が確認してから確定する（承認制。RS-06） */
+    approvalRequired: settings.approvalRequired,
   };
 }

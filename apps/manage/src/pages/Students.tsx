@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
+  ConfirmDialog,
   Empty,
   Loadable,
   IconUpload,
@@ -21,7 +22,7 @@ import {
   useToast,
 } from '@hanamaru/ui';
 import { api, useBillingOptions, type Course, type StudentRow, type Teacher } from '../api.js';
-import { Flag } from '../parts.js';
+import { Flag, STUDENT_EMAIL_HINT } from '../parts.js';
 
 // 生徒の一覧・登録（ST-01、ST-02、DB-01 の移動先）
 
@@ -44,7 +45,7 @@ export function Students() {
             <Button variant="secondary" onClick={() => setMode(mode === 'csv' ? 'list' : 'csv')} aria-expanded={mode === 'csv'}>
               CSVで登録
             </Button>
-            <Button variant={mode === 'new' ? 'secondary' : 'primary'} onClick={() => setMode(mode === 'new' ? 'list' : 'new')} aria-expanded={mode === 'new'}>
+            <Button variant={mode === 'list' ? 'primary' : 'secondary'} onClick={() => setMode(mode === 'new' ? 'list' : 'new')} aria-expanded={mode === 'new'}>
               生徒を登録
             </Button>
           </>
@@ -163,7 +164,7 @@ function NewStudent({ onDone }: { onDone: () => void }) {
         <TextField label="生徒の名前" value={form.name} error={errors.name} onChange={set('name')} />
         <TextField label="保護者の名前" optional value={form.guardianName} onChange={set('guardianName')} />
         <TextField label="ログインメール" hint="保護者、または本人のメールアドレス" type="email" inputMode="email" value={form.accountEmail} error={errors.accountEmail} onChange={set('accountEmail')} />
-        <TextField label="生徒のメール" optional type="email" inputMode="email" value={form.email} error={errors.email} onChange={set('email')} />
+        <TextField label="生徒のメール" optional hint={STUDENT_EMAIL_HINT} type="email" inputMode="email" value={form.email} error={errors.email} onChange={set('email')} />
         <TextField label="電話番号" optional type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
         <TextField label="住所" optional autoComplete="street-address" value={form.address} onChange={set('address')} />
         <Select label="状態" value={form.status} onChange={set('status')}>
@@ -223,16 +224,21 @@ function NewStudent({ onDone }: { onDone: () => void }) {
 function CsvImport({ onDone }: { onDone: () => void }) {
   const toast = useToast();
   const [csv, setCsv] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  // 見出しの行を除いた、空でない行の数
+  const count = Math.max(0, csv.split(/\r?\n/).filter((l) => l.replace(/,/g, '').trim()).length - 1);
   const [result, setResult] = useState<{ created: number; errors: { line: number; message: string }[] } | null>(null);
   const run = useAction(async () => {
     try {
       const r = await api.post<{ created: number; errors: { line: number; message: string }[] }>('/students/import', { csv });
       setResult(r);
+      setConfirming(false);
       if (r.errors.length === 0) {
         toast(`${r.created}人を登録し、招待メールを送りました`);
         onDone();
       }
     } catch (e) {
+      setConfirming(false);
       toast(e instanceof Error ? e.message : '登録できませんでした', 'error');
     }
   });
@@ -246,7 +252,7 @@ function CsvImport({ onDone }: { onDone: () => void }) {
         1行目の見出し: <code>ログインメール,保護者名,生徒名,電話番号,生徒のメール,住所</code>
       </p>
       <p className="small secondary">
-        続けて <code>月額コース,担当講師</code> の列を置くと、コースと担当講師もまとめて入ります（名前で書きます。担当講師が複数なら「、」で区切ります）。同じログインメールの行は、同じ家庭の兄弟として登録します。
+        続けて <code>月額コース,担当講師</code> の列を置くと、コースと担当講師もまとめて入ります（名前で書きます。担当講師が複数なら「、」で区切ります）。「生徒のメール」を入れた生徒へのお知らせは、そのアドレスだけに届きます。同じログインメールの行は、同じ家庭の兄弟として登録します。
       </p>
       <label className="btn btn-secondary">
         <IconUpload size={18} />
@@ -276,10 +282,19 @@ function CsvImport({ onDone }: { onDone: () => void }) {
       )}
       </div>
       <div className="panel-footer">
-        <Button onClick={() => void run.run()} pending={run.pending} disabled={!csv.trim()}>
-          登録する
+        <Button onClick={() => setConfirming(true)} pending={run.pending} disabled={count === 0}>
+          {count > 0 ? `${count}人を登録する` : '登録する'}
+        </Button>
+        <Button variant="quiet" onClick={onDone}>
+          やめる
         </Button>
       </div>
+      <ConfirmDialog open={confirming} title={`${count}人を登録しますか`} confirmLabel="登録して招待メールを送る" cancelLabel="戻る" pending={run.pending} onCancel={() => setConfirming(false)} onConfirm={() => void run.run()}>
+        <ul className="effects">
+          <li>全員が「入会手続き中」・カード払いで登録されます。</li>
+          <li>登録するとすぐに、それぞれのログインメールへ招待を送ります。</li>
+        </ul>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -76,6 +76,8 @@ export interface ReservationRow {
   /** オンラインのレッスン（RS-09） */
   online?: boolean;
   trialRequestId: string | null;
+  /** 回数が戻るキャンセルの締切（RS-04） */
+  cancelDeadline: string;
   /** 体験のときの、申し込んだ方の名前 */
   trialName: string | null;
 }

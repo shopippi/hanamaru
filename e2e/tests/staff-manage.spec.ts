@@ -84,4 +84,11 @@ test('ST-01 Excel で保存した Shift_JIS の CSV も、文字化けせずに�
   await page.locator('input[type=file]').setInputFiles({ name: 'students.csv', mimeType: 'text/csv', buffer: sjis });
   await expect(page.getByLabel('CSVの内容')).toHaveValue(/^ログインメール,保護者名,生徒名/);
   await expect(page.getByLabel('CSVの内容')).toHaveValue(/鈴木 そら/);
+  // 招待メールが出るので、人数と登録のされ方を確かめてから送る（UI-15）
+  await page.getByRole('button', { name: '1人を登録する' }).click();
+  const confirm = page.getByRole('dialog');
+  await expect(confirm).toContainText('1人を登録しますか');
+  await expect(confirm).toContainText('「入会手続き中」・カード払い');
+  await confirm.getByRole('button', { name: '戻る' }).click();
+  await expect(confirm).toHaveCount(0);
 });

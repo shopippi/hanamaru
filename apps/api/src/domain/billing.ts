@@ -148,6 +148,12 @@ async function priceForStudent(db: Db, student: Student) {
   return p;
 }
 
+/**
+ * 生徒の画面へのリンク。きょうだいのいる家庭でも、その子の画面が開くように生徒の ID を付ける（ST-04）。
+ * ID は自分の子のときだけ使われ、ほかの人が開いても何も見えない
+ */
+const studentLink = (ctx: Ctx, studentId: string, query = '', path = '/') => `${ctx.urls.student}${path}?${query ? `${query}&` : ''}student=${studentId}`;
+
 /** 生徒の月謝の金額を見るだけ（料金の割り当てはしない） */
 export async function monthlyAmountOf(db: Db, student: Student): Promise<number | null> {
   if (!student.courseId) return null;
@@ -180,6 +186,20 @@ export async function revisePrice(ctx: Ctx, actor: Actor, courseId: string, raw:
   if (input.applyToExisting && !input.effectiveMonth) throw invalid('既存の生徒に適用する月を指定してください');
   if (input.effectiveMonth && input.effectiveMonth <= monthOf(ctx.now())) throw invalid('適用する月は来月以降にしてください');
   return ctx.db.transaction(async (tx) => {
+    // 料金がまだ割り当てられていない今の生徒（現金で入会したばかりなど）は、先に今の料金に決めておく。
+    // そうしないと、次の請求のときに、知らせていない新しい料金になってしまう
+    const [before] = await tx
+      .select()
+      .from(coursePrices)
+      .where(and(eq(coursePrices.courseId, courseId), eq(coursePrices.isCurrent, true)))
+      .orderBy(desc(coursePrices.createdAt))
+      .limit(1);
+    if (before) {
+      await tx
+        .update(students)
+        .set({ coursePriceId: before.id })
+        .where(and(eq(students.courseId, courseId), isNull(students.coursePriceId), inArray(students.status, ['active', 'suspended'])));
+    }
     await tx.update(coursePrices).set({ isCurrent: false }).where(eq(coursePrices.courseId, courseId));
     const [price] = await tx.insert(coursePrices).values({ courseId, amount: input.amount, isCurrent: true }).returning();
     if (input.applyToExisting) {
@@ -328,6 +348,17 @@ export async function startEnrollment(
   const [pkg] = await ctx.db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, input.packageId));
   if (!pkg || !pkg.active) throw notFound('入会セットが見つかりません');
   const amount = pkg.admissionFee + pkg.lessonsPrice;
+  // 前の決済画面で払い終えていたら、確認が届くまで新しい画面を作らない（二重のお支払いを防ぐ）。
+  // 同じ内容の画面が開いたままなら、それを使う
+  const earlier = await ctx.db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'enrollment'), eq(payments.status, 'pending'), isNotNull(payments.stripeCheckoutSessionId)));
+  for (const p of earlier) {
+    const st = await ctx.payments.checkoutStatus(p.stripeCheckoutSessionId!);
+    if (st.status === 'paid') throw conflict('お支払いを確認しています。確認できると回数が付きます。しばらくしてから画面を開き直してください');
+    if (st.status === 'open' && p.paymentUrl && p.enrollmentPackageId === pkg.id && p.method === input.method && p.amount === amount) return { url: p.paymentUrl };
+  }
   const customerId = await ensureCustomer(ctx, ctx.db, s);
   const [payment] = await ctx.db
     .insert(payments)
@@ -341,8 +372,8 @@ export async function startEnrollment(
     method: input.method,
     saveCard: input.method === 'card',
     // 支払い後は生徒のトップに戻り「お支払いを確認中」を出す（PW-06）
-    successUrl: `${ctx.urls.student}/?checkout=done`,
-    cancelUrl: `${ctx.urls.student}/enroll?checkout=cancel`,
+    successUrl: studentLink(ctx, s.id, 'checkout=done'),
+    cancelUrl: studentLink(ctx, s.id, 'checkout=cancel', '/enroll'),
   });
   await ctx.db
     .update(payments)
@@ -431,7 +462,8 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
       await startSubscription(ctx, db, student, billingAnchor(addMonths(month, 1)), paymentMethodId);
     }
   } else if (payment.kind === 'monthly' && payment.month) {
-    const [course] = student.courseId ? await db.select().from(courses).where(eq(courses.id, student.courseId)) : [];
+    const courseId = payment.courseId ?? student.courseId;
+    const [course] = courseId ? await db.select().from(courses).where(eq(courses.id, courseId)) : [];
     if (course) {
       await addLedger(db, {
         studentId: student.id,
@@ -495,7 +527,7 @@ async function monthlyPaymentForInvoice(
   }
   const [created] = await db
     .insert(payments)
-    .values({ studentId: student.id, kind: 'monthly', method: 'card', month, amount: ev.amount, stripeInvoiceId: ev.invoiceId })
+    .values({ studentId: student.id, kind: 'monthly', method: 'card', month, courseId: student.courseId, amount: ev.amount, stripeInvoiceId: ev.invoiceId })
     .returning();
   return { payment: created!, student, sameInvoice: true };
 }
@@ -617,7 +649,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
               `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝（${yen(p.amount)}・税込）をカードでお支払いできませんでした。\n` +
               `お手数ですが、次のリンクからカードの更新または再認証をお願いします。\n\n` +
               (ev.hostedUrl ? `お支払い画面: ${ev.hostedUrl}\n` : '') +
-              `カードの変更: ${ctx.urls.student}/?billing=update\n\n` +
+              `カードの変更: ${studentLink(ctx, student.id, 'billing=update')}\n\n` +
               `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約は取り消しとなります。` +
               SIGNATURE,
           },
@@ -657,6 +689,23 @@ async function leftStudentChargedNotices(db: Db, student: Student, p: Payment, i
   return (await adminRecipients(db)).map((to) => ({ type: 'payment_succeeded' as const, to, message }));
 }
 
+/** その月の月謝が、入会のお支払いに含まれているか（入会した月は入会セットで払い済み） */
+async function coveredByEnrollment(db: Db, studentId: string, month: Month): Promise<boolean> {
+  const [row] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.studentId, studentId),
+        eq(payments.kind, 'enrollment'),
+        eq(payments.status, 'succeeded'),
+        gte(payments.paidAt, startOfMonth(month)),
+        lt(payments.paidAt, startOfMonth(addMonths(month, 1))),
+      ),
+    );
+  return !!row;
+}
+
 /** 現金の入金を記録する（PY-06）。日時・金額・方法「現金」・操作した人が残る */
 export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { studentId: string; month: Month; amount?: number }) {
   assertAdmin(actor);
@@ -668,6 +717,8 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
       .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'monthly'), eq(payments.month, input.month)))
       .for('update');
     if (existing?.status === 'succeeded') throw conflict('この月はすでに入金済みです');
+    // 入会した月の分は、入会のお支払いに含まれている。翌月分と取り違えて二重に回数を付けない
+    if (!existing && (await coveredByEnrollment(tx, s.id, input.month))) throw conflict(`${monthLabel(input.month)}分は、入会のお支払いに含まれています`);
     const amount = input.amount ?? existing?.amount ?? (await priceForStudent(tx, s)).amount;
     const values = {
       method: 'cash' as const,
@@ -679,7 +730,7 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
     };
     const [payment] = existing
       ? await tx.update(payments).set(values).where(eq(payments.id, existing.id)).returning()
-      : await tx.insert(payments).values({ ...values, studentId: s.id, kind: 'monthly', month: input.month }).returning();
+      : await tx.insert(payments).values({ ...values, studentId: s.id, kind: 'monthly', month: input.month, courseId: s.courseId }).returning();
     await audit(tx, actor, 'payment.cash', 'payment', payment!.id, { studentId: s.id, month: input.month, amount });
     const done = await completePayment(ctx, tx, payment!, null);
     return { notices: done, invoiceId: existing?.method === 'card' ? existing.stripeInvoiceId : null };
@@ -744,22 +795,12 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
   let created = false;
   if (!payment) {
     // 入会した月の分は入会セットで払い済み
-    const [enrolledThisMonth] = await ctx.db
-      .select({ id: payments.id })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.studentId, s.id),
-          eq(payments.kind, 'enrollment'),
-          eq(payments.status, 'succeeded'),
-          gte(payments.paidAt, startOfMonth(month)),
-        ),
-      );
-    if (enrolledThisMonth) return { created: false, linkSent: false };
+    // 休会から戻った月は課金しない（ST-05）
+    if ((s.billingFrom && month < s.billingFrom) || (await coveredByEnrollment(ctx.db, s.id, month))) return { created: false, linkSent: false };
     const price = await priceForStudent(ctx.db, s);
     [payment] = await ctx.db
       .insert(payments)
-      .values({ studentId: s.id, kind: 'monthly', method: s.billingMethod, month, amount: price.amount, createdAt: ctx.now() })
+      .values({ studentId: s.id, kind: 'monthly', method: s.billingMethod, month, courseId: s.courseId, amount: price.amount, createdAt: ctx.now() })
       .onConflictDoNothing()
       .returning();
     if (!payment) return { created: false, linkSent: false };
@@ -778,8 +819,8 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
     description: `${monthLabel(month)}分 月謝`,
     method,
     saveCard: false,
-    successUrl: `${ctx.urls.student}/?checkout=done`,
-    cancelUrl: `${ctx.urls.student}/`,
+    successUrl: studentLink(ctx, s.id, 'checkout=done'),
+    cancelUrl: studentLink(ctx, s.id),
   });
   await ctx.db
     .update(payments)
@@ -791,7 +832,7 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
     body:
       `${s.name} 様\n\n${monthLabel(month)}分の月謝（${yen(payment.amount)}・税込）のお支払いをお願いします。\n` +
       `次のリンクから${label}でお支払いください。お支払いを確認してから、今月のレッスンを予約できます。\n\n${session.url}\n\n` +
-      `リンクの期限（24時間）が切れた場合は、次のリンクからアプリを開くと、お支払いの画面を開き直せます。\n${ctx.urls.student}/?billing=pay` +
+      `リンクの期限（24時間）が切れた場合は、次のリンクからアプリを開くと、お支払いの画面を開き直せます。\n${studentLink(ctx, s.id, 'billing=pay')}` +
       SIGNATURE,
   });
   return { created, linkSent: true };
@@ -905,7 +946,7 @@ export async function reconcilePayments(ctx: Ctx): Promise<number> {
 export async function billingPortal(ctx: Ctx, actor: Actor, studentId: string): Promise<{ url: string }> {
   const s = await studentForActor(ctx.db, actor, studentId);
   if (!s.stripeCustomerId) throw ruleViolation('カードが登録されていません');
-  return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, `${ctx.urls.student}/`) };
+  return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, studentLink(ctx, s.id)) };
 }
 
 /**
@@ -1051,8 +1092,8 @@ async function monthlyCheckout(ctx: Ctx, s: Student, p: Payment, method: OnlineM
     description: `${monthLabel(p.month!)}分 月謝`,
     method,
     saveCard,
-    successUrl: `${ctx.urls.student}/?checkout=done`,
-    cancelUrl: `${ctx.urls.student}/`,
+    successUrl: studentLink(ctx, s.id, 'checkout=done'),
+    cancelUrl: studentLink(ctx, s.id),
     ...(p.stripeCheckoutSessionId ? { replaces: p.stripeCheckoutSessionId } : {}),
   });
   await ctx.db
@@ -1076,8 +1117,8 @@ export async function startCardRegistration(ctx: Ctx, actor: Actor, studentId: s
   const session = await ctx.payments.createCardSetup({
     customerId: await ensureCustomer(ctx, ctx.db, s),
     studentId: s.id,
-    successUrl: `${ctx.urls.student}/?card=done`,
-    cancelUrl: `${ctx.urls.student}/`,
+    successUrl: studentLink(ctx, s.id, 'card=done'),
+    cancelUrl: studentLink(ctx, s.id),
   });
   await ctx.db.update(students).set({ cardSetupSessionId: session.id }).where(eq(students.id, s.id));
   return { url: session.url };
@@ -1098,7 +1139,7 @@ export async function requestCardRegistration(ctx: Ctx, s: Student): Promise<voi
     body:
       `${s.name} 様\n\n月謝のお支払いがカードの自動払いになりました。\n` +
       `次のリンクからカードをご登録ください。ご登録後、翌月1日から毎月自動でお支払いいただきます。\n\n` +
-      `${ctx.urls.student}/?billing=register` +
+      `${studentLink(ctx, s.id, 'billing=register')}` +
       SIGNATURE,
   });
 }

@@ -29,9 +29,9 @@ export const messages = {
     subject: '【予約確定】レッスンの予約が確定しました',
     body: '仮予約していた次のレッスンが確定しました。\n\n' + lesson(r) + onlineNote(r) + SIGNATURE,
   }),
-  reservationChanged: (r: R, from: Date): Message => ({
-    subject: '【予約変更】レッスンの日時を変更しました',
-    body: `レッスンの日時を変更しました。\n\n変更前: ${formatJa(from)}\n` + lesson(r) + onlineNote(r) + SIGNATURE,
+  reservationChanged: (r: R, from: Date, pending: boolean): Message => ({
+    subject: pending ? '【仮予約】レッスンの日時の変更を受け付けました' : '【予約変更】レッスンの日時を変更しました',
+    body: `${pending ? '日時の変更を仮予約として受け付けました。教室が確認すると確定します。' : 'レッスンの日時を変更しました。'}\n\n変更前: ${formatJa(from)}\n` + lesson(r) + onlineNote(r) + SIGNATURE,
   }),
   reservationCancelled: (r: R, reason: string, refunded: boolean): Message => ({
     subject: '【予約キャンセル】レッスンの予約を取り消しました',

@@ -257,6 +257,12 @@ test('RS-07 管理者が毎週の繰り返し予約を作ると、各回が生�
   await a.getByLabel('曜日').selectOption({ label: '月曜日' });
   await a.getByLabel('開始時刻').fill('18:00');
   await a.getByRole('button', { name: '繰り返し予約を作る' }).click();
+  // 作る前に、だれの・いつの予約かを確かめる（UI-15）
+  const confirm = a.getByRole('dialog');
+  await expect(confirm).toContainText(NAME);
+  await expect(confirm).toContainText('毎週月曜日 18:00から');
+  await expect(confirm).toContainText('生徒にメールは送りません');
+  await confirm.getByRole('button', { name: '繰り返し予約を作る' }).click();
   await expect(a.getByText(/回分を予約しました/)).toBeVisible();
   // 回数が足りない月は警告が出る
   await expect(a.getByText(/回数が\d+回足りません/).first()).toBeVisible();
@@ -653,7 +659,7 @@ test('RV-01〜RV-05 生徒が講師へのレビューを書き、講師は未確
   await expect(s.getByText('レビューを投稿しました')).toBeVisible();
   await expect(region.getByText(/書いたレビュー（1件）/)).toBeVisible();
 
-  // 講師: 未確認の印（赤い点）と、誰からか
+  // 講師: 未確認の印（点）と、誰からか
   const t = await open(browser);
   await login(t, STAFF, 'teacher@example.test');
   await expect(t.getByRole('link', { name: /レビュー.*未確認 \d+件/ })).toBeVisible();

@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendarPlus, IconHome, IconList, IconTeacher, LogoMark, LogoutButton, OfflineBanner } from '@hanamaru/ui';
+import { IconCalendarPlus, IconHome, IconList, IconTeacher, Wordmark, LogoutButton, OfflineBanner } from '@hanamaru/ui';
 import { api } from './api.js';
 import { InAppBrowserNotice } from './notices.js';
 import { ChildSwitcher, StudentProvider, useStudent } from './student-context.js';
@@ -22,8 +22,7 @@ function Header() {
     <header className="appbar">
       <div className="appbar-inner">
         <a className="brand" href="/">
-          <LogoMark />
-          <span>はなまる音楽教室</span>
+          <Wordmark />
         </a>
         <nav className="tabbar" aria-label="メインメニュー">
           <ul>

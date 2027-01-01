@@ -373,6 +373,7 @@ export function SettingsPage() {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<Settings>('/settings'), []);
   const [draft, setDraft] = useState<Settings | null>(null);
+  const [shortening, setShortening] = useState(false);
   const save = useAction(async (s: Settings) => {
     try {
       await api.patch('/settings', s);
@@ -391,9 +392,14 @@ export function SettingsPage() {
           const s = draft ?? loaded;
           const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...s, [k]: v });
           const numField = (k: keyof Settings, label: string, unit: string, hint?: string) => (
-            <TextField label={label} unit={unit} hint={hint} inputMode="numeric" value={String(s[k])} onChange={(e) => set(k, Number(e.target.value.replace(/\D/g, '')) as never)} />
+            <TextField label={label} unit={unit} hint={hint} inputMode="numeric" value={String(s[k])} error={(s[k] as unknown) === '' ? '数字を入れてください' : undefined} onChange={(e) => {
+              const v = e.target.value.replace(/\D/g, '');
+              // 消した途中を 0 として保存しない
+              set(k, (v === '' ? '' : Number(v)) as never);
+            }} />
           );
           const check = (k: keyof Settings, label: string) => <Checkbox label={label} checked={s[k] as boolean} onChange={(e) => set(k, e.target.checked as never)} />;
+          const blank = Object.values(s).some((v) => (v as unknown) === '');
           return (
             <div className="stack-xl settings">
               <Panel title="予約">
@@ -418,7 +424,7 @@ export function SettingsPage() {
                 <div className="stack">
                   {check('carryoverEnabled', '余った回数を翌月に繰り越す')}
                   {s.carryoverEnabled && numField('carryoverMax', '繰り越せる回数', '回まで')}
-                  {numField('graceDays', '未払いでも予約できる日数', '日間')}
+                  {numField('graceDays', '未払いでも予約できる日数', '日間', '過ぎると、その月の予約を自動で取り消し、生徒にメールします')}
                   <div>
                     {check('konbiniEnabled', 'コンビニ払いを使う')}
                     {check('paypayEnabled', 'PayPay を使う')}
@@ -432,7 +438,7 @@ export function SettingsPage() {
                 {check('trialPublicSlots', '体験専用の時間を、だれでも予約できるようにする')}
               </Panel>
               <Panel title="メールのお知らせ">
-                <div className="stack">
+                <div className="stack notify">
                   {NOTIFY_GROUPS.map(([group, items]) => (
                     <fieldset key={group}>
                       <legend className="field-label">{group}</legend>
@@ -464,7 +470,7 @@ export function SettingsPage() {
               <div className={draft ? 'save-bar changed' : 'save-bar'}>
                 <span role="status">{draft ? '保存していない変更があります' : '変更はありません'}</span>
                 <div className="row">
-                  <Button onClick={() => void save.run(s)} pending={save.pending} disabled={!draft}>
+                  <Button onClick={() => (Number(s.graceDays) < loaded.graceDays ? setShortening(true) : void save.run(s))} pending={save.pending} disabled={!draft || blank}>
                     設定を保存する
                   </Button>
                   {draft && (
@@ -474,6 +480,19 @@ export function SettingsPage() {
                   )}
                 </div>
               </div>
+              <ConfirmDialog
+                open={shortening}
+                title="予約が取り消される生徒がいないか、確かめてください"
+                confirmLabel="短くして保存する"
+                cancelLabel="戻る"
+                pending={save.pending}
+                onCancel={() => setShortening(false)}
+                onConfirm={() => void save.run(s).finally(() => setShortening(false))}
+              >
+                <p>
+                  未払いでも予約できる日数を、{loaded.graceDays}日から{s.graceDays}日に短くします。すでに{s.graceDays}日を過ぎている未払いの生徒は、このあとすぐにその月の予約が取り消され、メールが届きます。
+                </p>
+              </ConfirmDialog>
               <Catalog />
               <InviteCodes />
             </div>

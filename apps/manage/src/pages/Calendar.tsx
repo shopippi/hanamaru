@@ -19,6 +19,7 @@ import {
   dateKey,
   fmtDate,
   fmtDateKey,
+  fmtDateTime,
   fmtTime,
   fmtTimeRange,
   useAction,
@@ -168,7 +169,7 @@ export function Calendar() {
                                     />
                                   )}
                                   {r.status !== 'pending' && (
-                                    <button type="button" className="link-btn quiet" onClick={() => (setRefund(true), setCancelTarget(r))}>
+                                    <button type="button" className="link-btn quiet" onClick={() => (setRefund(new Date() <= new Date(r.cancelDeadline)), setCancelTarget(r))}>
                                       取り消す
                                     </button>
                                   )}
@@ -233,6 +234,15 @@ export function Calendar() {
                 <dt>生徒</dt>
                 <dd>{whoOf(cancelTarget)}</dd>
               </div>
+              {cancelTarget.studentId && (
+                <div>
+                  <dt>締切</dt>
+                  <dd>
+                    {fmtDateTime(cancelTarget.cancelDeadline)}
+                    {new Date() > new Date(cancelTarget.cancelDeadline) && '（過ぎています）'}
+                  </dd>
+                </div>
+              )}
             </dl>
             {cancelTarget.studentId && <div className="choices">
               <label className="choice">
@@ -250,7 +260,8 @@ export function Calendar() {
                 </span>
               </label>
             </div>}
-            <p className="small muted">{cancelTarget.studentId ? '生徒' : '申し込んだ方'}にメールでお知らせします。{!cancelTarget.studentId && '体験の画面で、日時を決め直せます。'}</p>
+            {new Date(cancelTarget.startsAt) < new Date() && <p>このレッスンの時刻は過ぎています。休んだ記録だけを残すときは、取り消さずに「無断欠席」を選んでください。</p>}
+            <p className="small muted">{cancelTarget.studentId ? '生徒' : '申し込んだ方'}にメールでお知らせします。{cancelTarget.studentId && !refund && 'メールには「ご本人のキャンセル（締切後）」と書かれます。'}{!cancelTarget.studentId && '体験の画面で、日時を決め直せます。'}</p>
           </div>
         )}
       </ConfirmDialog>
@@ -352,12 +363,15 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
     studentId: '',
     teacherId: '',
     lessonTypeId: '',
-    weekday: '1',
+    weekday: String(weekdayOfKey(dateKey(new Date()))),
     startTime: '16:00',
     startDate: dateKey(new Date()),
     endDate: addDaysKey(dateKey(new Date()), 84),
   });
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const [confirming, setConfirming] = useState(false);
+  // 実際に最初のレッスンになる日（最初の日から数えて、選んだ曜日の最初の日）
+  const first = form.startDate ? addDaysKey(form.startDate, (Number(form.weekday) - weekdayOfKey(form.startDate) + 7) % 7) : '';
   const assigned = useStudentTeachers(form.studentId);
   const [result, setResult] = useState<{
     created: unknown[];
@@ -371,10 +385,12 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
         skipped: { date: string; reason: string }[];
         warnings: string[];
       }>('/series', { ...form, weekday: Number(form.weekday) });
+      setConfirming(false);
       setResult(r);
       toast(`${r.created.length}回分を予約しました`);
       if (!r.skipped.length && !r.warnings.length) onDone();
     } catch (e) {
+      setConfirming(false);
       toast(e instanceof Error ? e.message : '作れませんでした', 'error');
     }
   });
@@ -383,7 +399,7 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
       title="毎週の繰り返し予約"
       footer={
         <>
-          <Button onClick={() => void create.run()} pending={create.pending} disabled={!form.studentId || !form.teacherId || !form.lessonTypeId}>
+          <Button onClick={() => setConfirming(true)} pending={create.pending} disabled={!form.studentId || !form.teacherId || !form.lessonTypeId || !form.startTime || !first || !form.endDate || first > form.endDate}>
             繰り返し予約を作る
           </Button>
           <Button variant="quiet" onClick={onCancel}>
@@ -427,9 +443,40 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
             ))}
           </Select>
           <TextField label="開始時刻" type="time" step={900} value={form.startTime} onChange={set('startTime')} />
-          <TextField label="最初の日" type="date" value={form.startDate} onChange={set('startDate')} />
+          <TextField label="最初の日" type="date" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, weekday: e.target.value ? String(weekdayOfKey(e.target.value)) : f.weekday }))} />
           <TextField label="最後の日" type="date" value={form.endDate} onChange={set('endDate')} />
         </div>
+        <ConfirmDialog open={confirming} title="この内容で繰り返し予約を作りますか" confirmLabel="繰り返し予約を作る" cancelLabel="戻る" pending={create.pending} onCancel={() => setConfirming(false)} onConfirm={() => void create.run()}>
+          <div className="stack">
+            <dl className="summary">
+              <div>
+                <dt>生徒</dt>
+                <dd>{students.find((s) => s.id === form.studentId)?.name}</dd>
+              </div>
+              <div>
+                <dt>講師</dt>
+                <dd>{assigned.data?.find((t) => t.id === form.teacherId)?.name}</dd>
+              </div>
+              <div>
+                <dt>レッスン</dt>
+                <dd>{types.find((t) => t.id === form.lessonTypeId)?.name}</dd>
+              </div>
+              <div>
+                <dt>日時</dt>
+                <dd>
+                  毎週{WEEKDAY_LABELS[Number(form.weekday)]}曜日 {form.startTime}から
+                </dd>
+              </div>
+              <div>
+                <dt>期間</dt>
+                <dd>
+                  {first && fmtDateKey(first)}から{form.endDate && fmtDateKey(form.endDate)}まで
+                </dd>
+              </div>
+            </dl>
+            <p>生徒にメールは送りません。あとで取り消すときは1件ずつで、そのたびに生徒へメールが届きます。</p>
+          </div>
+        </ConfirmDialog>
         {result && (result.warnings.length > 0 || result.skipped.length > 0) && (
           <Warning title="確認してください">
             <ul className="todo-list">

@@ -175,17 +175,6 @@ export function Dashboard() {
                 </Panel>
               </div>
 
-              <Panel title="生徒の人数" flush>
-                <div className="count-row">
-                  {Object.entries(STUDENT_STATUS_LABEL).map(([k, label]) => (
-                    <Link key={k} to={`/students?status=${k}`}>
-                      <span>{label}</span>
-                      <strong className="num">{d.studentCounts[k] ?? 0}人</strong>
-                    </Link>
-                  ))}
-                </div>
-              </Panel>
-
               <div className="dash-cols">
               <Panel
                 title={`${fmtMonth(d.teacherStats.month)}の講師別`}
@@ -223,6 +212,16 @@ export function Dashboard() {
                     ))}
                   </tbody>
                 </table>
+              </Panel>
+              <Panel title="生徒の人数" flush>
+                <div className="count-row">
+                  {Object.entries(STUDENT_STATUS_LABEL).map(([k, label]) => (
+                    <Link key={k} to={`/students?status=${k}`}>
+                      <span>{label}</span>
+                      <strong className="num">{d.studentCounts[k] ?? 0}人</strong>
+                    </Link>
+                  ))}
+                </div>
               </Panel>
               </div>
             </div>

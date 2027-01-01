@@ -113,3 +113,6 @@ export function SlotPicker({
     </div>
   );
 }
+
+/** お知らせの届き先（NT-02）。保護者のつもりで本人のアドレスを入れると、保護者に届かなくなる */
+export const STUDENT_EMAIL_HINT = '入れると、お知らせはこのアドレスだけに届きます。保護者に送るときは、空のままにしてください';

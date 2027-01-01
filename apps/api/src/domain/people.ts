@@ -19,9 +19,10 @@ import { assertAdmin, loadStudent, studentForActor, teacherOfActor } from './acc
 import { audit } from './audit.js';
 import { issueInvite, normalizeEmail, type Account } from './auth.js';
 import type { Actor, Ctx } from './context.js';
-import { conflict, forbidden, invalid, notFound } from './errors.js';
+import { conflict, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { parseCsv } from '../lib/csv.js';
 import { applyBillingChange, monthlyAmountOf, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
+import { hasAutopay } from './credits.js';
 import { cancelForCause, sendNotices } from './booking.js';
 import { DomainError } from './errors.js';
 import { enabledBillingMethods, getSettings } from './settings.js';
@@ -228,6 +229,9 @@ export async function updateStudent(ctx: Ctx, actor: Actor, studentId: string, r
   const patch = parse(studentPatch, raw);
   const before = await loadStudent(ctx.db, studentId);
   if (patch.billingMethod && patch.billingMethod !== before.billingMethod) await assertBillingMethodEnabled(ctx.db, patch.billingMethod);
+  if (patch.courseId === null && before.courseId && before.status === 'active') {
+    throw ruleViolation('在籍中の生徒のコースは、未設定にできません。月謝を止めるときは、休会か退会にしてください');
+  }
   const updated = await ctx.db.transaction(async (tx) => {
     const [s] = await tx.update(students).set(patch).where(eq(students.id, studentId)).returning();
     await audit(tx, actor, 'student.update', 'student', studentId, patch);
@@ -250,14 +254,20 @@ export async function changeStudentStatus(
 ) {
   assertAdmin(actor);
   const s = await loadStudent(ctx.db, studentId);
-  const leaving = status === 'withdrawn' || status === 'suspended';
+  // 今と同じ状態を選ぶのは、予定していた休会・退会の取りやめ。今の状態のまま、予定だけを消す
+  const undo = !!s.scheduledStatus && status === s.status;
+  const leaving = !undo && (status === 'withdrawn' || status === 'suspended');
+  if (!leaving && status !== 'active' && !undo && s.stripeSubscriptionId) {
+    throw ruleViolation('カードの自動引き落としが続いています。先に支払い方法を変えるか、休会・退会にしてください');
+  }
   const deferred = leaving && !opts.immediately;
   const at = startOfMonth(addMonths(monthOf(ctx.now()), 1));
   // 課金は翌月1日から止める（今月分は返金しない）。休会から戻ると翌月1日から再開する。
   // 予定していた退会・休会を取りやめたときは、止める設定にした課金を元に戻す
+  const resuming = status === 'active' && s.status === 'suspended';
   if (leaving) await stopBilling(ctx, s);
-  else if (status === 'active' && s.status === 'suspended') await resumeBilling(ctx, s);
-  else if (status === 'active' && s.status === 'active' && s.scheduledStatus) await undoStopBilling(ctx, s);
+  else if (resuming) await resumeBilling(ctx, s);
+  else if (undo && status === 'active') await undoStopBilling(ctx, s);
   const effectiveAt = deferred ? at : ctx.now();
   const result = await ctx.db.transaction(async (tx) => {
     const [updated] = await tx
@@ -265,7 +275,7 @@ export async function changeStudentStatus(
       .set(
         deferred
           ? { scheduledStatus: status, scheduledStatusAt: at }
-          : { status, scheduledStatus: null, scheduledStatusAt: null },
+          : { status, scheduledStatus: null, scheduledStatusAt: null, ...(resuming ? { billingFrom: monthOf(at) } : {}) },
       )
       .where(eq(students.id, studentId))
       .returning();
@@ -422,6 +432,7 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
     payments: paymentRows,
     /** カード払いなのにカードが未登録（PY-03） */
     needsCard: needsCard(s),
+    autopay: hasAutopay(s),
   };
 }
 

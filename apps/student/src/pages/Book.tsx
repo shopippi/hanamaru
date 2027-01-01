@@ -46,7 +46,7 @@ function BookSkeleton() {
   );
 }
 
-/** 1週間の時間割。縦が時刻、横が曜日。空いている枠だけが押せるまるになる */
+/** 1週間の空き。横が曜日、縦は時刻の早い順。空いている時刻をそのまま押す */
 function Timetable({
   days,
   byDay,
@@ -69,7 +69,6 @@ function Timetable({
         <caption className="visually-hidden">空いている時間</caption>
         <thead>
           <tr>
-            <td />
             {days.map((d) => (
               <th key={d} scope="col" className={byDay.has(d) ? undefined : 'off'}>
                 <strong>{Number(d.slice(8))}</strong>
@@ -80,15 +79,13 @@ function Timetable({
         </thead>
         <tbody>
           {times.map((t, i) => (
-            // 1時間より長く間が空くところ（午前と夕方など）に、濃い線を引く
+            // 1時間より長く間が空くところ（午前と夕方など）は、少し離す
             <tr key={t} className={i > 0 && minutes(t) - minutes(times[i - 1]!) > 60 ? 'gap' : undefined}>
-              <th scope="row">{t}</th>
               {days.map((d) => {
                 const slot = (byDay.get(d) ?? []).find((s) => fmtTime(s.startsAt) === t);
                 if (!slot) {
                   return (
-                    <td key={d} className="none">
-                      <span aria-hidden="true">–</span>
+                    <td key={d}>
                       <span className="visually-hidden">空きなし</span>
                     </td>
                   );
@@ -102,7 +99,9 @@ function Timetable({
                       aria-label={`${fmtDate(slot.startsAt)}${fmtTimeRange(slot.startsAt, slot.endsAt)} ${typeName(slot.lessonTypeId)}${blocked ? `（${blocked}）` : ''}`}
                       disabled={!online || !!blocked}
                       onClick={() => onPick(slot)}
-                    />
+                    >
+                      {t}
+                    </button>
                   </td>
                 );
               })}
@@ -181,14 +180,16 @@ export function Book() {
   const openWeeks = [...new Set([...byDay.keys()].map(mondayOf))].sort();
   const firstWeek = mondayOf(today);
   const lastWeek = mondayOf(home?.publishUntil ?? today);
-  const activeWeek = week ?? openWeeks[0] ?? firstWeek;
-  const days = Array.from({ length: 7 }, (_, i) => addDaysKey(activeWeek, i));
-  const nextOpen = openWeeks.find((w) => w > activeWeek);
 
   // 変更では、いまの予約の回数が戻ってから新しい日を予約する。だから、同じ月への変更は残り0回でもできる
   const originalMonth = original ? monthKey(original.startsAt) : null;
   const monthOfDay = (day: string) => home?.months.find((m) => m.month === day.slice(0, 7));
   const monthBlocker = (day: string) => (day.slice(0, 7) === originalMonth ? null : (monthOfDay(day)?.blocker ?? null));
+  // はじめは、予約できる枠のある最初の週を開く（回数のない月の週からは始めない）
+  const firstBookable = [...byDay.keys()].filter((d) => !monthBlocker(d)).map(mondayOf).sort()[0];
+  const activeWeek = week ?? firstBookable ?? openWeeks[0] ?? firstWeek;
+  const days = Array.from({ length: 7 }, (_, i) => addDaysKey(activeWeek, i));
+  const nextOpen = openWeeks.find((w) => w > activeWeek);
   const blockedNotes = [...new Set(days.filter((d) => byDay.has(d)).map(monthBlocker))].filter((x): x is string => !!x);
 
   const book = useAction(async (slot: Slot) => {
@@ -221,6 +222,7 @@ export function Book() {
             return (
               <Empty
                 message={h.creditBlocker}
+                text={h.nextMonth.opensOn && h.nextMonth.remaining > 0 ? `${fmtMonthShort(h.nextMonth.month)}分は${fmtDateKey(h.nextMonth.opensOn)}から予約できます。` : undefined}
                 action={
                   <Link className="btn btn-secondary" to="/reservations">
                     予約一覧を見る
@@ -242,6 +244,7 @@ export function Book() {
             );
           }
           if (profiles.length === 0) return <Empty message="担当の講師がまだ決まっていません" text="決まりしだい、教室からご連絡します。" />;
+          const oldMonth = originalMonth ? h.months.find((m) => m.month === originalMonth) : undefined;
           const pickMonth = pick ? monthOfDay(dateKey(pick.startsAt)) : undefined;
           return (
             <div className="stack">
@@ -329,10 +332,7 @@ export function Book() {
                               online={online}
                               onPick={setPick}
                             />
-                            <p className="table-key small muted">
-                              <span className="maru-key" aria-hidden="true" />
-                              空いている時間
-                            </p>
+                            <p className="small muted slot-note">空いている時刻を押すと、確認の画面が開きます。</p>
                           </>
                         ) : (
                           <Empty
@@ -388,7 +388,21 @@ export function Book() {
                           <span className="nowrap">{fmtTimeRange(pick.startsAt, pick.endsAt)}</span>
                         </dd>
                       </div>
-                      {!original && pickMonth && (
+                      {original && pickMonth?.month === originalMonth && (
+                        <div>
+                          <dt>回数</dt>
+                          <dd>変わりません</dd>
+                        </div>
+                      )}
+                      {original && oldMonth && pickMonth?.month !== originalMonth && (
+                        <div>
+                          <dt>{fmtMonthShort(oldMonth.month)}の残り</dt>
+                          <dd className="num">
+                            {oldMonth.remaining}回 → {oldMonth.remaining + 1}回
+                          </dd>
+                        </div>
+                      )}
+                      {pickMonth && pickMonth.month !== originalMonth && (
                         <div>
                           <dt>{fmtMonthShort(pickMonth.month)}の残り</dt>
                           <dd className="num">
@@ -409,6 +423,9 @@ export function Book() {
                       <Warning title="レッスンの種類が変わります">
                         今の予約は「{original.lessonTypeName}」です。
                       </Warning>
+                    )}
+                    {h.approvalRequired && (
+                      <p>{original ? '今の予約は取り消され、新しい日時は教室の確認後に確定します。' : '仮予約になります。教室の確認後に確定します。'}</p>
                     )}
                     <p className="small muted">{h.cancelDeadline}のキャンセルなら、回数が戻ります。</p>
                   </div>

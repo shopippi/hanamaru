@@ -116,6 +116,8 @@ export const students = pgTable(
     courseId: uuid('course_id').references(() => courses.id),
     coursePriceId: uuid('course_price_id').references(() => coursePrices.id),
     billingMethod: billingMethodEnum('billing_method').notNull().default('card'),
+    /** 月謝がかかり始める月（'YYYY-MM'）。休会から戻った月は課金せず、翌月から再開する（ST-05） */
+    billingFrom: text('billing_from'),
     stripeCustomerId: text('stripe_customer_id'),
     stripeSubscriptionId: text('stripe_subscription_id'),
     /** カードの登録（PY-03）の Stripe の画面。登録が済むか照合が終わるまで持つ */
@@ -423,6 +425,8 @@ export const payments = pgTable(
     method: billingMethodEnum('method').notNull(),
     /** 月額の対象月 */
     month: text('month'),
+    /** 月額の請求を作ったときのコース。入金のときは、このコースの回数を付ける（途中でコースを変えても、金額と回数が食い違わない） */
+    courseId: uuid('course_id').references(() => courses.id),
     amount: integer('amount').notNull(),
     status: paymentStatusEnum('status').notNull().default('pending'),
     enrollmentPackageId: uuid('enrollment_package_id').references(() => enrollmentPackages.id),

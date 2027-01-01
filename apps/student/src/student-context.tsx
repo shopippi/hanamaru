@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Empty, Loadable, Segmented, Skeleton, useLoad } from '@hanamaru/ui';
 import { api, type StudentSummary } from './api.js';
 
@@ -24,7 +25,17 @@ function remembered(): string | null {
 
 export function StudentProvider({ children }: { children: ReactNode }) {
   const { state, reload } = useLoad(() => api.get<StudentSummary[]>('/students'), []);
+  // メールや決済画面からのリンクには、どの子のものかが付いている（?student=）。自分の子と一致するときだけ切り替える
+  const [params, setParams] = useSearchParams();
+  const [asked] = useState(() => params.get('student'));
   const [selected, setSelected] = useState<string | null>(remembered);
+  const [usedLink, setUsedLink] = useState(!asked);
+  const select = (id: string) => {
+    setUsedLink(true);
+    setSelected(id);
+    // 前の子のお支払いの案内や、変更中の予約を持ち越さない
+    setParams({}, { replace: true });
+  };
   useEffect(() => {
     try {
       if (selected) localStorage.setItem(KEY, selected);
@@ -36,11 +47,21 @@ export function StudentProvider({ children }: { children: ReactNode }) {
     <Loadable state={state} reload={reload} skeleton={<Skeleton block />}>
       {(students) => {
         if (students.length === 0) return <Empty message="生徒の登録がありません。教室にご連絡ください。" />;
-        const current = students.find((s) => s.id === selected) ?? students[0]!;
-        return <StudentContext.Provider value={{ students, current, select: setSelected }}>{children}</StudentContext.Provider>;
+        const linked = usedLink ? undefined : students.find((s) => s.id === asked);
+        const current = linked ?? students.find((s) => s.id === selected) ?? students[0]!;
+        return <StudentContext.Provider value={{ students, current, select }}>
+            {linked && <Remember id={linked.id} onDone={(id) => (setSelected(id), setUsedLink(true))} />}
+            {children}
+          </StudentContext.Provider>;
       }}
     </Loadable>
   );
+}
+
+/** リンクで開いた子を、選んだ子として覚える */
+function Remember({ id, onDone }: { id: string; onDone: (id: string) => void }) {
+  useEffect(() => onDone(id), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 export function useStudent(): Ctx {

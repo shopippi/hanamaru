@@ -30,6 +30,8 @@ export interface AvLessonType {
   id: string;
   name: string;
   active: boolean;
+  /** オンラインのレッスン。教室の受付日に関係なく予約できる（RS-09） */
+  online?: boolean;
 }
 export interface AvChange {
   rules?: AvRule[];
@@ -345,9 +347,9 @@ function CalendarEditor({
         const describe = (d: string) => {
           const x = byDate.get(d);
           if (!x) return '';
-          if (x.school.length === 0) return '教室は休み';
+          const closed = x.school.length === 0;
           const t = x.windows.length ? `空き ${x.windows.map((w) => `${w.startTime}〜${w.endTime}`).join('、')}` : '空きなし';
-          return [t, x.overridden ? 'この日だけの設定' : '', x.reservations ? `予約${x.reservations}件` : ''].filter(Boolean).join(' ');
+          return [closed ? '教室は休み' : '', t, x.overridden ? 'この日だけの設定' : '', x.reservations ? `予約${x.reservations}件` : ''].filter(Boolean).join(' ');
         };
         return (
           <div className="cal-area">
@@ -367,19 +369,22 @@ function CalendarEditor({
                 renderDay={(d) => {
                   const x = byDate.get(d);
                   if (!x) return null;
-                  if (x.school.length === 0) return <CalLine full="教室休み" short="休" />;
+                  const closed = x.school.length === 0;
+                  // 教室が休みの日に受けられるのは、オンラインだけ
+                  const open = closed ? x.windows.filter((w) => types.find((t) => t.id === w.lessonTypeId)?.online) : x.windows;
                   return (
                     <>
-                      {x.windows.length === 0 ? (
+                      {closed && <CalLine full="教室休み" short="休" />}
+                      {closed && open.length === 0 ? null : open.length === 0 ? (
                         <CalLine full="空きなし" short="なし" />
                       ) : (
                         <CalLine
                           strong
-                          full={compactRange(x.windows[0]!.startTime, x.windows[0]!.endTime)}
-                          short={hourRange(x.windows[0]!.startTime, x.windows[0]!.endTime)}
+                          full={compactRange(open[0]!.startTime, open[0]!.endTime)}
+                          short={hourRange(open[0]!.startTime, open[0]!.endTime)}
                         />
                       )}
-                      {x.windows.length > 1 && <CalLine full={`ほか${x.windows.length - 1}つ`} short={`他${x.windows.length - 1}`} />}
+                      {open.length > 1 && <CalLine full={`ほか${open.length - 1}つ`} short={`他${open.length - 1}`} />}
                       {x.overridden && <CalLine full="この日だけ" short="変更" />}
                       {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
                     </>
@@ -401,7 +406,7 @@ function CalendarEditor({
               ) : (
                 <div className="stack">
                   {day.school.length === 0 ? (
-                    <Warning title="この日は教室が休みです">空き時間を入れても、予約は受け付けません。</Warning>
+                    <Warning title="この日は教室が休みです">対面のレッスンは予約できません。オンラインは、空き時間を入れると予約できます。</Warning>
                   ) : (
                     <p className="small secondary">教室の受付: {day.school.map((w) => `${w.startTime}〜${w.endTime}`).join('、')}</p>
                   )}

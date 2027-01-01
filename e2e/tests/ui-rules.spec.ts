@@ -40,7 +40,7 @@ async function audit(page: Page) {
     // UI-01: 決めた色だけを使う。値はスタイルシートのトークンから読む
     const root = getComputedStyle(document.documentElement);
     const allowed = new Set(
-      ['--ink', '--accent', '--accent-hover', '--text-muted', '--cell', '--wash', '--field', '--rule', '--rule-soft', '--disabled', '--red'].map((t) => {
+      ['--ink', '--accent', '--accent-hover', '--on-accent', '--accent-rule', '--text-muted', '--cell', '--wash', '--field', '--rule', '--rule-soft', '--disabled'].map((t) => {
         const hex = root.getPropertyValue(t).trim().replace('#', '');
         return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
       }),
@@ -48,9 +48,6 @@ async function audit(page: Page) {
     for (const e of document.querySelectorAll('body *')) {
       if (!visible(e)) continue;
       const s = getComputedStyle(e);
-      // 赤は、花丸と未確認の点だけ
-      if (s.backgroundColor === 'rgb(217, 42, 28)' && !e.matches('.unread-dot, .tab-dot')) problems.push(`UI-01 赤い背景 ${name(e)}`);
-      if (s.color === 'rgb(217, 42, 28)' && !e.closest('.hanamaru')) problems.push(`UI-01 赤い文字 ${name(e)}`);
       for (const prop of ['color', 'backgroundColor', 'borderTopColor'] as const) {
         const c = parse(s[prop]);
         if (c && c.a > 0 && !(c.r === c.g && c.g === c.b) && !allowed.has(`${c.r},${c.g},${c.b}`)) problems.push(`UI-01 ${prop} ${s[prop]} ${name(e)}`);
@@ -86,7 +83,7 @@ async function audit(page: Page) {
         e.getAttribute('aria-label') ||
         e.getAttribute('aria-labelledby') ||
         ((e as HTMLInputElement).labels?.length ?? 0) > 0 ||
-        e.querySelector('img[alt]:not([alt=""])');
+        e.querySelector('img[alt]:not([alt=""]), svg[role=img][aria-label]');
       if (!label && (e as HTMLInputElement).type !== 'hidden') problems.push(`UI-19 ${name(e)}`);
     }
     // UI-04・MB: スマホの幅でページ全体が横にはみ出さない（表などは枠の中で横に動かす）
@@ -142,13 +139,14 @@ test('UI-01 / UI-03 / UI-04 / UI-05 / UI-19 管理の画面', async ({ page }) =
   expect(await audit(page), '/teachers/:id').toEqual([]);
 });
 
-test('UI-02 強い警告は太い黒枠・警告アイコン・太字', async ({ page, context }) => {
+test('UI-02 強い警告は濃い枠・警告アイコン・太字', async ({ page, context }) => {
   await login(page, STUDENT, 'parent@example.test');
   await context.setOffline(true);
   const warning = page.locator('.warning').first();
   await expect(warning).toBeVisible();
-  const style = await warning.evaluate((e) => ({ border: getComputedStyle(e).borderTopWidth, weight: getComputedStyle(e).fontWeight }));
-  expect(parseFloat(style.border)).toBeGreaterThanOrEqual(2);
+  const style = await warning.evaluate((e) => ({ border: getComputedStyle(e).borderTopWidth, color: getComputedStyle(e).borderTopColor, ink: getComputedStyle(document.body).color, weight: getComputedStyle(e).fontWeight }));
+  expect(parseFloat(style.border)).toBeGreaterThanOrEqual(1);
+  expect(style.color).toBe(style.ink);
   expect(style.weight).toBe('700');
   await expect(warning.locator('.notice-icon svg')).toBeVisible();
   await context.setOffline(false);
@@ -274,7 +272,7 @@ test('UI-18 日付は「10月20日（火）」、時刻は「15:00」の形', as
   await page.goto(`${STUDENT}/book`);
   const slot = page.locator('.slot:enabled').first();
   expect(await slot.getAttribute('aria-label')).toMatch(/^\d{1,2}月\d{1,2}日（[日月火水木金土]）\d{2}:\d{2}〜\d{2}:\d{2} /);
-  expect(await page.locator('.timetable tbody th').first().innerText()).toMatch(/^\d{2}:\d{2}$/);
+  expect(await slot.innerText()).toMatch(/^\d{2}:\d{2}$/);
 });
 
 test('MB-02 生徒のトップの主な操作は1つ', async ({ page }) => {
