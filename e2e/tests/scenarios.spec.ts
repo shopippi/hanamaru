@@ -352,7 +352,7 @@ test('ST-02 / UI-16 自己登録は入力の誤りを欄の下に出し、登録
   await v.goto(`${STUDENT}/register`);
   await v.getByLabel('メールアドレス').fill('bad-address');
   await v.getByRole('button', { name: '登録する' }).click();
-  await expect(v.getByText('生徒の名前を入力してください')).toBeVisible();
+  await expect(v.getByText('レッスンを受ける方のお名前を入力してください')).toBeVisible();
   await expect(v.getByText('メールアドレスの形式が正しくありません')).toBeVisible();
   await expect(v.getByLabel('メールアドレス')).toHaveValue('bad-address'); // 入力した内容は消さない
   const email = `self-${Date.now()}@example.test`;

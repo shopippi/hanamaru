@@ -24,7 +24,7 @@ import {
   readTextFile,
   useToast,
   useUnsaved,
-  okToDiscard,
+  discard,
   MailText,
 } from '@hanamaru/ui';
 import { api, useBillingOptions, type Course, type StudentRow, type Teacher } from '../api.js';
@@ -76,6 +76,9 @@ export function Students() {
             const list = everyone.filter((s) => nameMatches(s.name, q) || nameMatches(s.guardianName ?? '', q));
             return (
             <div className="stack">
+            <p className="visually-hidden" role="status">
+              {q ? `${list.length}人が当てはまります` : ''}
+            </p>
             {(everyone.length > FILTER_FROM || q) && (
               <div className="name-filter">
                 <TextField label="名前で絞り込む" type="search" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -86,18 +89,18 @@ export function Students() {
             ) : list.length === 0 ? (
               <Empty message="該当する生徒はいません" text="上の状態を切り替えると、ほかの生徒が出ます。" />
             ) : (
-              <table className="table rows-sm" aria-label="生徒の一覧">
+              <table role="table" className="table rows-sm" aria-label="生徒の一覧">
                 <caption className="table-caption">{q ? `${everyone.length}人中${list.length}人` : `${list.length}人`}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">名前</th>
-                    <th scope="col">状態</th>
-                    <th scope="col">保護者</th>
-                    <th scope="col">電話</th>
-                    <th scope="col">ログインメール</th>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">名前</th>
+                    <th role="columnheader" scope="col">状態</th>
+                    <th role="columnheader" scope="col">保護者</th>
+                    <th role="columnheader" scope="col">電話</th>
+                    <th role="columnheader" scope="col">ログインメール</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {list.map((s) => (
                     <tr key={s.id} role="row" className="row-link">
                       <td role="cell" data-m="title">
@@ -111,13 +114,13 @@ export function Students() {
                           </span>
                         )}
                       </td>
-                      <td role="cell" data-label="保護者">
+                      <td role="cell" data-m="sub" data-label="保護者">
                         {s.guardianName}
                       </td>
-                      <td role="cell" data-label="電話" className="nowrap">
+                      <td role="cell" data-m="sub-end" className="nowrap">
                         {s.phone && <a href={`tel:${s.phone}`}>{s.phone}</a>}
                       </td>
-                      <td role="cell" className="break">
+                      <td role="cell" data-m="hide" className="break">
                         <MailText>{s.accountEmail}</MailText>
                       </td>
                     </tr>
@@ -188,7 +191,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     <form className="panel" onSubmit={submit} noValidate>
       <div className="panel-header">
         <h2>生徒を登録する</h2>
-        <button type="button" className="link-btn" onClick={() => okToDiscard(dirty) && onCancel()}>
+        <button type="button" className="link-btn" onClick={() => discard(dirty, () => onCancel())}>
           閉じる
         </button>
       </div>
@@ -299,7 +302,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
     <div className="panel">
       <div className="panel-header">
         <h2>CSVで登録する</h2>
-        <button type="button" className="link-btn" onClick={() => okToDiscard(!!csv.trim()) && onCancel()}>
+        <button type="button" className="link-btn" onClick={() => discard(!!csv.trim(), () => onCancel())}>
           閉じる
         </button>
       </div>

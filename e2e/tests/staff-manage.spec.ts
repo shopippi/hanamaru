@@ -103,10 +103,8 @@ test('UI-15 / UI-16 保存していない変更があるまま戻ろうとした
   const was = await field.inputValue();
   await field.fill('12');
   // ブラウザの「戻る」で消えない
-  let asked = 0;
-  page.once('dialog', (d) => (asked++, void d.dismiss()));
   await page.goBack();
-  await expect.poll(() => asked).toBe(1);
+  await page.getByRole('dialog', { name: '保存していない内容があります' }).getByRole('button', { name: '入力に戻る' }).click();
   await expect(page).toHaveURL(/\/settings/);
   await expect(field).toHaveValue('12');
   // 保存に失敗したら、理由が残り、自分で閉じられる

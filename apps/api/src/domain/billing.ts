@@ -306,7 +306,8 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
       changeDeadlineHours: settings.changeDeadlineHours,
       cancelDeadlineHours: settings.cancelDeadlineHours,
       cancelDeadline: cancelDeadlineLabel(settings),
-      carryover: settings.carryoverEnabled && settings.carryoverMax > 0,
+      /** 翌月へ繰り越せる回数（PY-07）。0 なら繰り越さない */
+      carryoverMax: settings.carryoverEnabled ? settings.carryoverMax : 0,
     },
     packages: packages.map((p) => ({
       id: p.id,
@@ -320,9 +321,9 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     // 設定で止めている支払い方法は出さない（PY-04）
     methods: (
       [
-        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple\u00a0Pay・Google\u00a0Payも使えます', recommended: true },
-        { method: 'konbini', label: 'コンビニ払い', note: '毎月1日に、お支払い用のリンクをメールでお送りします', recommended: false },
-        { method: 'paypay', label: 'PayPay', note: '毎月1日に、お支払い用のリンクをメールでお送りします', recommended: false },
+        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple\u00a0Pay・Google\u00a0Payも使えます。', recommended: true },
+        { method: 'konbini', label: 'コンビニ払い', note: '毎月1日に、お支払い用のリンクをメールでお送りします。', recommended: false },
+        { method: 'paypay', label: 'PayPay', note: '毎月1日に、お支払い用のリンクをメールでお送りします。', recommended: false },
       ] as const
     ).filter((m) => enabledBillingMethods(settings).includes(m.method)),
   };
@@ -1138,11 +1139,15 @@ export async function startMonthlyPayment(ctx: Ctx, actor: Actor, studentId: str
 
 /** カードの登録をお願いするメール。生徒の画面のリンクから登録できる */
 export async function requestCardRegistration(ctx: Ctx, s: Student): Promise<void> {
+  // 今月分が未払いなら、登録の画面で一緒に払う（startCardRegistration）。いつ・いくら引き落とすかを、先に書く
+  const due = await unpaidCardMonth(ctx, s);
+  const month = monthOf(ctx.now());
   await ctx.notifier.send('card_registration', await recipientOfStudent(ctx.db, s), {
     subject: '【はなまる音楽教室】カードのご登録のお願い',
     body:
-      `${s.name} 様\n\n月謝のお支払いがカードの自動引き落としになりました。\n` +
-      `次のリンクからカードをご登録ください。ご登録後、翌月1日から毎月自動でお支払いいただきます。\n\n` +
+      `${s.name} 様\n\n月謝のお支払い方法をカードに変更しました。\n次のリンクからカードをご登録ください。\n\n` +
+      (due ? `${monthLabel(month)}分（${yen(due.amount)}・税込）は、ご登録と一緒にお支払いいただきます。\n` : '') +
+      `${monthLabel(addMonths(month, 1))}分からは、毎月1日にカードで引き落とします。\n\n` +
       `${studentLink(ctx, s.id, 'billing=register')}` +
       SIGNATURE,
   });

@@ -199,7 +199,7 @@ export async function setSchoolHours(
   actor: Actor,
   raw: unknown,
   confirm: boolean,
-): Promise<{ applied: boolean; affected: AffectedReservation[] }> {
+): Promise<{ applied: boolean; affected: AffectedReservation[]; /** 受付時間の外になっても残る、オンラインの予約の数 */ onlineLeft: number }> {
   assertAdmin(actor);
   const parsed = schoolHoursInput.safeParse(raw);
   if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? '入力に誤りがあります', parsed.error.issues);
@@ -208,6 +208,7 @@ export async function setSchoolHours(
   const now = ctx.now();
   if (dates[0]! < dateOf(now)) throw invalid('過ぎた日の受付時間は変えられません');
   const intervals = windows.map((w) => ({ start: minutesOf(w.startTime), end: minutesOf(w.endTime) }));
+  let onlineLeft = 0;
   try {
     const result = await ctx.db.transaction(async (tx) => {
       // 予約と同時に変えても食い違わないよう、講師の行をすべてロックする（予約は講師の行をロックしてから空きを確かめる）
@@ -233,16 +234,18 @@ export async function setSchoolHours(
           ),
         )
         .orderBy(asc(reservations.startsAt));
-      const affected = hit.filter((r) => dates.includes(dateOf(r.startsAt)) && !online.has(r.lessonTypeId) && !fitsIn(r, intervals));
+      const outside = hit.filter((r) => dates.includes(dateOf(r.startsAt)) && !fitsIn(r, intervals));
+      const affected = outside.filter((r) => !online.has(r.lessonTypeId));
+      onlineLeft = outside.length - affected.length;
       if (affected.length && !confirm) throw new NeedsConfirmation(await toAffected(tx, affected));
       const notices = await cancelForCause(tx, affected, 'school', actor, now);
       await audit(tx, actor, 'school_hours.set', 'school_hours', null, { dates, windows, cancelled: affected.map((r) => r.id) });
       return { affected: await toAffected(tx, affected), notices };
     });
     await sendNotices(ctx, result.notices);
-    return { applied: true, affected: result.affected };
+    return { applied: true, affected: result.affected, onlineLeft };
   } catch (e) {
-    if (e instanceof NeedsConfirmation) return { applied: false, affected: e.affected };
+    if (e instanceof NeedsConfirmation) return { applied: false, affected: e.affected, onlineLeft };
     throw e;
   }
 }
@@ -335,6 +338,8 @@ export async function teacherCalendar(ctx: Ctx, actor: Actor, teacherId: string,
 
 export const teacherDayInput = z.object({
   date,
+  /** 同じ内容にする、ほかの日（何日かをまとめて休みにするとき） */
+  alsoDates: z.array(date).max(62).default([]),
   /** null で「毎週の型に戻す」。空の配列なら、その日は空いていない */
   windows: z
     .array(
@@ -360,12 +365,13 @@ export async function setTeacherDay(ctx: Ctx, actor: Actor, teacherId: string, r
   await assertTeacherSelfOrAdmin(ctx.db, actor, teacherId);
   const parsed = teacherDayInput.safeParse(raw);
   if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? '入力に誤りがあります', parsed.error.issues);
-  const { date: d, windows } = parsed.data;
-  if (d < dateOf(ctx.now())) throw invalid('過ぎた日の空き時間は変えられません');
+  const { date: first, windows } = parsed.data;
+  const days = [...new Set([first, ...parsed.data.alsoDates])].sort();
+  if (days[0]! < dateOf(ctx.now())) throw invalid('過ぎた日の空き時間は変えられません');
   const existing = await ctx.db
     .select({ id: availabilityExceptions.id })
     .from(availabilityExceptions)
-    .where(and(eq(availabilityExceptions.teacherId, teacherId), eq(availabilityExceptions.date, d)));
+    .where(and(eq(availabilityExceptions.teacherId, teacherId), inArray(availabilityExceptions.date, days)));
   return changeAvailability(
     ctx,
     actor,
@@ -375,7 +381,7 @@ export async function setTeacherDay(ctx: Ctx, actor: Actor, teacherId: string, r
       addExceptions:
         windows === null
           ? []
-          : [{ date: d, kind: 'override' as const }, ...windows.map((w) => ({ date: d, kind: 'extra' as const, ...w }))],
+          : days.flatMap((d) => [{ date: d, kind: 'override' as const }, ...windows.map((w) => ({ date: d, kind: 'extra' as const, ...w }))]),
     },
     confirm,
   );

@@ -84,14 +84,19 @@ createRoot(document.getElementById('root')!).render(
 // ホーム画面アプリ（4.5）。新しい版が公開されたら、次に開いたときに自動で切り替える（PW-05）。
 // 入力の途中で画面が変わらないよう、アプリが裏に回ってから戻ってきたときに読み込み直す
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  // はじめて開いたときの受け持ちの開始は、更新ではない
+  const had = !!navigator.serviceWorker.controller;
   let updated = false;
+  // 入力の途中で別のアプリ（メールやパスワード帳）を見て戻ってきても、書いた内容を消さない。次の画面へ移ってから読み込み直す
+  let typedOn = '';
+  for (const type of ['input', 'change']) document.addEventListener(type, () => (typedOn = location.href), true);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    updated = true;
+    updated = had;
   });
   void navigator.serviceWorker.register('/sw.js').then((reg) => {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      if (updated) location.reload();
+      if (updated && typedOn !== location.href && !document.querySelector('dialog[open]')) location.reload();
       else void reg.update();
     });
   });

@@ -27,6 +27,9 @@
 .warning .notice-body > :not(:first-child) {
   font-weight: 400;
 }
+.warning .notice-body > .btn {
+  margin-top: 12px;
+}
 .todo-list {
   margin: var(--s1) 0 0;
   padding-left: 1.2em;

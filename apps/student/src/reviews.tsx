@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Button, ConfirmDialog, TextArea, fieldErrors, fmtDateTime, okToDiscard, useAction, useToast, useUnsaved } from '@hanamaru/ui';
+import { Button, ConfirmDialog, TextArea, fieldErrors, fmtDateTime, discard, useAction, useToast, useUnsaved } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 講師へのレビュー（RV-01〜03）。何件でも書け、自分のレビューは小さくまとめて出し、押すと全文を開く
@@ -57,7 +57,7 @@ function Editor({
         {maxLength - text.trim().length <= 20 ? (text.trim().length > maxLength ? `${maxLength}文字を超えています` : `あと${maxLength - text.trim().length}文字`) : ''}
       </p>
       <div className="row end">
-        <Button variant="quiet" onClick={() => okToDiscard(dirty) && onCancel()} disabled={pending}>
+        <Button variant="quiet" onClick={() => discard(dirty, () => onCancel())} disabled={pending}>
           やめる
         </Button>
         <Button onClick={submit} pending={pending}>

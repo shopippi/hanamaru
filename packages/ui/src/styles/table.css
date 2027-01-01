@@ -152,6 +152,13 @@ table.table {
   .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='end'] {
     order: -2;
   }
+  /* 生徒の一覧。2行目の左に保護者、右に電話 */
+  .table.rows-sm td[data-m='sub'] {
+    grid-area: 2 / 1;
+  }
+  .table.rows-sm td[data-m='sub-end'] {
+    grid-area: 2 / 2;
+  }
   .table.rows-sm td[data-m='action'] {
     margin-top: var(--s2);
     margin-left: auto;
@@ -164,6 +171,21 @@ table.table {
   /* 行のどこを押しても開ける一覧（生徒）。電話だけは、その上に重ねて別に押せる */
   .table.rows-sm .row-link {
     position: relative;
+    padding-right: 28px;
+  }
+  .table.rows-sm .row-link::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border: solid var(--text-muted);
+    border-width: 1.75px 1.75px 0 0;
+    transform: translateY(-50%) rotate(45deg);
+  }
+  .table.rows-sm .row-link td[data-m='title'] a {
+    text-decoration: none;
   }
   .table.rows-sm .row-link td[data-m='title'] a::after {
     content: '';
@@ -234,6 +256,12 @@ table.table {
   }
 }
 
+/* 入金の一覧の方法の列を、上下でそろえる */
+@container place (max-width: 36rem) {
+  .table.rows-sm tr:has(> td[data-m='action']) > .short {
+    min-width: 3.5em;
+  }
+}
 /* 短い語（状態・方法）が1文字だけ次の行に落ちないようにする */
 @container place (min-width: 36rem) {
   .table .short {

@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
-import { dateKey, fmtDate, fmtTime, fmtTimeRange, WEEKDAY_LABELS, weekdayOfKey } from '@hanamaru/ui';
-import { whoOf, type ReservationRow } from './api.js';
+import { dateKey, mergeRanges, type AvCalendarDay, fmtDate, fmtTime, fmtTimeRange, WEEKDAY_LABELS, weekdayOfKey } from '@hanamaru/ui';
+import { whoOf, type LessonType, type ReservationRow } from './api.js';
 import type { SchoolDay } from './parts.js';
 
 // 予約の週の表（パソコン）。横が曜日、縦が時刻。空いている時間と重なりが、読まずに分かるように置く。
@@ -9,6 +9,14 @@ import type { SchoolDay } from './parts.js';
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** 受付時間も予約もない週に出す時刻の幅 */
 const USUAL: [number, number] = [10 * 60, 20 * 60];
+
+type Range = { startTime: string; endTime: string };
+/** 講師の空き時間のうち、予約を受け付ける時間。対面は、教室の受付時間と重なるところだけ（AV-08） */
+export function teacherOpenHours(days: AvCalendarDay[], types: LessonType[]): Map<string, Range[]> {
+  const online = new Set(types.filter((t) => t.online).map((t) => t.id));
+  const both = (a: Range, b: Range) => ({ startTime: a.startTime > b.startTime ? a.startTime : b.startTime, endTime: a.endTime < b.endTime ? a.endTime : b.endTime });
+  return new Map(days.map((d) => [d.date, mergeRanges(d.windows.flatMap((w) => (online.has(w.lessonTypeId) ? [w] : d.school.map((s) => both(w, s)).filter((r) => r.startTime < r.endTime))))]));
+}
 
 /** 同じ時間に重なる予約を、横に並べる */
 function lanes(rs: ReservationRow[]): { r: ReservationRow; lane: number; of: number }[] {
@@ -37,6 +45,7 @@ export function WeekGrid({
   list,
   school,
   noteOf,
+  open: openHours,
   today,
   manyTeachers,
   selected,
@@ -48,13 +57,16 @@ export function WeekGrid({
   school: Map<string, SchoolDay> | undefined;
   /** 休みの日・休講・受付日が未設定のことば。ふつうの日は空 */
   noteOf: (day: string) => string;
+  /** 白く抜く時間。渡さなければ、教室の受付時間 */
+  open?: Map<string, Range[]>;
   today: string;
   manyTeachers: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
   const live = list.filter((r) => !r.cancelKind);
-  const windows = days.flatMap((d) => school?.get(d)?.windows ?? []);
+  const openOf = (d: string) => (openHours ? (openHours.get(d) ?? []) : (school?.get(d)?.windows ?? []));
+  const windows = days.flatMap(openOf);
   const starts = [...windows.map((w) => minutes(w.startTime)), ...live.map((r) => minutes(fmtTime(r.startsAt)))];
   const ends = [...windows.map((w) => minutes(w.endTime)), ...live.map((r) => minutes(fmtTime(r.endsAt)) || 24 * 60)];
   const from = Math.floor((starts.length ? Math.min(...starts) : USUAL[0]) / 60);
@@ -72,7 +84,7 @@ export function WeekGrid({
         ))}
       </div>
       {days.map((day) => {
-        const open = school?.get(day)?.windows ?? [];
+        const open = openOf(day);
         const rs = live.filter((r) => dateKey(r.startsAt) === day);
         const note = noteOf(day);
         return (

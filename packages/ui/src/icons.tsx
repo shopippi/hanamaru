@@ -8,8 +8,8 @@ type P = SVGProps<SVGSVGElement> & { size?: number };
 function Svg({ size = 20, children, ...rest }: P) {
   return (
     <svg
-      width={size}
-      height={size}
+      // 文字だけを大きくするアプリ内ブラウザでも、隣の文字に合わせて大きくなるようにする
+      style={{ width: `max(${size}px, ${size / 16}em)`, height: `max(${size}px, ${size / 16}em)` }}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

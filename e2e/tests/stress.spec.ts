@@ -155,7 +155,7 @@ const DATA: Screen[] = [
   ['退会の予定', STUDENT, '/', 'parent', sees(/から退会となります/), patch(HOME, (h) => ({ ...h, student: { ...h.student, scheduledStatus: 'withdrawn', scheduledStatusAt: '2027-02-01T00:00:00+09:00' } }))],
   ['翌年の予約', STUDENT, '/', 'parent', sees(/2028年1月5日/), patch(HOME, (h) => ({ ...h, nextReservation: { ...h.nextReservation, startsAt: '2028-01-05T16:00:00+09:00', endsAt: '2028-01-05T17:00:00+09:00', status: 'pending' } }))],
   ['きょうだい5人', STUDENT, '/', 'parent', undefined, patch(/\/api\/students$/, (l) => [...l, ...many(4, (i) => ({ id: `s${i}`, name: i ? `山田 ${'二三四'[i - 1]}郎` : LONG, status: 'active' }))])],
-  ['講師6人の予約', STUDENT, '/book', 'parent', click('button', '講師やレッスンを変更する'), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
+  ['講師6人の予約', STUDENT, '/book', 'parent', click('button', '講師・レッスンを変更する'), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
   ['講師6人', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').nth(2).click(), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG, instruments: many(8, () => 'アコースティックギター'), career: '経歴が長い場合の確認です。'.repeat(40), message: '🎹🎸 ＡＢＣ１２３ '.repeat(12) }))])],
   ['予約が1件もない', STUDENT, '/reservations', 'parent', sees('予約はまだありません'), patch(/\/api\/.*reservations$/, () => [])],
   ['レビュー50件', STAFF, '/reviews', 'teacher', undefined, patch(/\/api\/.*reviews$/, () => ({ unread: 25, reviews: many(50, (i) => ({ id: `r${i}`, authorName: i % 5 ? '佐藤 結衣' : LONG, body: i % 3 ? '楽しかったです😊' : `${'とても丁寧に教えていただきました。'.repeat(12)}https://example.test/a/very/long/url/without/any/break/points`, createdAt: '2026-12-30T10:00:00+09:00', edited: i % 4 === 0, checked: i % 2 === 0 })) }))],
@@ -402,12 +402,12 @@ test('AV-07 / UI-16 空き時間を書きかけたまま別の日を押すと、
   await page.getByRole('button', { name: '時間帯を足す' }).click();
   const rows = page.locator('.window-row');
   const n = await rows.count();
-  page.once('dialog', (d) => void d.dismiss());
   await days.nth(4).click();
+  await page.getByRole('button', { name: '入力に戻る' }).click();
   await expect(days.nth(2)).toHaveAttribute('aria-pressed', 'true');
   await expect(rows).toHaveCount(n);
-  page.once('dialog', (d) => void d.accept());
   await days.nth(4).click();
+  await page.getByRole('button', { name: '保存せずに進む' }).click();
   await expect(days.nth(4)).toHaveAttribute('aria-pressed', 'true');
   await page.context().close();
 });

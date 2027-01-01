@@ -130,6 +130,14 @@
 .ticket .wd {
   margin-left: 2px;
 }
+/* 「キャンセル」。狭いマスでも1行に入れる */
+.ticket > li:has(> .mark) {
+  padding-inline: 0;
+}
+.ticket .mark {
+  font-feature-settings: 'palt';
+  letter-spacing: -0.04em;
+}
 .ticket > li.used {
   border-color: transparent;
   background: var(--accent-used);
@@ -179,9 +187,21 @@
   font-weight: 700;
 }
 /* 文章で説明する一覧（契約の内容など）は、ふつうの太さにする */
+.summary dt {
+  flex-basis: 8.5em;
+}
 .summary.prose dd {
   font-weight: 400;
   font-size: var(--t-base);
+}
+/* 狭い場所では、項目を上に置いて、文章に幅いっぱいを使う */
+@container place (max-width: 30rem) {
+  .summary.prose > div {
+    display: block;
+  }
+  .summary.prose dd {
+    padding-top: 2px;
+  }
 }
 .stack-sm > h2 + .summary,
 .stack-sm > h2 + .rows {
@@ -249,26 +269,33 @@
 .book-line {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s4);
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
 }
 .book-line .link-btn {
-  flex: none;
-  justify-content: flex-end;
-  margin: -10px 0;
-}
-
-/* 幅のある画面では、「変更する」をレッスンの名前のそばに置く */
-@container place (min-width: 40rem) {
-  .book-line {
-    justify-content: flex-start;
-  }
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+  text-align: left;
 }
 /* 月ごとの残り回数。時間割のすぐ上に置く */
 .month-left {
   display: flex;
   flex-wrap: wrap;
+  gap: 0 28px;
+}
+.month-left > span {
+  display: inline-flex;
+  gap: 6px;
+}
+/* 時間割の下の、ほかにできること */
+.link-stack {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0 var(--s5);
+}
+.link-stack .link-btn {
+  margin: 0;
 }
 .stack > .month-left + section {
   margin-top: var(--s2);

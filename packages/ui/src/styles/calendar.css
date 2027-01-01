@@ -321,17 +321,21 @@
   max-width: 24rem;
 }
 
-/* 選ぶ欄で名前が途中で切れる幅のときだけ、選んだ種類の名前を下に全部書く */
+/* 選ぶ欄で名前が途中で切れるときだけ、選んだ名前を下に全部書く（components の PickedText が測る） */
 .type-full {
+  flex: 1 0 100%;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.type-full:empty {
   display: none;
 }
-@container place (max-width: 20rem) {
-  .type-full {
-    display: block;
-    flex: 1 0 100%;
-    font-size: var(--t-sm);
-    color: var(--text-muted);
-  }
+.select + .type-full {
+  display: block;
+  margin-top: 4px;
+}
+.select + .type-full:empty {
+  display: none;
 }
 
 /* --- 番号の付いた「次にすること」 ------------------------------------------------------ */

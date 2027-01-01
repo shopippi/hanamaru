@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, MailText, useUnsaved } from '@hanamaru/ui';
-import { api, TURNSTILE_SITE_KEY } from '../api.js';
+import { SITE_URL, api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
 // 体験レッスン（3.7）。ログインなしで使う。
@@ -99,7 +99,7 @@ export function Trial() {
             </div>
           </dl>
         ) : (
-          <p>日時を決めて、教室からメールでご連絡します。</p>
+          <p>日時を決めて、教室からメールでご連絡します。連絡が届かないときは、教室にお問い合わせください。</p>
         )}
         <div className="stack-sm">
           <p>
@@ -126,6 +126,20 @@ export function Trial() {
         <>
           <p>{hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}</p>
           <p>料金は当日、教室で現金でお支払いください。</p>
+          {SITE_URL ? (
+            <p>
+              料金と教室の場所は、
+              <a href={SITE_URL} target="_blank" rel="noreferrer">
+                ホームページ
+              </a>
+              をご覧ください。
+            </p>
+          ) : (
+            <>
+              <p>料金と場所は、教室にお問い合わせください。</p>
+              <Contact />
+            </>
+          )}
         </>
       } links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
       <form className="stack-lg" onSubmit={submit} noValidate>
@@ -213,7 +227,7 @@ export function Trial() {
               [
                 ['レッスンを受ける方', form.name],
                 ['保護者', form.guardianName],
-                ['メールアドレス', <MailText>{form.email}</MailText>],
+                ['メール', <MailText>{form.email}</MailText>],
                 ['電話番号', form.phone],
                 ['習いたい楽器', form.instrument],
                 ['ご希望の日時', picked ? '' : form.preferredTimes.trim() || '書かれていません。教室から候補をご連絡します'],
@@ -224,7 +238,7 @@ export function Trial() {
                 value && (
                   <div key={label}>
                     <dt>{label}</dt>
-                    <dd className={label === 'レッスンを受ける方' || label === 'メールアドレス' ? undefined : 'regular pre'}>{value}</dd>
+                    <dd className={label === 'レッスンを受ける方' || label === 'メール' ? undefined : 'regular pre'}>{value}</dd>
                   </div>
                 ),
             )}

@@ -11,24 +11,45 @@ interface Options {
   packages: { id: string; name: string; lessonCount: number; admissionFee: number; lessonsPrice: number; total: number }[];
   course: { name: string; lessonsPerMonth: number; amount: number | null } | null;
   methods: { method: 'card' | 'konbini' | 'paypay'; label: string; note: string; recommended: boolean }[];
-  terms: { changeDeadlineHours: number; cancelDeadlineHours: number; cancelDeadline: string; carryover: boolean };
+  terms: { changeDeadlineHours: number; cancelDeadlineHours: number; cancelDeadline: string; /** 翌月へ繰り越せる回数。0 なら繰り越さない */ carryoverMax: number };
+}
+
+type Choice = { packageId?: string; method?: Options['methods'][number]['method'] };
+const choiceKey = (studentId: string) => `hanamaru.enroll.${studentId}`;
+/** 保存できない設定のブラウザでは、覚えないだけにする */
+function remember(studentId: string, choice: Choice) {
+  try {
+    sessionStorage.setItem(choiceKey(studentId), JSON.stringify(choice));
+  } catch {
+    // 覚えなくても、手続きは続けられる
+  }
+}
+function recall(studentId: string): Choice {
+  try {
+    return JSON.parse(sessionStorage.getItem(choiceKey(studentId)) ?? '{}') as Choice;
+  } catch {
+    return {};
+  }
 }
 
 export function Enroll() {
   const { current } = useStudent();
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<Options>(`/students/${current.id}/enrollment`), [current.id]);
-  const [packageId, setPackageId] = useState<string | null>(null);
-  const [method, setMethod] = useState<Options['methods'][number]['method']>('card');
+  const cancelled = new URLSearchParams(location.search).get('checkout') === 'cancel';
+  // お支払い画面から戻ったときは、選んだ内容を残す（同意だけは、毎回入れてもらう）
+  const [kept] = useState(() => (cancelled ? recall(current.id) : {}));
+  const [packageId, setPackageId] = useState<string | null>(kept.packageId ?? null);
+  const [method, setMethod] = useState<Options['methods'][number]['method']>(kept.method ?? 'card');
   // 契約の内容と利用規約への同意（お支払いの前の最終確認）
   const [agreed, setAgreed] = useState(false);
   const [errors, setErrors] = useState<{ package?: string; agreed?: string }>({});
-  const cancelled = new URLSearchParams(location.search).get('checkout') === 'cancel';
 
   const pay = useAction(async (pkg: string) => {
     try {
       const { url } = await api.post<{ url: string }>(`/students/${current.id}/enrollment`, { packageId: pkg, method, agreed });
       // 決済画面（Stripe）へ。支払い後は自動でこのアプリに戻る（PW-06）
+      remember(current.id, { packageId: pkg, method });
       location.assign(url);
     } catch (e) {
       toast(e instanceof Error ? e.message : '手続きを始められませんでした。もう一度お試しください', 'error');
@@ -38,7 +59,7 @@ export function Enroll() {
   return (
     <div className="stack">
       <h1>入会手続き</h1>
-      {cancelled && <Notice>お支払いは完了していません。もう一度お手続きください。</Notice>}
+      {cancelled && <Notice>お支払いは完了していません。内容を確かめて、もう一度お手続きください。</Notice>}
       <Loadable state={state} reload={reload} skeleton={<Skeleton block />}>
         {(o) => {
           if (o.status !== 'enrolling') return <Notice>入会手続きは済んでいます。</Notice>;
@@ -48,6 +69,9 @@ export function Enroll() {
           const nextMonth = fmtMonthShort(shiftMonthKey(monthKey(new Date()), 1));
           // 金額が変わるので、はじめから選んでおかない。1つしかなければ、それにする
           const selected = o.packages.find((p) => p.id === packageId) ?? (o.packages.length === 1 ? o.packages[0]! : null);
+          // 1か月に付く回数より多く繰り越せるなら、上限は書かない
+          const most = Math.max(course.lessonsPerMonth, ...o.packages.map((p) => p.lessonCount));
+          const carry = o.terms.carryoverMax === 0 ? null : o.terms.carryoverMax >= most ? '' : `${o.terms.carryoverMax}回まで、`;
           const today = dateKey(new Date());
           const daysLeft = datesOfMonth(today.slice(0, 7)).filter((d) => d >= today).length;
           const chosen = o.methods.find((m) => m.method === method) ?? o.methods[0]!;
@@ -67,11 +91,18 @@ export function Enroll() {
               }}
             >
               <div className="stack-lg">
+              {/* 選ぶ前に、今回だけの金額と、毎月の金額の2つがあることを知らせる */}
+              <div>
+                <p>{month}分は、通う回数だけお支払いいただきます。</p>
+                <p>
+                  {nextMonth}からは「{course.name}」{course.amount !== null && <>で、毎月<strong className="nowrap num">{fmtYen(course.amount)}</strong>（税込）</>}です。
+                </p>
+              </div>
               <fieldset aria-describedby={errors.package ? 'package-error' : undefined}>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
                   {month}末（今日を入れてあと{daysLeft}日）までに通う回数を選んでください。
-                  {o.terms.carryover && <span className="block-note">余った回数は、{nextMonth}末まで使えます。</span>}
+                  {carry !== null && <span className="block-note">余った回数は、{carry}{nextMonth}末まで使えます。</span>}
                 </p>
                 <div className="choices">
                   {o.packages.map((p) => (
@@ -126,7 +157,9 @@ export function Enroll() {
                 <dl className="summary prose">
                   <div>
                     <dt>期間</dt>
-                    <dd>退会のお申し出をいただくまで、毎月続きます。</dd>
+                    <dd>
+                      <p>退会のお申し出をいただくまで、毎月続きます。</p>
+                    </dd>
                   </div>
                   <div>
                     <dt>{nextMonth}からの月謝</dt>
@@ -150,25 +183,31 @@ export function Enroll() {
                   {o.terms.changeDeadlineHours > 0 && (
                     <div>
                       <dt>日時の変更</dt>
-                      <dd>レッスンの{o.terms.changeDeadlineHours}時間前まで変更できます。</dd>
+                      <dd>
+                        <p>レッスンの{o.terms.changeDeadlineHours}時間前まで変更できます。</p>
+                      </dd>
                     </div>
                   )}
                   <div>
                     <dt>キャンセル</dt>
                     <dd>
                       <p>{o.terms.cancelDeadline}のキャンセルは、回数をお戻しします。</p>
-                      <p>それより後のキャンセルと欠席は、1回使ったことになります。</p>
+                      <p>それより後のキャンセルと欠席は、<span className="nowrap">1回使った</span>ことになります。</p>
                     </dd>
                   </div>
-                  {o.terms.carryover && (
-                    <div>
-                      <dt>余った回数</dt>
-                      <dd>
-                        <p>使わなかった回数は、翌月末まで使えます。</p>
-                        <p>休会・退会のときは、その月の末日までです。</p>
-                      </dd>
-                    </div>
-                  )}
+                  <div>
+                    <dt>余った回数</dt>
+                    <dd>
+                      {carry === null ? (
+                        <p>使わなかった回数は、その月の末日でなくなります。</p>
+                      ) : (
+                        <>
+                          <p>使わなかった回数は、{carry}翌月末まで使えます。</p>
+                          <p>休会・退会のときは、その月の末日までです。</p>
+                        </>
+                      )}
+                    </dd>
+                  </div>
                 </dl>
                 {TERMS_URL && (
                   <p>
@@ -194,10 +233,11 @@ export function Enroll() {
                     </span>
                   )}
                 </p>
+                <p className="small muted">「申し込む」を押すと、お支払いの画面へ進みます。そこでお支払いが済むと、入会手続きは完了です。</p>
                 <Button type="submit" block pending={pay.pending} pendingLabel="お支払い画面へ移動しています…">
                   申し込む
                 </Button>
-                <p className="small muted">次の画面でお支払いが済むと、入会手続きは完了です。領収書はメールでお送りします。</p>
+                <p className="small muted">領収書はメールでお送りします。</p>
                 </div>
               </section>
             </form>

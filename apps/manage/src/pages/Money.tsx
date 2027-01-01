@@ -27,7 +27,7 @@ import {
   useLoad,
   useToast,
   useUnsaved,
-  okToDiscard,
+  discard,
 } from '@hanamaru/ui';
 import { api, type Course, type Package, type StudentRow } from '../api.js';
 import { CashDialog, FILTER_FROM, Flag, MonthSelect, None, UnpaidFlag, personMatches } from '../parts.js';
@@ -52,13 +52,13 @@ type UnpaidRow = PaymentRow & { month: string };
 function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
   const open = rows.filter((r) => r.status !== 'succeeded');
   const paid = rows.length - open.length;
-  if (open.length === 0) return <>全員（{paid}件）入金済みです</>;
+  if (open.length === 0) return <span className="num">全員（{paid}件）入金済みです。合計 {fmtYen(rows.reduce((n, r) => n + r.amount, 0))}</span>;
   return (
     <>
       <strong className="num">
         未払い・決済失敗 {open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}
       </strong>
-      {paid > 0 && <span>入金済み {paid}件</span>}
+      {paid > 0 && <span className="num">入金済み {paid}件・{fmtYen(rows.filter((r) => r.status === 'succeeded').reduce((n, r) => n + r.amount, 0))}</span>}
     </>
   );
 }
@@ -110,6 +110,9 @@ export function Payments() {
           <Stepper label={fmtMonth(month)} prev="前の月" next="次の月" onPrev={() => show(shiftMonthKey(month, -1), unpaid)} onNext={() => show(shiftMonthKey(month, 1), unpaid)} />
           <Checkbox label="未払い・決済失敗だけ" checked={unpaid} onChange={(e) => show(month, e.target.checked)} />
         </div>
+        <p className="visually-hidden" role="status">
+          {data && state.kind === 'ready' && !state.stale ? `${fmtMonth(month)} ${unpaid ? '未払い・決済失敗だけ ' : ''}${data.length}件` : ''}
+        </p>
         {others.length > 0 && (
           <p className="other-months">
             ほかの月の未払い:
@@ -136,24 +139,24 @@ export function Payments() {
                 <Empty message={`${fmtMonth(month)}の請求はまだありません`} text="月謝の請求は、毎月1日に作られます。" />
               )
             ) : (
-              <table className="table rows-sm" aria-label="入金状況">
+              <table role="table" className="table rows-sm" aria-label="入金状況">
                 <caption className="table-caption">
                   <PaymentTotals rows={rows} />
                 </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">生徒</th>
-                    <th scope="col" className="num">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">生徒</th>
+                    <th role="columnheader" scope="col" className="num">
                       金額（税込）
                     </th>
-                    <th scope="col">方法</th>
-                    <th scope="col">状態</th>
-                    <th scope="col">
+                    <th role="columnheader" scope="col">方法</th>
+                    <th role="columnheader" scope="col">状態</th>
+                    <th role="columnheader" scope="col">
                       <span className="visually-hidden">操作</span>
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {rows.map((p) => (
                     <tr key={p.paymentId} role="row">
                       <td role="cell" data-m="title">
@@ -349,7 +352,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
   return (
     <Panel
       title="請求を作る"
-      onClose={() => okToDiscard(dirty) && onCancel()}
+      onClose={() => discard(dirty, () => onCancel())}
       footer={
         <Button onClick={() => setConfirming(true)} disabled={!title.trim() || !Number(amount) || !dueDate || ids.length === 0}>
           内容を確かめる
@@ -405,7 +408,11 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
             <dd className="num">{dueDate && fmtDateKey(dueDate)}</dd>
           </div>
         </dl>
-        <p>作ったあとで、金額や生徒は変更できません。生徒にメールは送らないので、別にお知らせください。</p>
+        <div className="stack-sm">
+          <p>{(students.data ?? []).filter((s) => ids.includes(s.id)).map((s) => `${s.name}さん`).join('、')}に請求します。</p>
+          <p>作ったあとで、金額や生徒は変更できません。間違えたときは、正しい請求を作り直し、間違えたほうは生徒に「お支払い不要」とお伝えください。</p>
+          <p>生徒にメールは送らないので、別にお知らせください。</p>
+        </div>
       </ConfirmDialog>
     </Panel>
   );
@@ -456,25 +463,25 @@ export function Pricing() {
               {packages.length === 0 ? (
                 <None>入会セットはまだありません</None>
               ) : (
-                <table className="table rows-sm prices" aria-label="入会セット">
-                  <thead>
-                    <tr>
-                      <th scope="col">名前</th>
-                      <th scope="col" className="num">
+                <table role="table" className="table rows-sm prices" aria-label="入会セット">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">名前</th>
+                      <th role="columnheader" scope="col" className="num">
                         回数
                       </th>
-                      <th scope="col" className="num">
+                      <th role="columnheader" scope="col" className="num">
                         入会金
                       </th>
-                      <th scope="col" className="num">
+                      <th role="columnheader" scope="col" className="num">
                         合計
                       </th>
-                      <th scope="col">
+                      <th role="columnheader" scope="col">
                         <span className="visually-hidden">操作</span>
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {[...packages]
                       .sort((a, b) => Number(b.active) - Number(a.active) || a.lessonCount - b.lessonCount)
                       .map((p) => (
@@ -521,22 +528,22 @@ export function Pricing() {
               {courses.length === 0 ? (
                 <None>月額コースはまだありません</None>
               ) : (
-                <table className="table rows-sm prices" aria-label="月額コース">
-                  <thead>
-                    <tr>
-                      <th scope="col">名前</th>
-                      <th scope="col" className="num">
+                <table role="table" className="table rows-sm prices" aria-label="月額コース">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">名前</th>
+                      <th role="columnheader" scope="col" className="num">
                         月の回数
                       </th>
-                      <th scope="col" className="num">
+                      <th role="columnheader" scope="col" className="num">
                         月額
                       </th>
-                      <th scope="col">
+                      <th role="columnheader" scope="col">
                         <span className="visually-hidden">操作</span>
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {[...courses]
                       .sort((a, b) => a.lessonsPerMonth - b.lessonsPerMonth)
                       .map((c) => (

@@ -41,7 +41,7 @@ describe('PY-03 / PY-04 入会時の同意', () => {
       changeDeadlineHours: 24,
       cancelDeadlineHours: 24,
       cancelDeadline: 'レッスンの前日20時まで',
-      carryover: true,
+      carryoverMax: 99,
     });
   });
 });

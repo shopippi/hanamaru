@@ -25,13 +25,13 @@ function WeekSkeleton() {
 /** 終わったのに、まだ記録がないレッスン */
 const needsRecord = (l: Lesson, now: Date) => !!l.studentId && l.status !== 'pending' && !l.hasRecord && l.attendance !== 'no_show' && new Date(l.endsAt) <= now;
 
-/** 記録への入り口。「書く」はボタン、済んだものは文字にする */
+/** 記録への入り口。「書く」はボタン、済んだものと欠席（書かなくてもよい）は文字にする */
 function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   const now = new Date();
   // まだ始まっていないレッスンには出さない
   if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
   return (
-    <Link className={lesson.hasRecord ? 'link-btn' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
+    <Link className={lesson.hasRecord || lesson.attendance === 'no_show' ? 'link-btn' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
       {lesson.hasRecord ? '記録を見る' : '記録を書く'}
       <span className="visually-hidden">
         （{lesson.studentName}さん {fmtDate(lesson.startsAt)}）
@@ -110,10 +110,11 @@ export function Lessons() {
                                   {l.studentId ? <Link to={`/students/${l.studentId}`}>{l.studentName}</Link> : `体験: ${l.trialName ?? ''}`}
                                   {l.status === 'pending' && ' '}
                                   {l.status === 'pending' && <span className="badge-strong">仮予約</span>}
+                                  {l.attendance === 'no_show' && ' '}
+                                  {l.attendance === 'no_show' && <span className="badge-strong">欠席</span>}
                                 </span>
                                 <span className="list-meta">
                                   {l.lessonTypeName}
-                                  {l.attendance === 'no_show' && '・欠席'}
                                 </span>
                               </span>
                               {l.studentId && l.status !== 'pending' && (

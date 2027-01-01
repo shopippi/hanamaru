@@ -37,6 +37,8 @@ async function upcoming(ctx: Ctx) {
       roomId: reservations.roomId,
       roomName: rooms.name,
       studentId: reservations.studentId,
+      trialRequestId: reservations.trialRequestId,
+      attendance: reservations.attendance,
       studentName: students.name,
       trialName: trialRequests.name,
       lessonTypeName: lessonTypes.name,

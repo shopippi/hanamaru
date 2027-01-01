@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -25,6 +25,7 @@ import {
   fmtMonthShort,
   fmtTime,
   fmtTimeRange,
+  type AvCalendar,
   useAction,
   useLoad,
   useRoomy,
@@ -32,8 +33,8 @@ import {
   weekdayOfKey,
 } from '@hanamaru/ui';
 import { api, whoOf, type LessonType, type ReservationRow, type Slot, type StudentRow, type Teacher } from '../api.js';
-import { Flag, SlotPicker, StudentSelect, UnpaidNotice, UnsetMonths, loadSchoolDays, type Credit, type SchoolDay } from '../parts.js';
-import { WeekGrid } from '../week-grid.js';
+import { AttendanceToggle, Flag, SlotPicker, StudentSelect, UnpaidNotice, UnsetMonths, loadSchoolDays, type Credit, type SchoolDay } from '../parts.js';
+import { WeekGrid, teacherOpenHours } from '../week-grid.js';
 
 // 予約カレンダー・代理予約・繰り返し予約（4.1、RS-06、RS-07）
 
@@ -63,6 +64,8 @@ export function Calendar() {
   const [panel, setPanel] = useState<'none' | 'book' | 'series'>(params.get('book') ? 'book' : params.get('series') ? 'series' : 'none');
   const to = addDaysKey(week, 6);
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types'), api.get<StudentRow[]>('/students?status=active')]), []);
+  // 講師が1人に決まっているときは、週の表の白いところを、その講師の空き時間にする
+  const only = teacherId || (refs.data?.[0].length === 1 ? refs.data[0][0]!.id : '');
   const { state, reload, data } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${week}&to=${to}&cancelled=1${teacherId ? `&teacherId=${teacherId}` : ''}`), [week, teacherId], { fresh: true });
   const [cancelTarget, setCancelTarget] = useState<ReservationRow | null>(null);
   const [refund, setRefund] = useState(true);
@@ -74,6 +77,8 @@ export function Calendar() {
   const unmarked = useLoad(() => api.get<{ count: number; firstDate: string | null }>('/reservations/unmarked'), []);
   const months = [...new Set([week.slice(0, 7), to.slice(0, 7)])];
   const school = useLoad(() => loadSchoolDays(months), [months.join()]);
+  const hours = useLoad(async () => (only ? { id: only, days: (await Promise.all(months.map((m) => api.get<AvCalendar>(`/teachers/${only}/availability/calendar?month=${m}`)))).flatMap((c) => c.days) } : null), [only, months.join()]);
+  const theirs = only && hours.data?.id === only ? hours.data.days : null;
   // 今週の過ぎた日は畳む（いつも今日から始まるように）。出欠がまだの分は、件数をその場に出す。仮予約が残る日は畳まない。
   // 出欠を付けている途中で消えないよう、開いたときに1度だけ決める
   const thisWeek = mondayOf(today);
@@ -119,7 +124,7 @@ export function Calendar() {
 
   /** 予約の1行。一覧と、表で選んだ予約で、同じ形・同じ操作にする */
   const row = (r: ReservationRow) => (
-      <li key={r.id} className="list-row res-row">
+      <li key={r.id} id={`r-${r.id}`} className={r.id === picked && !grid ? 'list-row res-row asked' : 'list-row res-row'}>
         <span className="time-cell num">{fmtTimeRange(r.startsAt, r.endsAt)}</span>
         <span className="list-row-main">
           <span className="list-title">
@@ -140,19 +145,7 @@ export function Calendar() {
               </Button>
             </>
           )}
-          {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && (
-            // 出欠はどちらかを選ぶ。選んだ側が濃くなるので、記録したかがここだけで分かる
-            <Segmented
-              label={`${whoOf(r)}の出欠`}
-              value={r.attendance as string}
-              disabled={act.pending}
-              options={[['attended', '出席'], ['no_show', '欠席']]}
-              onChange={(v) =>
-                v !== r.attendance &&
-                void act.run(r.id, () => api.post(`/reservations/${r.id}/attendance`, { attendance: v }), v === 'attended' ? '出席にしました' : '欠席にしました（回数は戻りません）')
-              }
-            />
-          )}
+          {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && <AttendanceToggle id={r.id} who={whoOf(r)} value={r.attendance} onDone={() => (reload(), unmarked.reload())} />}
           {r.status !== 'pending' && (
             <button type="button" className="link-btn quiet" aria-label={`${nameAt(r)}の予約を取り消す`} onClick={() => (setRefund(new Date() <= new Date(r.cancelDeadline)), setCancelTarget(r))}>
               取り消す
@@ -178,7 +171,14 @@ export function Calendar() {
   const wide = useRoomy(52);
   const [view, setView] = useView();
   const grid = wide && view === 'grid';
-  const [picked, setPicked] = useState<string | null>(null);
+  // ホームで押した予約（?r=）は、選んだ状態で開いて、その場所まで送る
+  const wanted = useRef(params.get('r'));
+  const [picked, setPicked] = useState<string | null>(wanted.current);
+  useEffect(() => {
+    if (!data || !wanted.current) return;
+    document.querySelector(grid ? '.wg-item[aria-pressed="true"]' : `#r-${CSS.escape(wanted.current)}`)?.scrollIntoView({ block: 'center' });
+    wanted.current = null;
+  }, [data, grid]);
 
   return (
     <div>
@@ -199,7 +199,7 @@ export function Calendar() {
         <Loadable state={refs.state} reload={refs.reload} skeleton={<Skeleton lines={2} />}>
           {([, types, students]) => (
             <>
-              {panel === 'book' && <BookPanel key={forStudent.n} initial={forStudent.id} initialTeacher={forStudent.teacherId} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
+              {panel === 'book' && <BookPanel key={forStudent.n} initial={forStudent.id} initialTeacher={forStudent.teacherId || teacherId} initialDate={week} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
               {panel === 'series' && <SeriesPanel initial={forStudent.id} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
             </>
           )}
@@ -253,7 +253,11 @@ export function Calendar() {
               )}
               {grid ? (
                 <>
-                  <WeekGrid days={Array.from({ length: 7 }, (_, i) => addDaysKey(week, i))} list={list} school={school.data?.days} noteOf={noteOf} today={today} manyTeachers={!teacherId && (refs.data?.[0].length ?? 0) > 1} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
+                  <WeekGrid days={Array.from({ length: 7 }, (_, i) => addDaysKey(week, i))} list={list} school={school.data?.days} noteOf={noteOf} open={theirs ? teacherOpenHours(theirs, refs.data![1]) : undefined} today={today} manyTeachers={!teacherId && (refs.data?.[0].length ?? 0) > 1} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
+                  <p className="wg-legend">
+                    <span className="wg-key" aria-hidden="true" />
+                    {theirs ? `白いところは、${refs.data![0].find((t) => t.id === only)?.name ?? '講師'}の空き時間です（予約が入っている時間も含みます）。` : '白いところは、教室の受付時間です。上で講師を選ぶと、その講師の空き時間に変わります。'}
+                  </p>
                   <div className="wg-picked" aria-live="polite">
                     {list.some((r) => r.id === picked) ? (
                       <ul className="list">
@@ -401,7 +405,7 @@ export function Calendar() {
                     生徒にメールでお知らせします。メールには、
                     {refund ? '「教室で、次のレッスンの予約を取り消しました」「回数は1回お戻ししました」' : `「次のレッスンの予約をキャンセルしました」「${new Date() > new Date(cancelTarget.cancelDeadline) ? '締切を過ぎていたため、' : ''}回数は戻りません」`}と書かれます。
                   </p>
-                  {new Date(cancelTarget.startsAt) > new Date() && <p>日時を変更するときは、先に代理予約で新しい日時を入れてから取り消すと、空きを逃しません。</p>}
+                  {new Date(cancelTarget.startsAt) > new Date() && <p>日時を変更するときは、先に代理予約で新しい日時を入れてから、この予約を「回数を戻す」で取り消してください。途中で残りがマイナスになっても、取り消すと元に戻ります。生徒には、予約と取り消しのメールが1通ずつ届きます。</p>}
                 </>
               ) : (
                 <p>申し込んだ方に「次の体験レッスンの予約を取り消しました。新しい日時は、教室からあらためてご連絡します」とメールで送ります。続けて、体験の画面で日時を決め直してください。</p>
@@ -485,7 +489,7 @@ function NoTeacher({ studentId }: { studentId: string }) {
 }
 
 /** 管理者の代理予約。公開期間より先や締切後でも入れられる（RS-07） */
-function BookPanel({ initial, initialTeacher = '', types, students, onDone, onCancel }: { initial: string; initialTeacher?: string; types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
+function BookPanel({ initial, initialTeacher = '', initialDate, types, students, onDone, onCancel }: { initial: string; initialTeacher?: string; initialDate?: string; types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const [studentId, setStudentId] = useState(initial);
   const [chosen, setChosen] = useState(initialTeacher);
@@ -516,7 +520,7 @@ function BookPanel({ initial, initialTeacher = '', types, students, onDone, onCa
       <div className="stack">
         <p className="muted">予約の受付前の日や、締切を過ぎた日時でも予約できます。</p>
         <div className="grid-form">
-          <StudentSelect students={students} value={studentId} onChange={(v) => (setStudentId(v), setChosen(''))} />
+          <StudentSelect students={students} value={studentId} onChange={(v) => (setStudentId(v), setChosen(initialTeacher))} />
           <Select label="担当講師" value={teacherId} onChange={(e) => setChosen(e.target.value)} disabled={!studentId || teachers.length === 0}>
             <option value="">選んでください</option>
             {teachers.map((t) => (
@@ -531,6 +535,7 @@ function BookPanel({ initial, initialTeacher = '', types, students, onDone, onCa
         {teacherId && assigned.data && (
           <SlotPicker
             key={studentId + teacherId}
+            initialDate={initialDate}
             teacherId={teacherId}
             teacherName={teachers.find((t) => t.id === teacherId)?.name ?? ''}
             types={types}

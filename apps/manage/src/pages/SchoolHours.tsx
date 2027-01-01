@@ -10,7 +10,7 @@ import {
   Panel,
   CalendarSkeleton,
   focusNextRow,
-  okToDiscard,
+  discard,
   useUnsaved,
   WEEKDAY_LABELS,
   Warning,
@@ -45,6 +45,8 @@ interface Calendar {
 interface Result {
   applied: boolean;
   affected: { reservationId: string; studentName: string; startsAt: string }[];
+  /** 受付時間の外になっても残る、オンラインの予約の数 */
+  onlineLeft: number;
 }
 type Window = { startTime: string; endTime: string };
 
@@ -63,18 +65,18 @@ export function SchoolHours() {
   const [edited, setEdited] = useState(false);
   useUnsaved(edited);
   const setWindows = (w: Window[]) => (setEdited(true), setWindowsRaw(w));
-  const [pending, setPending] = useState<{ body: { dates: string[]; windows: Window[] }; affected: Result['affected'] } | null>(null);
+  const [pending, setPending] = useState<{ body: { dates: string[]; windows: Window[] }; affected: Result['affected']; onlineLeft: number } | null>(null);
 
   const apply = useAction(async (body: { dates: string[]; windows: Window[] }, confirm: boolean) => {
     try {
       const res = await api.put<Result>('/school-hours', { ...body, confirm });
       if (!res.applied) {
-        setPending({ body, affected: res.affected });
+        setPending({ body, affected: res.affected, onlineLeft: res.onlineLeft });
         return;
       }
       setPending(null);
       const what = body.windows.length ? '受付時間を設定しました' : '休みにしました';
-      toast(res.affected.length ? `${body.dates.length}日の${what}。${res.affected.length}件の予約を、教室の都合で取り消しました` : `${body.dates.length}日の${what}`);
+      toast([`${body.dates.length}日の${what}`, res.affected.length ? `${res.affected.length}件の予約を、教室の都合で取り消しました` : '', res.onlineLeft ? `オンラインの予約${res.onlineLeft}件は残っています` : ''].filter(Boolean).join('。'));
       setSelected([]);
       setEdited(false);
       reload();
@@ -115,7 +117,7 @@ export function SchoolHours() {
               <div className="stack">
                 <MonthCalendar
                   month={month}
-                  onMonth={(m) => okToDiscard(edited) && (setMonth(m), setSelected([]), setEdited(false))}
+                  onMonth={(m) => discard(edited, () => (setMonth(m), setSelected([]), setEdited(false)))}
                   today={cal.today}
                   busy={state.kind === 'ready' && !!state.stale}
                   isSelected={(d) => selected.includes(d)}
@@ -160,7 +162,7 @@ export function SchoolHours() {
                   </div>
                   {selected.length > 0 && (
                     <div>
-                      <button type="button" className="link-btn" onClick={() => okToDiscard(edited) && choose([])}>
+                      <button type="button" className="link-btn" onClick={() => discard(edited, () => choose([]))}>
                         選択を解除する
                       </button>
                     </div>
@@ -242,6 +244,7 @@ export function SchoolHours() {
                       ))}
                     </ul>
                     <p>回数を戻し、生徒にメールでお知らせします。</p>
+                    {pending.onlineLeft > 0 && <p>オンラインの予約{pending.onlineLeft}件は残ります。取り消すときは、その日を休講にしてください。</p>}
                   </Warning>
                 )}
               </ConfirmDialog>

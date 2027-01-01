@@ -7,7 +7,6 @@ import {
   Loadable,
   Skeleton,
   Warning,
-  dateKey,
   fmtDate,
   fmtDateTime,
   fmtMonthShort,
@@ -58,26 +57,31 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
   const refundable = new Date(r.cancelDeadline) > new Date();
   return (
     <div className="reservation-limit">
-      <p>
-        {r.canChange ? (
-          <>
-            <strong className="nowrap num">{fmtDateTime(r.changeDeadline)}</strong>まで、日時を変更できます。
-          </>
-        ) : (
-          '日時の変更は締め切りました。'
-        )}
-      </p>
+      {(r.canChange || refundable) && (
+        <dl className="num">
+          {r.canChange && (
+            <div>
+              <dt>変更</dt>
+              <dd>
+                <span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span>
+              </dd>
+            </div>
+          )}
+          {refundable && (
+            <div>
+              <dt>キャンセル</dt>
+              <dd>
+                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}まで</span>
+                <span className="nowrap">（回数が戻ります）</span>
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {!r.canChange && <p>日時の変更は締め切りました。</p>}
       {/* 先にキャンセルを勧めない。空きがなければ、レッスンだけがなくなる */}
       {!r.canChange && refundable && <p>{spare ? '日時を変えたいときは、先に新しい日時を予約してから、この予約をキャンセルしてください。' : '日時を変えたいときは、キャンセルする前に、空いている日時を教室にご確認ください。'}</p>}
-      <p>
-        {refundable ? (
-          <>
-            <strong className="nowrap num">{fmtDateTime(r.cancelDeadline)}</strong>までにキャンセルすると、回数が戻ります。
-          </>
-        ) : (
-          'キャンセルの締切を過ぎたため、キャンセルしても回数は戻りません。'
-        )}
-      </p>
+      {!refundable && <p>キャンセルの締切を過ぎたため、キャンセルしても回数は戻りません。</p>}
     </div>
   );
 }
@@ -134,10 +138,12 @@ export function Reservations() {
   const { current, students } = useStudent();
   const toast = useToast();
   const online = useOnline();
-  const { state, reload } = useLoad(() => api.get<Reservation[]>(`/students/${current.id}/reservations`), [current.id], { fresh: true });
+  const { state: list, reload } = useLoad(() => api.get<Reservation[]>(`/students/${current.id}/reservations`), [current.id], { fresh: true });
   const [preview, setPreview] = useState<Preview | null>(null);
   // 残り回数と、今予約できるか。読み込めなくても一覧は出す
   const home = useLoad(() => api.get<Home>(`/students/${current.id}/home`).catch(() => null), [current.id], { fresh: true });
+  // 見出しの「予約する」があとから出て一覧がずれないよう、残り回数もそろってから出す
+  const state = list.kind === 'ready' && (home.state.kind === 'idle' || home.state.kind === 'loading') ? home.state : list;
   // 予約の画面から来たときは、いま入れた（変えた）予約に印を付ける。読み込み直したら消す
   const location = useLocation();
   const navigate = useNavigate();
@@ -145,7 +151,6 @@ export function Reservations() {
   const [{ booked: justBooked, changed }] = useState(() => (location.state ?? {}) as { booked?: string; changed?: boolean });
   useEffect(() => {
     if (justBooked) void navigate({ search: location.search }, { replace: true, state: null });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const target = preview && state.kind === 'ready' ? state.data.find((r) => r.id === preview.reservationId) : undefined;
@@ -176,17 +181,17 @@ export function Reservations() {
     }
   });
 
-  // 予約した週から続けられるようにする。お子さまを切り替えても、同じ週の空きが開く
+  // 予約した直後は、その週から続けられるようにする。お子さまを切り替えても、同じ週の空きが開く
   const from = params.get('from');
-  const last = state.kind === 'ready' ? state.data.filter((r) => r.mark === 'booked' || r.mark === 'pending').at(-1) : undefined;
+  const some = state.kind === 'ready' && state.data.some((r) => r.mark === 'booked' || r.mark === 'pending');
   return (
     <div>
       <PageHeader
         title="予約一覧"
         actions={
-          state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && last ? (
-            <Link className="btn btn-secondary" to={`/book?from=${from ?? dateKey(last.startsAt)}`}>
-              続けて予約する
+          state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && some ? (
+            <Link className="btn btn-secondary" to={from ? `/book?from=${from}` : '/book'}>
+              {from ? '続けて予約する' : '予約する'}
             </Link>
           ) : undefined
         }

@@ -228,7 +228,7 @@ function ProfileForm({
         <div className="profile-photo-edit">
           <Avatar name={initial.name} photo={photo} size={96} />
           <div className="stack-sm">
-            <p className="small secondary">写真は、真ん中を正方形に切り抜いて表示します。</p>
+            <p className="small secondary">写真は、画面に合わせて端が切れます。顔が真ん中にある写真を選んでください。</p>
             <div className="row">
               {/* 入力欄はラベルの中に置く。キーボードで選んだとき、ボタンの側に枠を出すため */}
               <label className="btn btn-secondary" aria-disabled={upload.pending || undefined}>

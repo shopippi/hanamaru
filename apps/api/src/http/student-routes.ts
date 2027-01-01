@@ -68,7 +68,7 @@ export function studentRoutes(deps: AppDeps) {
     const raw = (await rawBody(c)) as { slot?: unknown } | null;
     await captchaOk(c, raw);
     const slot = slotInput.safeParse(raw?.slot);
-    if (!slot.success) throw new DomainError('validation', '枠を選んでください');
+    if (!slot.success) throw new DomainError('validation', '日時を選んでください');
     return c.json(await bookPublicTrial(ctx, raw, slot.data), 201);
   });
 
@@ -92,7 +92,7 @@ export function studentRoutes(deps: AppDeps) {
     const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam, change: z.string().uuid().optional() }));
     const slots = await slotsForStudent(ctx, c.get('actor'), c.req.param('sid'), q.teacherId, q.from, q.to, q.change);
     // 生徒には空いている枠だけを出す。他の生徒の予約の有無は見せない
-    return c.json(slots.map((s) => ({ teacherId: s.teacherId, lessonTypeId: s.lessonTypeId, startsAt: s.startsAt, endsAt: s.endsAt, cancelDeadline: s.cancelDeadline })));
+    return c.json(slots.map((s) => ({ teacherId: s.teacherId, lessonTypeId: s.lessonTypeId, startsAt: s.startsAt, endsAt: s.endsAt, changeDeadline: s.changeDeadline, cancelDeadline: s.cancelDeadline })));
   });
   app.get('/students/:sid/reservations', async (c) =>
     c.json(await reservationsOfStudent(ctx, c.get('actor'), c.req.param('sid'))),

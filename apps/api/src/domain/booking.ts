@@ -720,8 +720,8 @@ export interface SeriesInput {
 async function seriesDates(ctx: Ctx, input: SeriesInput): Promise<{ student: Student; dates: DateStr[] }> {
   // 期間を確かめてから作る。終わりの日の打ち間違い（100年先など）で何千件も作らない
   const { seriesMaxWeeks } = await getSettings(ctx.db);
-  if (input.endDate < input.startDate) throw invalid('終わりの日は、始まりの日より後にしてください');
-  if (input.startDate < dateOf(ctx.now())) throw invalid('始まりの日が今日より前です');
+  if (input.endDate < input.startDate) throw invalid('最後の日は、最初の日以降にしてください');
+  if (input.startDate < dateOf(ctx.now())) throw invalid('最初の日は、今日以降にしてください');
   if (input.endDate > addDays(input.startDate, seriesMaxWeeks * 7)) {
     throw invalid(`繰り返し予約は、一度に${seriesMaxWeeks}週までにしてください`);
   }

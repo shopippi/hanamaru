@@ -74,6 +74,9 @@
 .timetable .no-slot {
   color: var(--text-muted);
 }
+.timetable .no-slot.closed {
+  font-size: max(12px, 0.75rem);
+}
 .timetable tbody td {
   height: 52px;
   padding: 3px 1px;
@@ -127,6 +130,17 @@
   font-size: max(12px, 0.75rem);
   line-height: 1.3;
   color: var(--accent);
+}
+/* 隣の時刻とつながって見えないように、入るだけ間を空ける（枠は 44px より狭くしない） */
+@container place (min-width: 21.25rem) {
+  .timetable tbody td {
+    padding-inline: 2px;
+  }
+}
+@container place (min-width: 22.25rem) {
+  .timetable tbody td {
+    padding-inline: 3px;
+  }
 }
 @media (min-width: 760px) {
   .timetable tbody td {

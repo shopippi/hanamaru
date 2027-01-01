@@ -65,7 +65,6 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], { hold = fal
       clearTimeout(delay);
       clearTimeout(timeout);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, nonce]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
@@ -292,15 +291,17 @@ export function useSideScroll<T extends HTMLElement>(deps: unknown[]) {
       watch.disconnect();
       box.removeEventListener('scroll', update);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return { ref, ...side };
 }
 
-const LEAVE_MESSAGE = '保存していない内容があります。このまま移ると消えます。移りますか';
+/** 保存していない内容があるときの確認の窓。アプリ内ブラウザでは標準の確認が出ないことがあるので、自前の窓で聞く（ToastProvider が置く） */
+type Ask = (leave: () => void, stay?: () => void) => void;
+let ask: Ask = (leave, stay) => (window.confirm('保存していない内容があります。このまま進むと、入力した内容は消えます。進みますか') ? leave() : stay?.());
+export const setLeaveDialog = (f: Ask): void => void (ask = f);
 
 /** 入力の欄を閉じる・別の日に切り替える前に確かめる。変えたところがなければ、そのまま進む */
-export const okToDiscard = (dirty: boolean): boolean => !dirty || window.confirm('保存していない内容があります。このまま進むと消えます。進みますか');
+export const discard = (dirty: boolean, go: () => void): void => (dirty ? ask(go) : go());
 
 /** 今、確かめる必要のある画面の数（同じ画面に2つの入力欄があることもある） */
 let guards = 0;
@@ -325,17 +326,21 @@ export function useUnsaved(dirty: boolean): void {
     const click = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.('a[href]');
       if (!a || a.getAttribute('target') === '_blank' || /^(tel|mailto):|^#/.test(a.getAttribute('href') ?? '')) return;
-      if (!window.confirm(LEAVE_MESSAGE)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      ask(() => {
+        window.removeEventListener('beforeunload', leave);
+        document.removeEventListener('click', click, true);
+        (a as HTMLElement).click();
+      });
     };
     const back = () => {
       if ((history.state as { guard?: boolean } | null)?.guard) return;
-      if (window.confirm(LEAVE_MESSAGE)) {
+      ask(() => {
         window.removeEventListener('popstate', back);
+        window.removeEventListener('beforeunload', leave);
         history.back();
-      } else mark();
+      }, mark);
     };
     window.addEventListener('beforeunload', leave);
     window.addEventListener('popstate', back);

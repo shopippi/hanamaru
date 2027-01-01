@@ -16,7 +16,7 @@ export const registrationInput = z.object({
   email: z.string().trim().email('メールアドレスの形式が正しくありません').transform(normalizeEmail),
   password: z.string(),
   guardianName: z.string().trim().max(100).nullish(),
-  studentName: z.string().trim().min(1, '生徒の名前を入力してください').max(100),
+  studentName: z.string().trim().min(1, 'レッスンを受ける方のお名前を入力してください').max(100),
   phone: z.string().trim().min(1, '電話番号を入力してください').max(30),
   inviteCode: z.string().trim().max(50).nullish(),
 });

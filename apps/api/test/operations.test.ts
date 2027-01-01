@@ -158,6 +158,8 @@ describe('RS-09 オンライン', () => {
     const b = await bookAsStudent(f.ctx, s.actor, { ...base, lessonTypeId: f.privateType.id, startsAt: jst(WED, '15:00') });
     const res = await setSchoolHours(f.ctx, f.admin, { dates: [WED], windows: [] }, true);
     expect(res.affected.map((x) => x.reservationId)).toEqual([b.id]);
+    // 残るオンラインの予約の数を返し、画面で知らせる
+    expect(res.onlineLeft).toBe(1);
     const [kept] = await f.db.select().from(reservations).where(eq(reservations.id, a.id));
     expect(kept!.status).toBe('confirmed');
   });

@@ -62,7 +62,7 @@ const MARK_TEXT: Record<LessonMark, string> = {
   now: '受講中',
   attended: '受講',
   absent: '欠席',
-  late_cancel: '取消',
+  late_cancel: 'キャンセル',
 };
 
 /** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
@@ -81,7 +81,7 @@ function Ticket({ h }: { h: HomeData }) {
               <strong aria-hidden="true">{Number(dateKey(l.startsAt).slice(8))}</strong>
               <span className="wd">{weekday?.replace('）', '')}</span>
             </span>
-            <span>{MARK_TEXT[l.mark]}</span>
+            <span className="mark">{MARK_TEXT[l.mark]}</span>
           </li>
         );
       })}
@@ -129,7 +129,7 @@ function CreditPanel({ h }: { h: HomeData }) {
           )}
           {h.carriesOver && (
             <span>
-              {h.carried > 0 ? 'ほかの使わなかった分は' : `${fmtMonthShort(h.month)}に使わなかった分は`}、{next}分に足され、{next}末まで使えます
+              {h.carried > 0 ? 'ほかの使わなかった回数は' : `${fmtMonthShort(h.month)}に使わなかった回数は`}、{next}末まで使えます
             </span>
           )}
           {h.expires && <span>使わなかった回数は、{fmtMonthShort(h.month)}の末日でなくなります</span>}
@@ -199,7 +199,7 @@ function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
-      {h.paymentDueBy && <p>{fmtDateKey(h.paymentDueBy)}までに確認できないと、{month}の予約はキャンセルになり、新しい予約もできなくなります。</p>}
+      {h.paymentDueBy && <p>{fmtDateKey(h.paymentDueBy)}までに確認できないと、{month}の予約を取り消します。新しい予約もできなくなります。</p>}
       {action}
       {(failed || h.blocker) && <Contact />}
     </div>
@@ -269,7 +269,6 @@ export function Home() {
     if (!open) return;
     setParams({}, { replace: true });
     void open.run();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -422,7 +421,7 @@ export function Home() {
                           <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
                             {portal.pending ? '開いています…' : 'カードを変更する'}
                           </button>
-                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます。領収書はメールでお送りします</p>
+                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます。領収書はメールでお送りします。</p>
                         </>
                       )}
                     </Row>

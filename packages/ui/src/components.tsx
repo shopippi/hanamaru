@@ -16,7 +16,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { LoadState } from './hooks.js';
-import { useAction, useOnline, usePageEffects, useReturnFocus } from './hooks.js';
+import { useAction, useOnline, usePageEffects, useReturnFocus, setLeaveDialog } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
 import { dateParts } from './format.js';
 import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo, IconWifiOff } from './icons.js';
@@ -131,7 +131,35 @@ export function Select({ label, hint, error, optional, unit, children, ...rest }
       <select id={id} className="select" aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest}>
         {children}
       </select>
+      <PickedText />
     </Shell>
+  );
+}
+
+/** 選んだ名前が欄の中で切れているときだけ、欄の下に全部書く。すぐ前の select を測る（文字を大きくしたとき: MB-09） */
+export function PickedText() {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [text, setText] = useState('');
+  useEffect(() => {
+    const box = ref.current?.previousElementSibling;
+    if (!(box instanceof HTMLSelectElement)) return;
+    const check = () => {
+      const s = getComputedStyle(box);
+      const pen = document.createElement('canvas').getContext('2d');
+      const t = box.selectedOptions[0]?.text ?? '';
+      if (!pen || box.clientWidth === 0) return;
+      pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      setText(pen.measureText(t).width > box.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1 ? t : '');
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(box);
+    return () => watch.disconnect();
+  });
+  return (
+    <span ref={ref} className="type-full" aria-hidden="true">
+      {text}
+    </span>
   );
 }
 
@@ -386,6 +414,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={show}>
       <FailureContext.Provider value={{ failures, clear, setCovered }}>
         {children}
+        <LeaveDialog />
         <div className="toasts">
           <div role="status" aria-live="polite">
             {toasts.map((t) => (
@@ -520,6 +549,25 @@ export function ConfirmDialog({
         </div>
       </div>
     </dialog>
+  );
+}
+
+/** 書きかけのまま離れるときの確認（useUnsaved・discard から開く） */
+function LeaveDialog() {
+  const [asked, setAsked] = useState<{ leave: () => void; stay: (() => void) | undefined } | null>(null);
+  useEffect(() => setLeaveDialog((leave, stay) => setAsked({ leave, stay })), []);
+  return (
+    <ConfirmDialog
+      open={!!asked}
+      title="保存していない内容があります"
+      confirmLabel="保存せずに進む"
+      cancelLabel="入力に戻る"
+      keep
+      onCancel={() => (setAsked(null), asked?.stay?.())}
+      onConfirm={() => (setAsked(null), setTimeout(() => asked?.leave(), 0))}
+    >
+      <p>このまま進むと、入力した内容は消えます。</p>
+    </ConfirmDialog>
   );
 }
 
@@ -817,6 +865,24 @@ export function Row({ id, title, children }: { id: string; title: ReactNode; chi
 }
 
 /** 一覧の左に置く日付のマス。今年でなければ年も出す */
+/** 今日の日付を大きく出す見出し（管理のホーム）。label は読み上げる画面の名前 */
+export function DayDate({ at, label }: { at: Date | string; label: string }) {
+  const p = dateParts(at);
+  return (
+    <span className="day-date">
+      <span className="visually-hidden">{label} </span>
+      <span className="visually-hidden">{`${p.month}月${p.day}日`}</span>
+      <strong className="num" aria-hidden="true">
+        {p.day}
+      </strong>
+      <span>
+        <span aria-hidden="true">{p.month}月</span>
+        <span>{p.weekday}曜</span>
+      </span>
+    </span>
+  );
+}
+
 export function DayCell({ at, as: As = 'p', month = true }: { at: Date | string; as?: 'p' | 'h2' | 'h3'; month?: boolean }) {
   const p = dateParts(at);
   return (

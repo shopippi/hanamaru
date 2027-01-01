@@ -66,6 +66,7 @@ export async function listTrialRequests(ctx: Ctx, actor: Actor) {
   const rows = await ctx.db.select().from(trialRequests).orderBy(desc(trialRequests.createdAt));
   const booked = await ctx.db
     .select({
+      id: reservations.id,
       trialRequestId: reservations.trialRequestId,
       startsAt: reservations.startsAt,
       endsAt: reservations.endsAt,

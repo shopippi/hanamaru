@@ -32,7 +32,7 @@ export function Register() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const local: Record<string, string> = {};
-    if (!form.studentName.trim()) local.studentName = '生徒の名前を入力してください';
+    if (!form.studentName.trim()) local.studentName = 'レッスンを受ける方のお名前を入力してください';
     if (!form.email.trim()) local.email = 'メールアドレスを入力してください';
     else if (!form.email.includes('@')) local.email = 'メールアドレスの形式が正しくありません';
     if (form.password.length < 8) local.password = 'パスワードは8文字以上にしてください';
@@ -53,7 +53,7 @@ export function Register() {
               </div>
             ) : done ? (
               <div className="stack">
-                <p>教室で確認したあと、予約できるようになります。</p>
+                <p>教室で確認したあと、入会手続きができます。お支払いが済むと、予約できます。</p>
                 <p>
                   ログインには <strong>{form.email}</strong> を使います。宛先が違うときは、教室にご連絡ください。
                 </p>

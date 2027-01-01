@@ -16,7 +16,7 @@ import {
   Skeleton,
   RowsSkeleton,
   CalendarSkeleton,
-  okToDiscard,
+  discard,
   TextField,
   Warning,
   fieldErrors,
@@ -88,7 +88,7 @@ export function Teachers() {
                 登録して招待メールを送る
               </Button>
             }
-            onClose={() => okToDiscard(!!(form.name || form.email)) && setAdding(false)}
+            onClose={() => discard(!!(form.name || form.email), () => setAdding(false))}
           >
             <div className="stack">
               <div className="grid-form">
@@ -114,7 +114,7 @@ export function Teachers() {
                       </Link>
                       {!t.active && <Flag>停止中</Flag>}
                       <span className="list-meta parts">
-                        {t.instruments.length > 0 && <span className="unit">{t.instruments.join('・')}</span>}
+                        {t.instruments.length > 0 && <span className="unit">{t.instruments.join('、')}</span>}
                         <span className="unit">
                           <MailText>{t.email}</MailText>
                         </span>

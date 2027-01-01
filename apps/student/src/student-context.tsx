@@ -63,7 +63,7 @@ export function StudentProvider({ children }: { children: ReactNode }) {
 
 /** リンクで開いた子を、選んだ子として覚える */
 function Remember({ id, onDone }: { id: string; onDone: (id: string) => void }) {
-  useEffect(() => onDone(id), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onDone(id), []);
   return null;
 }
 
@@ -82,7 +82,7 @@ export function ChildSwitcher() {
       many={students.length > 2}
       full
       value={current.id}
-      options={students.map((s) => [s.id, s.name, undefined, s.paymentDue ? 'お支払いをご確認ください' : undefined] as const)}
+      options={students.map((s) => [s.id, s.name, undefined, s.status === 'enrolling' ? '入会手続きをお願いします' : s.paymentDue ? 'お支払いをご確認ください' : undefined] as const)}
       onChange={select}
     />
   );

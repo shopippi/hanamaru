@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -63,11 +63,14 @@ function Timetable({
   monthBlocker,
   online,
   until,
+  closedUntil,
   onPick,
 }: {
   today: string;
   /** 予約を受け付けている最後の日（RS-03）。その先は「空きなし」と書かない */
   until: string;
+  /** この日より前は、予約の締切を過ぎている（RS-04） */
+  closedUntil: string;
   days: string[];
   byDay: Map<string, Slot[]>;
   /** この子の、これからの予約。空きと一緒に出して、予約済みの日が分かるようにする */
@@ -130,11 +133,11 @@ function Timetable({
                     <td key={d}>
                       {/* 1つも空きのない日は、先頭に短い線を置く */}
                       {i === 0 && !byDay.has(d) && !ownAt(d) && d >= today && d <= until && (
-                        <span className="no-slot" aria-hidden="true">
-                          −
+                        <span className={d < closedUntil ? 'no-slot closed' : 'no-slot'} aria-hidden="true">
+                          {d < closedUntil ? '締切' : '−'}
                         </span>
                       )}
-                      <span className="visually-hidden">{d > until ? '受付前' : '空きなし'}</span>
+                      <span className="visually-hidden">{d > until ? '受付前' : d < closedUntil ? '受付終了' : '空きなし'}</span>
                     </td>
                   );
                 }
@@ -200,6 +203,15 @@ export function Book() {
   const lastSlots = useRef<Slot[]>([]);
   if (slotsLoad.data) lastSlots.current = slotsLoad.data;
 
+  // 押した時刻が先に埋まって消えたとき、キーボードの位置を時間割の先頭へ移す
+  const slotsBox = useRef<HTMLElement>(null);
+  const lost = useRef(false);
+  useEffect(() => {
+    if (!lost.current) return;
+    lost.current = false;
+    focusSoon(() => (document.activeElement === document.body ? slotsBox.current : null));
+  }, [slotsLoad.data]);
+
   /** 見ている週の月曜日。決めていなければ、空きのある最初の週 */
   const [week, setWeekState] = useState<string | null>(null);
   const setWeek = (w: string | null) => {
@@ -237,7 +249,6 @@ export function Book() {
       m.set(k, [...(m.get(k) ?? []), s]);
     }
     return m;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slotsLoad.data, typeId]);
 
   const openWeeks = [...new Set([...byDay.keys()].map(mondayOf))].sort();
@@ -280,6 +291,7 @@ export function Book() {
       // 理由を見たまま、別の時刻を選び直せるように、窓を閉じてから出す
       setPick(null);
       toast(e instanceof Error ? e.message : '予約できませんでした', 'error');
+      lost.current = true;
       slotsLoad.reload();
       base.reload();
     }
@@ -360,6 +372,11 @@ export function Book() {
           ]
             .filter(Boolean)
             .join('・');
+          const chooseLink = (
+            <button type="button" className="link-btn" onClick={() => (setChoosing(true), focusSoon(() => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]')))}>
+              講師・レッスンを変更する
+            </button>
+          );
           const mine = base.data![3].filter((r) => r.mark === 'booked' || r.mark === 'pending');
           const pickMonth = pick ? monthOfDay(dateKey(pick.startsAt)) : undefined;
           return (
@@ -384,13 +401,15 @@ export function Book() {
                   </div>
                 </dl>
               )}
+              {/* 日時を変えに来た人が先に押さないよう、変更のときは講師・レッスンの変更を時間割の下に置く */}
+              {original && <h2>新しい日時を選ぶ</h2>}
               {compact ? (
-                <p className="book-line">
-                  <span className="list-title">{chosenLabel}</span>
-                  <button type="button" className="link-btn" aria-label="講師やレッスンを変更する" onClick={() => (setChoosing(true), focusSoon(() => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]')))}>
-                    変更する
-                  </button>
-                </p>
+                !original && (
+                  <p className="book-line">
+                    <span className="list-title">{chosenLabel}</span>
+                    {chooseLink}
+                  </p>
+                )
               ) : (
               <div className="book-choices" ref={choices}>
                 {profiles.length > 1 && activeTeacher && (
@@ -455,12 +474,12 @@ export function Book() {
                             .filter((m) => !m.blocker)
                             .map((m) => (
                               <span key={m.month}>
-                                {fmtMonthShort(m.month)}　<strong>あと{m.remaining}回</strong>
+                                {fmtMonthShort(m.month)} <strong>あと{m.remaining}回</strong>
                               </span>
                             ))}
                         </p>
                       )}
-                      <section aria-label="空いている時間">
+                      <section aria-label="空いている時間" ref={slotsBox} tabIndex={-1}>
                         <Stepper
                           words
                           label={fmtDayRange(days[0]!, days[6]!)}
@@ -479,7 +498,7 @@ export function Book() {
                         ))}
                         {days.some((d) => byDay.has(d)) ? (
                           <>
-                            <p className="small muted slot-lead">空いている時刻を押してください（−は空きなし）</p>
+                            <p className="small muted slot-lead">色のついた時刻を押すと、{changeId ? '変更できます' : '予約できます'}</p>
                             <Timetable
                               days={days}
                               today={today}
@@ -490,6 +509,7 @@ export function Book() {
                               monthBlocker={monthBlocker}
                               online={online}
                               until={h.publishUntil}
+                              closedUntil={dateKey(new Date(Date.now() + h.reserveDeadlineHours * 3600_000))}
                               onPick={setPick}
                             />
                             {days[6]! > h.publishUntil && (
@@ -519,9 +539,12 @@ export function Book() {
                 }
               </Loadable>
               {original && (
-                <Link className="link-btn" to="/reservations">
-                  変更しないで予約一覧へ戻る
-                </Link>
+                <div className="link-stack">
+                  {compact && chooseLink}
+                  <Link className="link-btn" to="/reservations">
+                    変更しないで予約一覧へ戻る
+                  </Link>
+                </div>
               )}
               <ConfirmDialog
                 open={!!pick}

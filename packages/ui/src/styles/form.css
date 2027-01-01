@@ -60,6 +60,7 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231a3462' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
+  background-size: max(16px, 1em);
 }
 /* 日付・時刻の欄。端末の黒い絵の代わりに、ほかのアイコンと同じ線の絵にする */
 .input::-webkit-calendar-picker-indicator {
@@ -129,8 +130,8 @@
 .checkbox input,
 .choice input[type='radio'] {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: max(22px, 1.375em);
+  height: max(22px, 1.375em);
   margin: 0;
   accent-color: var(--accent);
 }

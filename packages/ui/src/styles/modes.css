@@ -25,6 +25,10 @@
   .mini-ticket > span {
     border: 1px solid;
   }
+  .select {
+    appearance: auto;
+    background-image: none;
+  }
   .segmented button[aria-pressed='true'],
   .tabs button[aria-pressed='true'],
   .cal-day[aria-pressed='true'],
@@ -72,5 +76,8 @@
   .list > li,
   .day {
     break-inside: avoid;
+  }
+  .wg-item {
+    border: 1px solid;
   }
 }

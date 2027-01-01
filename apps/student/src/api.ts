@@ -9,6 +9,8 @@ export const api = createApi('/api', {
 
 /** 公開トップに置く利用規約のページ。入会時の同意（3.11）でリンクする */
 export const TERMS_URL = import.meta.env.VITE_TERMS_URL as string | undefined;
+/** 公開ホームページ。体験の申し込みから、料金と場所の案内へつなぐ（3.11: 金額は画面に持たない） */
+export const SITE_URL = import.meta.env.VITE_SITE_URL as string | undefined;
 export const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
 
 export interface StudentSummary {

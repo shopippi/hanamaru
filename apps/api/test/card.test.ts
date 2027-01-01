@@ -78,6 +78,9 @@ describe('PY-03 カードの登録', () => {
     const mail = f.mail.sent.find((m) => m.subject.includes('カードのご登録のお願い'));
     expect(mail?.to).toBe('花子@example.test');
     expect(mail?.text).toContain('https://student.example.test/?billing=register');
+    // いつから引き落とすかを、登録の前に知らせる
+    expect(mail?.text).toContain('月謝のお支払い方法をカードに変更しました');
+    expect(mail?.text).toContain('11月分からは、毎月1日にカードで引き落とします');
     expect((await studentHome(f.ctx, actor, student.id)).needsCard).toBe(true);
 
     // 管理画面から、もう一度お願いを送れる

@@ -121,7 +121,7 @@ export function manageRoutes(deps: AppDeps) {
     return c.json({ ok: true });
   });
   priv.post('/students/:id/credits', async (c) => {
-    const input = await body(c, z.object({ month: monthParam, delta: z.number().int(), note: z.string().max(500) }));
+    const input = await body(c, z.object({ id: z.string().uuid().optional(), month: monthParam, delta: z.number().int(), note: z.string().max(500) }));
     const balance = await adjustCredits(ctx, c.get('actor'), { studentId: c.req.param('id'), ...input });
     return c.json({ balance });
   });

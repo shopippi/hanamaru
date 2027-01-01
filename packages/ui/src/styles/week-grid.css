@@ -50,6 +50,7 @@
 }
 /* 受付時間の外は地をうすい灰色に、受付時間は白く抜く。1時間ごとに細い線 */
 .wg-body {
+  box-sizing: content-box;
   position: relative;
   height: calc(var(--hours) * var(--hour));
   border-top: 1px solid var(--rule);
@@ -80,7 +81,9 @@
   text-align: right;
 }
 .wg-item {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
   left: calc(2px + (100% - 4px) * var(--lane) / var(--of));
   width: calc((100% - 4px) / var(--of) - 1px);
   min-height: 24px;
@@ -97,7 +100,7 @@
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  scroll-margin-block: 72px 88px;
+  scroll-margin-block: 72px 110px;
 }
 .wg-item strong {
   font-size: var(--t-sm);
@@ -146,14 +149,32 @@
 .wg-item:focus-visible {
   z-index: 1;
 }
-/* 表で選んだ予約の操作。下に隠れないように、画面の下に付いてくる */
+/* 表で選んだ予約の操作。選んでいるあいだだけ、画面の下に付いてくる */
 .wg-picked {
+  padding: var(--s2) 0;
+  background: var(--paper);
+}
+.wg-picked:has(> .list) {
   position: sticky;
   z-index: 4;
   bottom: 0;
-  padding: var(--s2) 0;
-  background: var(--paper);
   border-bottom: 1px solid var(--rule);
+}
+/* 白いところの意味 */
+.wg-legend {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  padding-top: var(--s2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.wg-key {
+  flex: none;
+  width: 0.875em;
+  height: 0.875em;
+  border: 1px solid var(--field);
+  background: var(--paper);
 }
 .wg-picked > .muted {
   padding: var(--s1) 0;

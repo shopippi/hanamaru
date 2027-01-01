@@ -85,13 +85,18 @@ export async function addLedger(
 export async function adjustCredits(
   ctx: Ctx,
   actor: Actor,
-  input: { studentId: string; month: Month; delta: number; note: string },
+  input: { studentId: string; month: Month; delta: number; note: string; /** 画面で作った番号。通信が切れて押し直しても、二重に付けない（OP-02） */ id?: string | undefined },
 ): Promise<number> {
   if (!Number.isInteger(input.delta) || input.delta === 0) throw invalid('増減する回数を入力してください');
   if (!input.note.trim()) throw invalid('調整の理由を入力してください');
   return ctx.db.transaction(async (tx) => {
-    await addLedger(tx, { ...input, reason: 'adjust', actor });
-    await audit(tx, actor, 'credits.adjust', 'student', input.studentId, input);
+    const { id, studentId, month, delta, note } = input;
+    const [added] = await tx
+      .insert(creditLedger)
+      .values({ ...(id ? { id } : {}), studentId, month, delta, note, reason: 'adjust', actorAccountId: actorId(actor) })
+      .onConflictDoNothing({ target: creditLedger.id })
+      .returning({ id: creditLedger.id });
+    if (added) await audit(tx, actor, 'credits.adjust', 'student', studentId, { studentId, month, delta, note });
     return balance(tx, input.studentId, input.month);
   });
 }

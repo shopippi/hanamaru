@@ -67,14 +67,19 @@
   gap: 2px var(--s2);
 }
 .segmented-row > span {
-  flex: 0 0 4.5em;
+  flex: 0 0 4em;
 }
 .segmented-row > .segmented {
   flex: 1 1 15rem;
 }
 /* 見出しの分だけ幅が狭いので、左右の余白を詰めて「ポピュラーピアノ」を1行に入れる */
 .segmented-row button {
-  padding-inline: var(--s2);
+  padding-inline: 4px;
+}
+@container place (max-width: 30rem) {
+  .segmented-row button {
+    font-size: 0.9375rem;
+  }
 }
 /* 2つなら必ず半々にする。上下に並べたとき、仕切りの位置がそろう。文字が大きくて入らないときは1つずつ上下に並ぶ */
 .segmented.full:not(.many) {
@@ -283,6 +288,25 @@ a.list-row {
   font-size: var(--t-sm);
   line-height: 1.6;
 }
+.reservation-limit dl {
+  margin: 0;
+}
+.reservation-limit dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+}
+.reservation-limit dt {
+  flex: 0 0 5.5em;
+  color: var(--text-muted);
+}
+.reservation-limit dd {
+  flex: 1 1 13em;
+  margin: 0;
+}
+.reservation-limit dl + p {
+  margin-top: var(--s1);
+}
 /* 締切の日時は、収まるあいだは途中で折り返さない */
 .reservation-limit .nowrap {
   display: inline-block;
@@ -292,6 +316,7 @@ a.list-row {
 /* これまでの予約の、回数の扱い（「回数は戻りました」「1回使用」） */
 .past-result {
   flex: none;
+  text-align: right;
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
@@ -439,6 +464,11 @@ a.list-title,
 .res-row > .res-actions > .link-btn:only-child {
   margin-block: -10px;
 }
+/* ホームから開いた予約。どれのことかが分かるように、地の色を付ける */
+.list > li.res-row.asked {
+  background: var(--cell);
+  box-shadow: 0 0 0 var(--s2) var(--cell);
+}
 /* 幅があれば、時刻・名前・講師と種類・操作を列でそろえ、1日の予約を多く見せる */
 @container place (min-width: 32rem) {
   .list > li.res-row {
@@ -456,12 +486,25 @@ a.list-title,
 }
 @container place (min-width: 50rem) {
   .list > li.res-row {
-    grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.2fr) auto;
+    grid-template-columns: 7.5rem minmax(0, 1.2fr) minmax(0, 1fr) minmax(7.5rem, auto);
   }
   .res-row > .list-row-main {
     display: grid;
     grid-column: 2 / 4;
     grid-template-columns: subgrid;
     align-items: baseline;
+  }
+}
+
+/* 予約の時刻を押すと、予約の画面でその予約が開く */
+.time-cell a {
+  display: inline-block;
+  padding-block: 13px;
+  margin-block: -13px;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .time-cell a:hover {
+    text-decoration: underline;
   }
 }

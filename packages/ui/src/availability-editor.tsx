@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, RowsSkeleton, SaveBar, Segmented, Warning, useToast } from './components.js';
+import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, PickedText, RowsSkeleton, SaveBar, Segmented, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
-import { focusNextRow, focusSoon, okToDiscard, useAction, useLoad, useUnsaved } from './hooks.js';
+import { focusNextRow, focusSoon, discard, useAction, useLoad, useUnsaved } from './hooks.js';
 import { CalLine, CalTimes, mergeRanges, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
@@ -68,6 +68,8 @@ export interface AvCalendar {
 /** windows=null で毎週の基本に戻す */
 export interface AvDayInput {
   date: string;
+  /** 同じ内容にする、ほかの日 */
+  alsoDates?: string[];
   windows: AvDayWindow[] | null;
 }
 
@@ -103,7 +105,7 @@ export function AvailabilityEditor({
   const [dayDirty, setDayDirty] = useState(false);
   return (
     <div className="stack-lg">
-      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={(v) => v !== tab && okToDiscard(dayDirty) && (setTab(v), setOpened(opened || v === 'weekly'))} />
+      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={(v) => v !== tab && discard(dayDirty, () => (setTab(v), setOpened(opened || v === 'weekly')))} />
       {tab === 'calendar' && <CalendarEditor loadCalendar={loadCalendar} saveDay={saveDay} lessonTypes={lessonTypes} allowTrial={allowTrial} onDirty={setDayDirty} />}
       {opened && (
         <div hidden={tab !== 'weekly'}>
@@ -185,9 +187,7 @@ function WeeklyEditor({
                                 </option>
                               ))}
                             </select>
-                            <span className="type-full" aria-hidden="true">
-                              {types.find((t) => t.id === r.lessonTypeId)?.name}
-                            </span>
+                            <PickedText />
                             {allowTrial && (
                               <label className="checkbox">
                                 <input type="checkbox" checked={r.forTrial} onChange={(e) => update(i, { forTrial: e.target.checked })} />
@@ -315,9 +315,7 @@ function DayWindowRows({
               </option>
             ))}
           </select>
-          <span className="type-full" aria-hidden="true">
-            {types.find((t) => t.id === w.lessonTypeId)?.name}
-          </span>
+          <PickedText />
           {allowTrial && (
             <label className="checkbox">
               <input type="checkbox" checked={w.forTrial} onChange={(e) => update(i, { forTrial: e.target.checked })} />
@@ -375,6 +373,8 @@ function CalendarEditor({
     return () => onDirty(false);
   }, [dirty, onDirty]);
   const open = (date: string | null, windows: AvDayWindow[] = []) => (setPicked(date), setDraft(windows), setSaved(windows));
+  /** 何日かをまとめて休みにするとき、選んだ日。ふだんは null */
+  const [many, setMany] = useState<string[] | null>(null);
   // スマホでは、時間の欄がカレンダーの下に隠れる。選んだ日の見出しが見えるところまで送る
   const panel = useRef<HTMLDivElement>(null);
   const showPanel = () =>
@@ -393,10 +393,14 @@ function CalendarEditor({
       }
       setPending(null);
       // 右の欄も、保存した内容にそろえる。毎週の基本に戻したときは、時間が変わるので閉じる
-      if (input.windows) open(input.date, input.windows);
+      const days = input.alsoDates ? input.alsoDates.length + 1 : 0;
+      if (input.windows && !days) open(input.date, input.windows);
       else open(null);
+      setMany(null);
       toast(
-        res.affected.length
+        days
+          ? `${days}日を休みにしました${res.affected.length ? `。${res.affected.length}件の予約を、講師の都合で取り消しました` : ''}`
+          : res.affected.length
           ? `${fmtDateKey(input.date)}を変更しました。${res.affected.length}件の予約を、講師の都合で取り消しました`
           : `${fmtDateKey(input.date)}の空き時間を変更しました`,
       );
@@ -424,13 +428,13 @@ function CalendarEditor({
             <div>
               <MonthCalendar
                 month={month}
-                onMonth={(m) => okToDiscard(dirty) && (setMonth(m), open(null))}
+                onMonth={(m) => discard(dirty, () => (setMonth(m), open(null), many && setMany([])))}
                 today={cal.today}
                 busy={busy}
-                isSelected={(d) => d === picked}
+                isSelected={(d) => (many ? many.includes(d) : d === picked)}
                 isMuted={(d) => (byDate.get(d)?.school.length ?? 0) === 0}
                 describeDay={describe}
-                onPick={(d) => d !== picked && okToDiscard(dirty) && (open(d, byDate.get(d)?.windows ?? []), showPanel())}
+                onPick={(d) => many ? setMany(many.includes(d) ? many.filter((x) => x !== d) : [...many, d].sort()) : d !== picked && discard(dirty, () => (open(d, byDate.get(d)?.windows ?? []), showPanel()))}
                 renderDay={(d) => {
                   const x = byDate.get(d);
                   if (!x) return null;
@@ -460,9 +464,26 @@ function CalendarEditor({
               </p>
             </div>
             <div ref={panel} className="pick-target">
-            <Panel title={<span aria-live="polite">{day ? fmtDateKey(day.date) : '日ごとの空き時間'}</span>}>
-              {!day ? (
-                <p>カレンダーの日付を押すと、その日だけの空き時間を決められます。</p>
+            <Panel title={<span aria-live="polite">{many ? `まとめて休みにする日（${many.length}日）` : day ? fmtDateKey(day.date) : '日ごとの空き時間'}</span>}>
+              {many ? (
+                <div className="stack">
+                  <p>{many.length === 0 ? 'カレンダーで、休みにする日をすべて押してください。' : many.length <= 4 ? many.map((d, i) => <span key={d} className="unit">{fmtDateKey(d)}{i < many.length - 1 && '、'}</span>) : `${fmtDateKey(many[0]!)} ほか${many.length - 1}日`}</p>
+                  <div className="stack-sm">
+                    <Button block disabled={many.length === 0} pending={submit.pending} onClick={() => void submit.run({ date: many[0]!, alsoDates: many.slice(1), windows: [] }, false)}>
+                      {many.length === 0 ? '休みにする' : `${many.length}日を休みにする`}
+                    </Button>
+                    <Button variant="quiet" block disabled={submit.pending} onClick={() => setMany(null)}>
+                      やめる
+                    </Button>
+                  </div>
+                </div>
+              ) : !day ? (
+                <div className="stack-sm">
+                  <p>カレンダーの日付を押すと、その日だけの空き時間を決められます。</p>
+                  <button type="button" className="link-btn" onClick={() => setMany([])}>
+                    何日かをまとめて休みにする
+                  </button>
+                </div>
               ) : (
                 <div className="stack">
                   {day.school.length === 0 ? (
@@ -491,6 +512,9 @@ function CalendarEditor({
                         毎週の基本に戻す
                       </Button>
                     )}
+                    <button type="button" className="link-btn" onClick={() => discard(dirty, () => (open(null), setMany([day.date])))}>
+                      ほかの日もまとめて休みにする
+                    </button>
                   </div>
                 </div>
               )}

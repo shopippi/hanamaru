@@ -200,7 +200,7 @@ export async function issueInvite(ctx: Ctx, account: Account): Promise<string> {
       subject: '【はなまる音楽教室】ご登録のご案内',
       body:
         `${account.displayName} 様\n\n` +
-        `はなまる音楽教室の予約システムにご招待しました。\n次のリンクからパスワードを設定すると、ログインできます。\n\n${url}\n\n` +
+        `はなまる音楽教室の予約システムへのご登録をお願いします。\n次のリンクからパスワードを設定すると、ログインできます。\n\n${url}\n\n` +
         `このリンクの有効期限は${settings.inviteTokenDays}日間です。\n\n--\nはなまる音楽教室`,
     },
   );

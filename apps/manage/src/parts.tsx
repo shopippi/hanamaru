@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, RowsSkeleton, Select, Stepper, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useLoad } from '@hanamaru/ui';
+import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, RowsSkeleton, Segmented, Select, Stepper, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDateKey, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useToast } from '@hanamaru/ui';
 import { api, type LessonType, type Slot } from './api.js';
 
 // 管理の画面だけで使う小さな部品
@@ -28,6 +28,21 @@ export const UnsetMonths = ({ months }: { months: string[] }) =>
       </p>
     </Warning>
   );
+
+/** 出欠を付ける（RS-05）。選んだ側が濃くなるので、記録したかがここだけで分かる */
+export function AttendanceToggle({ id, who, value, onDone }: { id: string; who: string; value: string; onDone: () => void }) {
+  const toast = useToast();
+  const mark = useAction(async (v: string) => {
+    try {
+      await api.post(`/reservations/${id}/attendance`, { attendance: v });
+      toast(v === 'attended' ? '出席にしました' : '欠席にしました（回数は戻りません）');
+      onDone();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
+    }
+  });
+  return <Segmented label={`${who}の出欠`} value={value} disabled={mark.pending} options={[['attended', '出席'], ['no_show', '欠席']]} onChange={(v) => v !== value && void mark.run(v)} />;
+}
 
 /** 1つ上の一覧へ戻るリンク（PageHeader の back に渡す） */
 export const backTo = (to: string, label: string): NonNullable<Parameters<typeof PageHeader>[0]['back']> => ({
@@ -205,6 +220,10 @@ export function CashDialog({
                   <dt>金額</dt>
                   <dd className="num">{fmtYen(amount)}</dd>
                 </div>
+                <div>
+                  <dt>入金日</dt>
+                  <dd className="regular num">{fmtDateKey(dateKey(new Date()))}（今日）</dd>
+                </div>
               </dl>
               {note && <p>{note}</p>}
               {card && <Warning title="カード払いの生徒です">お支払いのお願いはメールで送っています。カードで支払われると自動で入金済みになるので、現金を受け取ったときだけ記録してください。</Warning>}
@@ -233,6 +252,7 @@ export function SlotPicker({
   only,
   trial,
   blockedMonths = [],
+  initialDate,
   personLabel,
   personName,
   title,
@@ -250,6 +270,8 @@ export function SlotPicker({
   trial?: boolean;
   /** 予約を入れられない月（月謝の未払いが猶予を過ぎた月） */
   blockedMonths?: string[];
+  /** はじめに出す日。見ていた週から続けて選べるようにする */
+  initialDate?: string;
   personLabel: string;
   personName: string;
   title: string;
@@ -262,7 +284,7 @@ export function SlotPicker({
   onBook: (s: Slot) => Promise<boolean | undefined>;
 }) {
   const today = dateKey(new Date());
-  const [from, setFrom] = useState(today);
+  const [from, setFrom] = useState(initialDate && initialDate > today ? initialDate : today);
   const to = addDaysKey(from, 6);
   const { state, reload } = useLoad(() => api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${from}&to=${to}`), [from]);
   const months = [...new Set([from.slice(0, 7), to.slice(0, 7)])];
@@ -364,7 +386,10 @@ export function SlotPicker({
         {pick && (
           <div className="stack">
             {left !== null && left <= 0 && (
-              <Warning title={`${fmtMonthShort(monthKey(pick.startsAt))}の回数が足りません`}>予約はできますが、残りが{left - 1}回になります。あとで生徒の画面から回数を足してください。</Warning>
+              <Warning title={`${fmtMonthShort(monthKey(pick.startsAt))}の回数が足りません`}>
+                <p>予約はできますが、残りが−{1 - left}回になります。あとで生徒の画面から回数を足してください。</p>
+                <p>日時の変更なら、回数は足さないでください。元の予約を「回数を戻す」で取り消すと、{left}回に戻ります。</p>
+              </Warning>
             )}
             <dl className="summary">
               <div>
@@ -390,10 +415,10 @@ export function SlotPicker({
                 <div>
                   <dt>{fmtMonthShort(monthKey(pick.startsAt))}の残り</dt>
                   <dd className="num">
-                    {left}回 → {left - 1}回
+                    {signed(left)}回 → {signed(left - 1)}回
                     {left > 0 && credit!.advance > 0 && (
                       <span className="summary-note">
-                        {fmtMonthShort(pickMonth)}分のコース{credit!.advance}回から先に使います（回数は{fmtMonthShort(pickMonth)}1日に付きます）
+                        {fmtMonthShort(pickMonth)}1日に付く{credit!.advance}回のうち、1回を先に使います
                       </span>
                     )}
                   </dd>
@@ -407,6 +432,9 @@ export function SlotPicker({
     </div>
   );
 }
+
+/** マイナスは、画面のほかの数字と同じ「−」で書く */
+const signed = (n: number) => (n < 0 ? `−${-n}` : String(n));
 
 /** お知らせの届き先（NT-02）。保護者のつもりで本人のアドレスを入れると、保護者に届かなくなる */
 export const STUDENT_EMAIL_HINT = '入力すると、お知らせのメールはこのアドレスだけに届きます。保護者に送るときは、空欄のままにしてください。';

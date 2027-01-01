@@ -32,6 +32,7 @@ export interface Api {
 export function createApi(base: string, opts: { onLoginRequired?: (code: string) => void } = {}): Api {
   const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     let res: Response;
+    let text: string;
     try {
       res = await fetch(`${base}${path}`, {
         method,
@@ -40,11 +41,13 @@ export function createApi(base: string, opts: { onLoginRequired?: (code: string)
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: method === 'GET' ? undefined : AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
+      text = await res.text();
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'TimeoutError') throw new ApiError(0, UNKNOWN_RESULT, 'timeout');
-      throw new ApiError(0, navigator.onLine === false ? OFFLINE_MESSAGE : '通信できませんでした。時間をおいてもう一度お試しください', 'network');
+      if (navigator.onLine === false) throw new ApiError(0, OFFLINE_MESSAGE, 'network');
+      // 送ったあとで切れたときは、届いたかどうか分からない。もう一度押すようには勧めない
+      if (method !== 'GET') throw new ApiError(0, UNKNOWN_RESULT, e instanceof DOMException && e.name === 'TimeoutError' ? 'timeout' : 'network');
+      throw new ApiError(0, '通信できませんでした。時間をおいてもう一度お試しください', 'network');
     }
-    const text = await res.text();
     let data: unknown = null;
     try {
       data = text ? JSON.parse(text) : null;

@@ -13,11 +13,12 @@ import {
   Segmented,
   Skeleton,
   Stepper,
+  DayDate,
   dateKey,
   fmtDate,
-  fmtDateKey,
   fmtMonth,
   fmtMonthShort,
+  fmtTime,
   fmtTimeRange,
   fmtYen,
   monthKey,
@@ -25,7 +26,7 @@ import {
   useLoad,
 } from '@hanamaru/ui';
 import { api } from '../api.js';
-import { Flag, None, UnpaidFlag } from '../parts.js';
+import { AttendanceToggle, Flag, None, UnpaidFlag } from '../parts.js';
 
 // ホーム（ダッシュボード。3.10）。今日やることが上に来る順に並べる: 対応が必要なこと、予約、未払い、人数、講師別
 
@@ -61,6 +62,8 @@ interface Dash {
 interface Res {
   id: string;
   studentId: string | null;
+  trialRequestId: string | null;
+  attendance: 'scheduled' | 'attended' | 'no_show';
   startsAt: string;
   endsAt: string;
   status: string;
@@ -82,15 +85,22 @@ interface Todo {
   urgent?: boolean;
 }
 
+/** 今日の予約を1行で。次がいつ・だれかを、開いてすぐ分かるように */
+function todayLine(list: Res[]): string {
+  if (list.length === 0) return '今日の予約はありません。';
+  const next = list.find((r) => new Date(r.startsAt) > new Date());
+  return next ? `今日の予約は${list.length}件。次は${fmtTime(next.startsAt)}、${next.studentName}${next.studentId ? 'さん' : ''}です。` : `今日の予約は${list.length}件。すべて始まりました。`;
+}
+
 export function Dashboard() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [groupBy, setGroupBy] = useState<'teacher' | 'room'>('teacher');
   const [range, setRange] = useState<'today' | 'week'>('today');
-  const { state, reload } = useLoad(() => api.get<Dash>(`/dashboard?month=${month}`), [month], { fresh: true });
+  const { state, reload, data } = useLoad(() => api.get<Dash>(`/dashboard?month=${month}`), [month], { fresh: true });
 
   return (
     <div>
-      <PageHeader title="ホーム" description={fmtDateKey(dateKey(new Date()))} />
+      <PageHeader title={<DayDate at={new Date()} label="ホーム" />} description={data ? todayLine(data.reservations.today) : '\u00a0'} />
       <Loadable state={state} reload={reload} skeleton={<ColumnsSkeleton head={<Skeleton lines={2} />} />}>
         {(d) => {
           // 猶予を過ぎた未払いは、予約が自動で取り消されて、生徒が予約できなくなっている。いちばん先に知らせる
@@ -101,7 +111,7 @@ export function Dashboard() {
               to: `/payments?month=${overdue.map((u) => u.month).sort()[0]}&unpaid=1`,
               label: '猶予を過ぎた未払い・決済失敗',
               count: `${new Set(overdue.map((u) => u.studentId)).size}人`,
-              note: '予約が止まっています。カードの生徒には、お支払いのお願いをメールで送っています',
+              note: '予約が止まっています',
               urgent: true,
             },
             !!d.todo.monthWithoutHours && {
@@ -147,7 +157,7 @@ export function Dashboard() {
                               {t.note && <span className="list-meta">{t.note}</span>}
                             </span>
                           </span>
-                          {t.count && <strong className="num">{t.count}</strong>}
+                          {t.count && <strong className="num todo-count">{t.count}</strong>}
                           <IconChevronRight size={18} />
                         </Link>
                       </li>
@@ -186,17 +196,24 @@ export function Dashboard() {
                             <li key={r.id} className="list-row res-row">
                               <span className="time-cell num">
                                 {range === 'week' && <span className="list-meta">{fmtDate(r.startsAt)}</span>}
-                                {fmtTimeRange(r.startsAt, r.endsAt)}
+                                <Link to={`/calendar?date=${dateKey(r.startsAt)}&r=${r.id}`} aria-label={`${fmtTimeRange(r.startsAt, r.endsAt)} ${r.studentName}の予約を開く`}>
+                                  {fmtTimeRange(r.startsAt, r.endsAt)}
+                                </Link>
                               </span>
                               <span className="list-row-main">
                                 <span className="list-title">
-                                  {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
+                                  {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : r.trialRequestId ? <Link to={`/trials#t-${r.trialRequestId}`}>{r.studentName}</Link> : r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
                                 </span>
                                 <span className="list-meta">
                                   {r.lessonTypeName}
                                   {groupBy === 'room' ? `・${r.teacherName}` : ''}
                                 </span>
                               </span>
+                              {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && (
+                                <span className="res-actions">
+                                  <AttendanceToggle id={r.id} who={r.studentName} value={r.attendance} onDone={reload} />
+                                </span>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -233,25 +250,21 @@ export function Dashboard() {
                 </Panel>
               </div>
 
-              <div className="dash-cols">
-              <Panel
-                title="講師別のレッスン数"
-                flush
-              >
+              <Panel title="講師別のレッスン数" flush>
                 <Stepper as="h3" label={fmtMonth(d.teacherStats.month)} prev="前の月" next="次の月" onPrev={() => setMonth(shiftMonthKey(month, -1))} onNext={() => setMonth(shiftMonthKey(month, 1))} />
-                <table className="table rows-sm few">
-                  <thead>
-                    <tr>
-                      <th scope="col">講師</th>
-                      <th scope="col" className="num">
+                <table role="table" className="table rows-sm few">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">講師</th>
+                      <th role="columnheader" scope="col" className="num">
                         レッスン
                       </th>
-                      <th scope="col" className="num">
+                      <th role="columnheader" scope="col" className="num">
                         講師の都合でお休み
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {d.teacherStats.teachers.map((t) => (
                       <tr key={t.teacherId} role="row">
                         <td role="cell" data-m="title">{t.name}</td>
@@ -272,7 +285,6 @@ export function Dashboard() {
                   ))}
                 </div>
               </Panel>
-              </div>
             </div>
           );
         }}
