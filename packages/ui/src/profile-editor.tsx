@@ -280,6 +280,7 @@ function ProfileForm({
       <ConfirmDialog
         open={confirmDelete}
         title="写真を削除しますか"
+        destructive
         confirmLabel="削除する"
         pending={remove.pending}
         onCancel={() => setConfirmDelete(false)}

@@ -260,6 +260,7 @@ function WeeklyEditor({
             <ConfirmDialog
               open={!!pendingChange}
               title="予約が入っている時間帯があります"
+              destructive
               confirmLabel="予約を取り消して変更する"
               cancelLabel="変更しない"
               pending={submit.pending}
@@ -544,6 +545,7 @@ function CalendarEditor({
             <ConfirmDialog
               open={!!pending}
               title="予約が入っている時間帯があります"
+              destructive
               confirmLabel="予約を取り消して変更する"
               cancelLabel="変更しない"
               pending={submit.pending}

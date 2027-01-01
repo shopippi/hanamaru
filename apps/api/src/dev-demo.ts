@@ -114,7 +114,7 @@ export async function addDemoData(ctx: Ctx): Promise<void> {
   // きょうだい3人（保護者 siblings@example.test）
   const [parent] = await db.insert(schema.accounts).values({ role: 'student', email: 'siblings@example.test', displayName: '吉田 明子', passwordHash: pw }).returning();
   for (const [i, name] of ['吉田 太一', '吉田 花音', '吉田 湊'].entries()) {
-    const s = await mk(name, 'siblings', {}, parent!.id);
+    const s = await mk(name, 'siblings', { guardianName: '吉田 明子', phone: '090-0000-0006' }, parent!.id);
     await grant(s.id, month, i === 2 ? 1 : 4, 'grant_monthly');
     await pay(s.id, month, 20000, 'succeeded');
     await lesson(s.id, day(i + 1), '18:00', piano);

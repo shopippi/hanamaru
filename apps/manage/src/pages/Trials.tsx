@@ -184,6 +184,7 @@ export function Trials() {
       <ConfirmDialog
         open={!!cancelTarget}
         title={`${cancelTarget?.name ?? ''}さんの体験を取り消しますか`}
+        destructive
         confirmLabel="取り消す"
         pending={act.pending}
         onCancel={() => setCancelTarget(null)}

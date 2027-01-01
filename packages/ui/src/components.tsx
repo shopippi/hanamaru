@@ -594,6 +594,7 @@ function LeaveDialog() {
     <ConfirmDialog
       open={!!asked}
       title="保存していない内容があります"
+      destructive
       confirmLabel="保存せずに進む"
       cancelLabel="入力に戻る"
       onCancel={() => (setAsked(null), asked?.stay?.())}

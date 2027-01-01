@@ -243,6 +243,7 @@ export function SchoolHours() {
               <ConfirmDialog
                 open={!!pending}
                 title="予約が入っている時間があります"
+                destructive
                 confirmLabel="予約を取り消して変更する"
                 cancelLabel="変更しない"
                 pending={apply.pending}

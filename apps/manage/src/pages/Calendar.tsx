@@ -384,6 +384,7 @@ export function Calendar() {
       <ConfirmDialog
         open={!!rejectTarget}
         title="この仮予約を却下しますか"
+        destructive
         confirmLabel="却下する"
         pending={act.pending}
         onCancel={() => setRejectTarget(null)}
@@ -402,6 +403,7 @@ export function Calendar() {
       <ConfirmDialog
         open={!!cancelTarget}
         title="この予約を取り消しますか"
+        destructive
         confirmLabel="取り消す"
         cancelLabel="戻る"
         pending={act.pending}

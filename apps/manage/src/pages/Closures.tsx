@@ -198,7 +198,7 @@ export function Closures() {
           </Loadable>
         </Panel>
       </div>
-      <ConfirmDialog open={confirm} title={`${span}を休講にしますか`} confirmLabel={hit.length ? `${hit.length}件を取り消して休講にする` : '休講にする'} confirmDisabled={!loaded} pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
+      <ConfirmDialog open={confirm} destructive={hit.length > 0} title={`${span}を休講にしますか`} confirmLabel={hit.length ? `${hit.length}件を取り消して休講にする` : '休講にする'} confirmDisabled={!loaded} pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
         <Loadable state={affected.state} reload={affected.reload} skeleton={<Skeleton lines={3} />}>
           {() =>
             !loaded ? (

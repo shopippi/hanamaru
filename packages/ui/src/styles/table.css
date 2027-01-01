@@ -164,12 +164,17 @@ table.table {
   .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='end'] {
     order: -2;
   }
+  /* 方法の右に、状態を続ける。文字が大きくて入らないときだけ次の行へ */
+  .table.rows-sm td[data-m='rest'] {
+    flex: 1 1 13em;
+  }
   /* 生徒の一覧。2行目の左に保護者、右に電話 */
   .table.rows-sm td[data-m='sub'] {
     grid-area: 2 / 1;
   }
   .table.rows-sm td[data-m='sub-end'] {
     grid-area: 2 / 2;
+    text-align: right;
   }
   .table.rows-sm td[data-m='action'] {
     margin-top: var(--s2);

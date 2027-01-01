@@ -176,7 +176,7 @@ export function Payments() {
                         {fmtYen(p.amount)}
                       </td>
                       <td role="cell" className="short">{METHOD_LABEL[p.method]}</td>
-                      <td role="cell">
+                      <td role="cell" data-m="rest">
                         {p.status === 'succeeded' ? (
                           <span className="flag-note">
                             <span>入金済み</span>
