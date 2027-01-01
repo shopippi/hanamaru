@@ -177,6 +177,8 @@ export async function layoutIssues(page: Page): Promise<string[]> {
     for (const e of document.querySelectorAll('button,.btn,.choice,.tabbar a,select,input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden])')) {
       if (!visible(e) || e.closest('.cal')) continue;
       const r = e.getBoundingClientRect();
+      // 週の表の30分の枠は、高さが時間を表す。押せる所は ::after で44pxに広げてある
+      if (e.matches('.wg-item.short') && r.width >= 44 && parseFloat(getComputedStyle(e, '::after').height) >= 44) continue;
       if (r.width < 44 || r.height < 44) issues.push(`押せる所が小さい（${Math.round(r.width)}x${Math.round(r.height)}） ${label(e)}`);
     }
     // それだけで置いたリンク（行の名前、電話、次の画面へ）も同じ。文の途中のリンクは除く（WCAG 2.5.8 の例外）
@@ -232,15 +234,36 @@ export async function scaleText(page: Page, how: 'text' | 'root', scale: number)
     await page.evaluate((z) => void (document.documentElement.style.fontSize = `${16 * z}px`), scale);
   } else {
     // Android と LINE などのアプリ内ブラウザ: 文字だけが、その場の大きさの何倍かになる
+    // 途中で描き直された文字（元の大きさに戻る）もそろうように、いったん戻してから全部を測り直す。描き直しが落ち着くまでくり返す
+    for (let i = 0; i < 5; i++) {
+      if (i > 0) {
+        await page.clock.runFor(300);
+        await page.waitForTimeout(120);
+        if ((await unscaledText(page)).length === 0) break;
+      }
     await page.evaluate((z) => {
+      for (const e of document.querySelectorAll<HTMLElement>('[data-scaled]')) {
+        e.style.fontSize = '';
+        e.style.lineHeight = '';
+      }
       const before = [...document.querySelectorAll<HTMLElement>('body, body *')].map((e) => {
         const s = getComputedStyle(e);
         return [e, parseFloat(s.fontSize), s.lineHeight] as const;
       });
       for (const [e, size, line] of before) {
         e.style.fontSize = `${size * z}px`;
+        e.dataset.scaled = '1';
         if (line.endsWith('px')) e.style.lineHeight = `${parseFloat(line) * z}px`;
       }
     }, scale);
+    }
   }
 }
+
+/** 拡大したあとで描き直されて、元の大きさに戻った文字。あれば、拡大した画面を測れていない */
+export const unscaledText = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('body *')]
+      .filter((e) => !e.dataset.scaled && !(e instanceof SVGElement) && [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()) && e.getClientRects().length > 0)
+      .map((e) => `文字が拡大されていない「${e.textContent!.trim().slice(0, 20)}」`),
+  );

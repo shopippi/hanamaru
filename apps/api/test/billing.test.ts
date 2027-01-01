@@ -245,6 +245,11 @@ describe('PY-10 / PY-11 / 3.4 決済の失敗と猶予期間', () => {
     expect(mail.text).toContain('https://invoice.stripe.test/in_f');
     expect(mail.text).toContain('https://student.example.test/?billing=update');
     expect(mail.text).toContain('11月7日（土）までに');
+    // 入金の一覧には、実際に送れたかどうかを返す（PY-09）。送れていないときは電話で伝えてもらう
+    const row0 = async () => (await paymentsOfMonth(f.ctx, f.admin, '2026-11')).find((p) => p.studentId === student.id)!.failureMail;
+    expect(await row0()).toMatchObject({ status: 'sent' });
+    await f.db.update(notifications).set({ status: 'failed', sentAt: null }).where(eq(notifications.type, 'payment_failed'));
+    expect(await row0()).toEqual({ status: 'failed', sentAt: null });
 
     f.clock.now = jst('2026-11-07', '10:00');
     expect(await expireUnpaid(f.ctx)).toBe(0);

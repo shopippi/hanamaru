@@ -93,12 +93,12 @@ export async function addDemoData(ctx: Ctx): Promise<void> {
     await db.insert(schema.studentTeachers).values({ studentId: s!.id, teacherId: teacher!.id });
     return s!;
   };
-  const sato = await mk('佐藤 結衣', 'sato@example.test');
-  const suzuki = await mk('鈴木 蓮', 'suzuki@example.test', { courseId: course2.id });
-  const takahashi = await mk('高橋 美咲', 'takahashi@example.test', { billingMethod: 'cash', stripeSubscriptionId: null });
+  const sato = await mk('佐藤 結衣', 'sato@example.test', { guardianName: '佐藤 真由美', phone: '090-0000-0003' });
+  const suzuki = await mk('鈴木 蓮', 'suzuki@example.test', { guardianName: '鈴木 健一', courseId: course2.id });
+  const takahashi = await mk('高橋 美咲', 'takahashi@example.test', { guardianName: '高橋 恵子', phone: '080-0000-0004', billingMethod: 'cash', stripeSubscriptionId: null });
   const long = await mk('グラハム・アレクサンダー 真理子・エリザベス', 'very.long.mail.address.for.testing.purpose@example.test', { courseId: course2.id });
   const ito = await mk('伊藤 陽翔', 'ito@example.test', { stripeSubscriptionId: null });
-  const nakamura = await mk('中村 さくら', 'nakamura@example.test');
+  const nakamura = await mk('中村 さくら', 'nakamura@example.test', { guardianName: '中村 香織', phone: '090-0000-0005' });
   await mk('小林 大和', 'kobayashi@example.test', { status: 'suspended' });
   await mk('加藤 凛', 'kato@example.test', { status: 'withdrawn' });
   await mk('渡辺 悠人', 'watanabe@example.test', { status: 'enrolling', stripeSubscriptionId: null, approved: false });
@@ -106,6 +106,7 @@ export async function addDemoData(ctx: Ctx): Promise<void> {
   for (const s of [suzuki, long]) await grant(s.id, month, 2, 'grant_monthly');
   await pay(sato.id, month, 20000, 'succeeded');
   await pay(suzuki.id, month, 11000, 'failed');
+  await db.insert(schema.notifications).values({ channel: 'email', recipient: 'suzuki@example.test', type: 'payment_failed', subject: '【はなまる音楽教室】月謝のお支払いができませんでした', body: `鈴木 蓮 様\n\n${Number(month.slice(0, 4))}年${Number(month.slice(5))}月分の月謝を、カードでお支払いいただけませんでした。`, status: 'sent', sentAt: jst(`${month}-01`, '09:12'), createdAt: jst(`${month}-01`, '09:12') });
   await pay(takahashi.id, month, 20000, 'pending', 'cash');
   await pay(long.id, month, 11000, 'succeeded');
   await pay(nakamura.id, month, 20000, 'succeeded');
@@ -134,6 +135,17 @@ export async function addDemoData(ctx: Ctx): Promise<void> {
     { name: '池田 翼', email: 'ikeda@example.test', instrument: 'ドラム', preferredTimes: '土曜日', createdAt: new Date(now.getTime() - 50 * 3600_000) },
     { name: '橋本 直子', email: 'hashimoto@example.test', phone: '090-0000-0012', status: 'done', createdAt: new Date(now.getTime() - 20 * 86400_000) },
   ]);
+
+  // 日時が決まっている体験（土曜の、体験専用の時間）
+  const trial = types.find((t) => t.name.startsWith('体験'));
+  if (trial) {
+    const [req] = await db
+      .insert(schema.trialRequests)
+      .values({ name: '大野 陸', guardianName: '大野 美香', email: 'ohno@example.test', phone: '090-0000-0013', instrument: 'ドラム', preferredTimes: '土曜の午後', status: 'scheduled', createdAt: new Date(now.getTime() - 3 * 86400_000) })
+      .returning();
+    const startsAt = jst(day(10), '13:00');
+    await db.insert(schema.reservations).values({ trialRequestId: req!.id, teacherId: teacher!.id, lessonTypeId: trial.id, roomId: room!.id, startsAt, endsAt: new Date(startsAt.getTime() + trial.durationMinutes * 60_000), lessonMonth: monthOf(startsAt), status: 'confirmed' });
+  }
 
   // --- レビュー
   const review = (s: { id: string; name: string }, body: string, hours: number, checked: boolean) => {

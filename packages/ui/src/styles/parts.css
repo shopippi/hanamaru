@@ -188,6 +188,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s1) var(--s3);
+  /* 右に操作があってもなくても、見出しの線の高さをそろえる */
+  min-height: var(--tap);
   padding: 0 0 var(--s3);
   border-bottom: 1px solid var(--rule);
 }

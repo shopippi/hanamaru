@@ -5,9 +5,10 @@
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
-  padding: 3px;
+  padding: 2px;
+  border: 1px solid var(--rule);
   border-radius: var(--radius);
-  background: var(--disabled);
+  background: var(--paper);
 }
 .segmented button {
   flex: 1 1 auto;
@@ -29,8 +30,7 @@
   cursor: pointer;
 }
 .segmented button[aria-pressed='true'] {
-  background: var(--paper);
-  border-color: var(--accent);
+  background: var(--cell);
   color: var(--accent);
   font-weight: 700;
 }
@@ -172,27 +172,21 @@
 }
 /* 名前を押すと、その人の画面が開く。下線の代わりに、小さな矢印で示す */
 .list-title > a,
+a.list-title,
 .table td[data-m='title'] > a {
   text-decoration: none;
 }
-/* 矢印だけが次の行に落ちないよう、名前の最後の字の右に、行の外から重ねて置く */
-.list-title > a,
-.table tr:not(.row-link) td[data-m='title'] > a {
-  padding-right: 0.9em;
-}
+/* 矢印は、折り返しのない空白の上に描く。名前の最後の字から離れず、次の行の字とも重ならない */
 .list-title > a::after,
+a.list-title::after,
 .table tr:not(.row-link) td[data-m='title'] > a::after {
-  content: '';
-  position: absolute;
-  width: 0.36em;
-  height: 0.36em;
-  margin: 0.62em 0 0 0.3em;
-  border: solid currentcolor;
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
+  content: '\00a0\00a0\00a0' / '';
+  background: currentcolor;
+  mask: var(--chevron) right 1px center / auto 0.62em no-repeat;
 }
 @media (hover: hover) {
   .list-title > a:hover,
+  a.list-title:hover,
   .table td[data-m='title'] > a:hover {
     text-decoration: underline;
   }
@@ -423,9 +417,7 @@ a.list-title,
   font-weight: 400;
 }
 @media (hover: none) {
-  .list-title a,
-  a.list-title,
-  .table a {
+  .table td:not([data-m='title']) a {
     text-decoration-color: var(--field);
   }
 }
@@ -530,9 +522,9 @@ a.list-title,
     justify-content: flex-end;
   }
 }
-@container place (min-width: 50rem) {
+@container place (min-width: 62rem) {
   .list > li.res-row {
-    grid-template-columns: 7.5rem minmax(0, 1.2fr) minmax(0, 1fr) 13rem;
+    grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.2fr) 13rem;
   }
   .res-row > .list-row-main {
     display: grid;

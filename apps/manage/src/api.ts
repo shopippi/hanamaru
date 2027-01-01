@@ -13,6 +13,9 @@ export interface StudentRow {
   id: string;
   name: string;
   courseId: string | null;
+  courseName: string | null;
+  /** 月謝の未払いが猶予を過ぎて、予約が止まっている */
+  overdue: boolean;
   guardianName: string | null;
   status: StudentStatus;
   approved: boolean;

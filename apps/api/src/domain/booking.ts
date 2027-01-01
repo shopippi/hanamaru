@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
+  accounts,
   creditLedger,
   lessonTypes,
   payments,
@@ -314,12 +315,13 @@ async function cancelNotices(
   kind: CancelKind,
   refunded: boolean,
   toAdmins: boolean,
-  opts: { leaving?: '休会' | '退会'; now: Date },
+  /** bySchool: 教室の操作で取り消した（回数を戻さないときも、本人のキャンセルの控えと取り違えない文にする） */
+  opts: { leaving?: '休会' | '退会'; bySchool?: boolean; now: Date },
 ): Promise<Notice[]> {
   const d = await describe(db, r);
   const notices: Notice[] = [];
   const story: CancelStory =
-    opts.leaving ?? (kind === 'admin' ? 'by_school' : kind === 'student_late' || kind === 'rescheduled' ? 'student' : kind);
+    opts.leaving ?? (kind === 'admin' || opts.bySchool ? 'by_school' : kind === 'student_late' || kind === 'rescheduled' ? 'student' : kind);
   const deadline = cancelDeadlineOf(await getSettings(db), r.startsAt);
   // 未払いの月・休会や退会のあとの月は、まだ付いていない回数の予約なので「1回お戻ししました」とは書かない
   const credits = opts.leaving
@@ -565,8 +567,10 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
       status: reservations.status,
       cancelKind: reservations.cancelKind,
       attendance: reservations.attendance,
+      cancellerRole: accounts.role,
     })
     .from(reservations)
+    .leftJoin(accounts, eq(accounts.id, reservations.cancelledBy))
     .innerJoin(teachers, eq(teachers.id, reservations.teacherId))
     .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
     .where(and(...conds))
@@ -579,13 +583,19 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
     .from(creditLedger)
     .where(and(eq(creditLedger.studentId, student.id), eq(creditLedger.reason, 'refund')));
   const refunded = new Set(back.map((b) => b.id));
-  return rows.map((r) => {
+  return rows.map(({ cancellerRole, ...r }) => {
     const upcoming = r.status !== 'cancelled' && r.startsAt > now;
+    // 教室の側で取り消した予約。本人がキャンセルしたものと、日時を変えたものは含まない
+    const bySchool = r.status === 'cancelled' && r.cancelKind !== 'student' && r.cancelKind !== 'rescheduled' && (r.cancelKind !== 'student_late' || cancellerRole === 'admin');
     const changeDeadline = changeDeadlineOf(settings, r.startsAt);
     return {
       ...r,
       mark: lessonMark(r, now),
       refunded: refunded.has(r.id),
+      /** 教室の側で取り消した */
+      bySchool,
+      /** これからのレッスンが、教室の側の取り消しでなくなった。その時間が過ぎるまで、予約と並べて知らせる */
+      off: bySchool && r.startsAt > now,
       /** 生徒が自分で日時を変えられる・取り消せるか。画面はこれを見てボタンを出す */
       canChange: upcoming && now <= changeDeadline,
       canCancel: upcoming,
@@ -654,7 +664,7 @@ export async function cancelAsAdmin(
     await audit(tx, actor, 'reservation.cancel', 'reservation', r.id, { refund: opts.refund });
     return res;
   });
-  await flush(ctx, await cancelNotices(ctx.db, r, kind, result.refunded, false, { now: ctx.now() }));
+  await flush(ctx, await cancelNotices(ctx.db, r, kind, result.refunded, false, { bySchool: true, now: ctx.now() }));
   return result;
 }
 

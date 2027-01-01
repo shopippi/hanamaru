@@ -16,9 +16,9 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { LoadState } from './hooks.js';
-import { useAction, useOnline, usePageEffects, useReturnFocus, setLeaveDialog } from './hooks.js';
+import { focusSoon, useAction, useOnline, usePageEffects, useReturnFocus, setLeaveDialog } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
-import { dateParts } from './format.js';
+import { dateParts, fmtTime } from './format.js';
 import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo, IconWifiOff } from './icons.js';
 
 // 3つのロールで共通の部品（UI-06）
@@ -480,6 +480,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   cancelLabel = '戻る',
+  destructive,
   pending,
   confirmDisabled,
   onConfirm,
@@ -490,6 +491,8 @@ export function ConfirmDialog({
   children?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
+  /** 元に戻せない操作。残すほうを目立たせて、うっかり押さないようにする */
+  destructive?: boolean;
   pending?: boolean;
   confirmDisabled?: boolean;
   onConfirm: () => void;
@@ -539,8 +542,14 @@ export function ConfirmDialog({
     };
   }, [open]);
   const close = () => (clear(), onCancel());
+  // 端末の「戻る」を2回押すと、止めても窓が閉じることがある。送っている途中なら開き直し、そうでなければ「戻る」と同じに扱う
+  const reopen = () => {
+    if (!open) return;
+    if (pending) ref.current?.showModal();
+    else close();
+  };
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby={titleId} aria-describedby={readAll ? `${titleId}-body` : undefined} onCancel={(e) => (e.preventDefault(), !pending && close())}>
+    <dialog ref={ref} className="dialog" aria-labelledby={titleId} aria-describedby={readAll ? `${titleId}-body` : undefined} onCancel={(e) => (e.preventDefault(), !pending && close())} onClose={reopen}>
       <div className={more ? 'dialog-body more' : 'dialog-body'}>
         {/* 中身が長いときは、ここだけを送る。下のボタンはいつも見える */}
         <div className="dialog-scroll" ref={scroll} tabIndex={long ? 0 : undefined}>
@@ -565,10 +574,10 @@ export function ConfirmDialog({
           )}
         </div>
         <div className="dialog-actions">
-          <Button variant="secondary" onClick={close} disabled={pending}>
+          <Button variant={destructive ? 'primary' : 'secondary'} onClick={close} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
+          <Button variant={destructive ? 'secondary' : 'primary'} onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
             {confirmLabel}
           </Button>
         </div>
@@ -597,16 +606,19 @@ function LeaveDialog() {
 
 /** 設定などの、まとめて保存する帯。変えたところがあるあいだ、画面の下に付いてくる */
 export function SaveBar({ changed, pending, disabled, onSave, onReset }: { changed: boolean; pending: boolean; disabled?: boolean; onSave: () => void; onReset: () => void }) {
+  const status = useRef<HTMLSpanElement>(null);
+  const off = !changed || disabled;
   return (
     <div className={changed ? 'save-bar changed' : 'save-bar'}>
-      <span role="status">{changed ? '未保存の変更があります' : '変更はありません'}</span>
+      <span role="status" ref={status} tabIndex={-1}>{changed ? '未保存の変更があります' : '変更はありません'}</span>
       <div className="row">
         {changed && (
-          <Button variant="quiet" onClick={onReset} disabled={pending}>
+          <Button variant="quiet" onClick={() => (onReset(), focusSoon(() => status.current))} disabled={pending}>
             元に戻す
           </Button>
         )}
-        <Button onClick={onSave} pending={pending} disabled={!changed || disabled}>
+        {/* 保存したあとにキーボードの位置が外れないよう、disabled にはしない */}
+        <Button onClick={() => !off && onSave()} pending={pending} {...(off && !pending ? { 'aria-disabled': true } : {})}>
           保存する
         </Button>
       </div>
@@ -840,15 +852,15 @@ export function Segmented<T extends string>({
 export function Stepper({ words, label, prev, next, onPrev, onNext, canPrev = true, canNext = true, as: As = 'h2' }: { words?: boolean; label: ReactNode; prev: string; next: string; onPrev: () => void; onNext: () => void; canPrev?: boolean; canNext?: boolean; as?: 'h2' | 'h3' | 'p' }) {
   return (
     <div className={words ? 'week-nav words' : 'week-nav'}>
-      <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : prev} disabled={!canPrev} onClick={onPrev}>
+      <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : prev} aria-disabled={!canPrev || undefined} onClick={() => canPrev && onPrev()}>
         <IconChevronLeft />
-        {words && prev}
+        {words && <span>{prev}</span>}
       </button>
       <As className="week-nav-label" aria-live="polite">
         {label}
       </As>
-      <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : next} disabled={!canNext} onClick={onNext}>
-        {words && next}
+      <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : next} aria-disabled={!canNext || undefined} onClick={() => canNext && onNext()}>
+        {words && <span>{next}</span>}
         <IconChevronRight />
       </button>
     </div>
@@ -885,7 +897,7 @@ export function LessonName({ children }: { children: string }) {
     <>
       {children.slice(0, at)}
       <wbr />
-      <span className="nowrap">{children.slice(at)}</span>
+      <span className="lesson-sub">{children.slice(at)}</span>
     </>
   );
 }
@@ -915,6 +927,38 @@ export function DayDate({ at, label }: { at: Date | string; label: string }) {
         <span>{p.weekday}曜</span>
       </span>
     </span>
+  );
+}
+
+/** 今日の予約を1文で。次がいつ・だれかを、開いてすぐ分かるように */
+export function todayLine(what: string, list: { startsAt: string; who: string }[]): ReactNode {
+  if (list.length === 0) return `今日の${what}はありません。`;
+  const next = list.find((r) => new Date(r.startsAt) > new Date());
+  return (
+    <>
+      <span className="unit">
+        今日の{what}は{list.length}件。
+      </span>
+      {next ? (
+        <span className="unit">
+          次は{fmtTime(next.startsAt)}、<span className="unit">{next.who}です。</span>
+        </span>
+      ) : (
+        <span className="unit">すべて始まりました。</span>
+      )}
+    </>
+  );
+}
+
+/** 今日の面。日付を見出しにして、右に今日のことを1文で書く（管理のホーム、講師の担当レッスン） */
+export function DayPanel({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <header className="day-panel">
+      <h1>
+        <DayDate at={new Date()} label={label} />
+      </h1>
+      <p>{children}</p>
+    </header>
   );
 }
 

@@ -15,6 +15,7 @@ import {
   WEEKDAY_LABELS,
   Warning,
   CalLine,
+  BookedList,
   CalKey,
   CalTimes,
   mergeRanges,
@@ -38,6 +39,7 @@ interface Day {
   windows: { startTime: string; endTime: string }[];
   closures: { startTime: string | null; endTime: string | null; reason: string }[];
   reservations: number;
+  booked: { startsAt: string; name: string }[];
 }
 interface Calendar {
   month: string;
@@ -191,7 +193,12 @@ export function SchoolHours() {
                 ) : (
                   <div className="stack">
                     <p>{selected.length <= 4 ? selected.map(fmtDateKey).join('、') : `${fmtDateKey(selected[0]!)} ほか${selected.length - 1}日`}</p>
-                    {affectedCount > 0 && <p>選んだ日には予約が{affectedCount}件あります。受付時間の外になる対面の予約は、確かめてから取り消します。</p>}
+                    {affectedCount > 0 && (
+                      <div className="stack-sm">
+                        <BookedList list={selected.flatMap((d) => byDate.get(d)?.booked ?? [])} withDate={selected.length > 1} />
+                        <p>受付時間の外になる対面の予約は、確かめてから取り消します。</p>
+                      </div>
+                    )}
                     <div className="stack-sm">
                       <p className="field-label">受け付ける時間</p>
                       {mixed && <p className="small muted">選んだ日の今の時間はそろっていません。「この時間で受け付ける」を押すと、すべて下の時間になります。</p>}

@@ -11,7 +11,7 @@ import { type Detail, balance, PAY_STATUS } from './detail.js';
 const USED: [string, string][] = [
   ['attended', '出席'],
   ['absent', '欠席'],
-  ['late_cancel', '回数を戻さない取り消し'],
+  ['late_cancel', '取り消し（回数は戻さない）'],
 ];
 function MiniTicket({ d, month }: { d: Detail; month: string }) {
   const taken = d.creditLedger.filter((l) => l.month === month && l.reason === 'consume' && l.outcome);

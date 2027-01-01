@@ -116,7 +116,7 @@
   flex: 1 1 0;
   order: 1;
   min-width: 0;
-  font-size: clamp(13px, var(--t-sm), 16px);
+  font-size: clamp(13px, var(--t-sm), 28px);
   color: var(--text-muted);
   text-align: right;
 }
@@ -421,15 +421,29 @@
     margin-top: -6px;
   }
 }
-/* 今日の日付の見出し（管理のホーム、講師の担当レッスン） */
+/* 今日の面（管理のホーム、講師の担当レッスン）。生徒のホームの残り回数と同じ、濃紺の面で始める（UI-01） */
+.day-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s5);
+  margin-bottom: var(--s6);
+  padding: var(--s5);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--paper);
+}
+.day-panel > p {
+  flex: 1 1 14em;
+  line-height: 1.6;
+}
 .day-date {
   display: inline-flex;
   align-items: center;
   gap: var(--s3);
-  color: var(--accent);
 }
 .day-date > strong {
-  font-size: 2.5rem;
+  font-size: 2.75rem;
   font-weight: 400;
   line-height: 1;
 }
@@ -438,7 +452,7 @@
   font-size: var(--t-sm);
   font-weight: 400;
   line-height: 1.4;
-  color: var(--text-muted);
+  color: var(--on-accent);
 }
 .page-header-text {
   min-width: 0;

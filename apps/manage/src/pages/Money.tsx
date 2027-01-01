@@ -16,6 +16,7 @@ import {
   TextField,
   addDaysKey,
   dateKey,
+  fmtDate,
   fmtDateKey,
   fmtDateTime,
   fmtMonth,
@@ -44,23 +45,28 @@ interface PaymentRow {
   status: string;
   paidAt: string | null;
   graceDaysLeft: number | null;
+  /** 支払えなかったことを知らせるメールの記録。送っていなければ null */
+  failureMail: { status: string; sentAt: string | null } | null;
 }
 /** 未払いの一覧（どの月のものか付き） */
 type UnpaidRow = PaymentRow & { month: string };
+
+/** 支払えなかったことを、生徒に伝えてあるか。届いていないのに「送りました」と書かない */
+const failureNote = (m: PaymentRow['failureMail']) => (m?.status === 'sent' && m.sentAt ? `${fmtDate(m.sentAt)}に、お支払いのお願いをメールで送りました。` : m?.status === 'pending' ? 'お支払いのお願いのメールを送っています。' : 'メールが届いていません。電話でお伝えください。');
 
 /** まだの分を先に言う。済んだ分は続けて小さく */
 function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
   const open = rows.filter((r) => r.status !== 'succeeded');
   const paid = rows.length - open.length;
-  if (open.length === 0) return <span className="num">全員（{paid}件）入金済みです。合計 {fmtYen(rows.reduce((n, r) => n + r.amount, 0))}</span>;
+  if (open.length === 0) return <span className="num">月謝は全員（{paid}件）入金済みです。合計 {fmtYen(rows.reduce((n, r) => n + r.amount, 0))}</span>;
   return (
     <>
       <strong className="total num">
-        未払い・決済失敗 <span className="nowrap">{open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}</span>
+        月謝の未払い・決済失敗 <span className="nowrap">{open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}</span>
       </strong>
       {paid > 0 && (
         <span className="total num">
-          入金済み <span className="nowrap">{paid}件・{fmtYen(rows.filter((r) => r.status === 'succeeded').reduce((n, r) => n + r.amount, 0))}</span>
+          月謝の入金済み <span className="nowrap">{paid}件・{fmtYen(rows.filter((r) => r.status === 'succeeded').reduce((n, r) => n + r.amount, 0))}</span>
         </span>
       )}
     </>
@@ -104,8 +110,6 @@ export function Payments() {
   });
   // 同じ金額の未払いがほかにもあるときは、生徒を取り違えやすい
   const same = target ? (data ?? []).filter((r) => r.status !== 'succeeded' && r.amount === target.amount && r.studentId !== target.studentId).map((r) => `${r.studentName}さん`) : [];
-  // 決済失敗のメールを止めているか（設定）
-  const mails = useLoad(() => api.get<{ notifications: Record<string, boolean> }>('/settings'), []);
   const [from, setFrom] = useState(`${thisMonth}-01`);
   const [to, setTo] = useState(dateKey(new Date()));
   return (
@@ -182,8 +186,8 @@ export function Payments() {
                           <>
                             <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
                             {/* カードの失敗は、生徒に何を伝えてあるかを書く。同じことを電話で言い直さなくてよいように */}
-                            {p.status === 'failed' && p.method === 'card' && mails.data && (
-                              <span className="list-meta">{mails.data.notifications.payment_failed === false ? 'メールは送っていません。電話でお伝えください。' : 'お支払いのお願いをメールで送りました。'}</span>
+                            {p.status === 'failed' && p.method === 'card' && (
+                              <span className="list-meta">{failureNote(p.failureMail)}</span>
                             )}
                             {/* 連絡しないと進まない行だけ、電話を出す */}
                             {(p.status === 'failed' || p.graceDaysLeft === 0) && p.phone && (
@@ -194,10 +198,10 @@ export function Payments() {
                           </>
                         )}
                       </td>
-                      <td role="cell" data-m="action" className="right">
+                      <td role="cell" data-m="action" className="right fit">
                         {p.status !== 'succeeded' && (
                           <Button variant="secondary" aria-label={`${p.studentName}さんの現金の入金を記録する`} onClick={() => setTarget({ ...p, month })}>
-                            現金の入金を記録する
+                            入金を記録する
                           </Button>
                         )}
                       </td>
@@ -208,6 +212,7 @@ export function Payments() {
             )
           }
         </Loadable>
+        <p className="small muted">入会と単発の入金は、ここには出ません。生徒の画面とCSVで確かめられます。</p>
         <details>
           <summary>入金履歴をCSVで書き出す</summary>
           <div className="stack">

@@ -29,7 +29,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'student.teachers': '担当講師の変更',
   'student.note.admin': '管理用備考の変更',
   'student.note.teacher': '講師用備考の変更',
-  'student.login_email': 'ログインメールの変更',
+  'student.login_email': 'ログイン用のメールアドレスの変更',
   'student.invite': '招待の送り直し',
   'student.card_request': 'カード登録のお願いを送った',
   'student.terms_agreed': '契約の内容への同意',

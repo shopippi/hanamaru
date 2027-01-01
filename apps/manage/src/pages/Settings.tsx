@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Checkbox, ConfirmDialog, Loadable, PageHeader, Panel, RowsSkeleton, SaveBar, Select, Skeleton, TextField, fmtDateTime, useAction, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
 import { api, type LessonType } from '../api.js';
 import { None } from '../parts.js';
@@ -61,6 +61,16 @@ const NOTIFY_GROUPS: [string, [string, string][]][] = [
   ['その他', [['trial_request', '体験の申し込み']]],
 ];
 
+/** 左に項目の名前、右にチェックの行。ほかの入力欄と左端をそろえる */
+const Checks = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="field checks" role="group" aria-label={label}>
+    <span className="field-label" aria-hidden="true">
+      {label}
+    </span>
+    <div>{children}</div>
+  </div>
+);
+
 export function SettingsPage() {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<Settings>('/settings'), []);
@@ -117,25 +127,29 @@ export function SettingsPage() {
                     <option value="hoursBefore">レッスンの何時間前まで</option>
                   </Select>
                   {s.cancelDeadlineMode === 'previousDayAt' ? numField('cancelDeadlinePrevDayHour', '締切の時刻', '時まで') : numField('cancelDeadlineHours', '締切の時間', '時間前まで')}
-                  {check('approvalRequired', '予約は、管理者が承認してから確定する')}
+                  <Checks label="予約の承認">{check('approvalRequired', '予約は、管理者が承認してから確定する')}</Checks>
                 </div>
               </Panel>
               <Panel title="回数とお支払い">
                 <div className="stack">
-                  {check('carryoverEnabled', '余った回数を翌月に繰り越す')}
+                  <Checks label="余った回数">{check('carryoverEnabled', '余った回数を翌月に繰り越す')}</Checks>
                   {s.carryoverEnabled && numField('carryoverMax', '繰り越せる回数', '回まで')}
                   {numField('graceDays', '未払いの猶予', '日間', '毎月1日から数えます。過ぎると、その月の予約を自動で取り消し、生徒にメールします。入金を確認するまで、新しい予約もできません。')}
-                  <div>
+                  <Checks label="支払い方法">
                     {check('konbiniEnabled', 'コンビニ払いを使う')}
                     {check('paypayEnabled', 'PayPayを使う')}
                     <p className="small muted">カードと現金は、いつでも使えます。コンビニ払いとPayPayは、Stripeの審査が通ってから選んでください。</p>
-                  </div>
+                  </Checks>
                 </div>
               </Panel>
               <Panel title="生徒の登録">
-                {check('selfRegistration', '生徒が自分で登録できるようにする（管理者の承認が必要）')}
-                {check('inviteCodeRegistration', '招待コードで登録できるようにする')}
-                {check('trialPublicSlots', '体験専用の時間を、だれでも予約できるようにする')}
+                <div className="stack">
+                  <Checks label="登録のしかた">
+                    {check('selfRegistration', '生徒が自分で登録できるようにする（管理者の承認が必要）')}
+                    {check('inviteCodeRegistration', '招待コードで登録できるようにする')}
+                  </Checks>
+                  <Checks label="体験の予約">{check('trialPublicSlots', '体験専用の時間を、だれでも予約できるようにする')}</Checks>
+                </div>
               </Panel>
               <Panel title="メールのお知らせ">
                 <div className="stack notify">

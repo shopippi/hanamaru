@@ -140,10 +140,23 @@
 .wg-item.narrow .num {
   display: none;
 }
+/* この週の取り消し。上の表と間を空ける */
+.gone {
+  margin-top: var(--s8);
+}
 .wg-item.short {
   flex-direction: row;
   gap: 4px;
   padding-block: 1px;
+}
+.wg-item.short {
+  overflow: visible;
+}
+/* 30分の枠は低いので、押せる所だけを上下に広げる（44px） */
+.wg-item.short::after {
+  content: '';
+  position: absolute;
+  inset: calc((100% - 44px) / 2) 0;
 }
 .wg-item.short strong {
   -webkit-line-clamp: 1;

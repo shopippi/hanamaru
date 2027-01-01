@@ -25,6 +25,9 @@ export interface Message {
   body: string;
 }
 
+/** 保存期間を過ぎて消した本文の代わりに書くことば（OP-07） */
+export const PURGED_BODY = '（保存期間を過ぎたため、本文は消しました）';
+
 /** メールの最後に付ける署名。送るときに、教室の連絡先（設定）を続けて書く */
 export const SIGNATURE = '\n\n--\nはなまる音楽教室';
 

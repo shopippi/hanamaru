@@ -261,7 +261,7 @@ export function manageRoutes(deps: AppDeps) {
   // --- 集計（AV-05、DB-04） ---
   priv.get('/stats/teachers', async (c) => {
     const q = query(c, z.object({ month: monthParam.optional() }));
-    return c.json(await teacherMonthStats(ctx.db, q.month ?? monthOf(ctx.now())));
+    return c.json(await teacherMonthStats(ctx.db, q.month ?? monthOf(ctx.now()), ctx.now()));
   });
 
   // --- 設定（3.8） ---

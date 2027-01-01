@@ -9,7 +9,7 @@ import { adminRecipients, assertAdmin } from './access.js';
 import { audit } from './audit.js';
 import type { Actor, Ctx } from './context.js';
 import { conflict, notFound, ruleViolation } from './errors.js';
-import { isRedacted } from './notify.js';
+import { isRedacted, PURGED_BODY } from './notify.js';
 import { getSettings } from './settings.js';
 
 // 開発者の手を借りずに運用を続けるための仕組み（OP-05〜OP-08）。
@@ -141,8 +141,6 @@ export async function dismissNotification(ctx: Ctx, actor: Actor, id: string): P
 }
 
 // --- 古い記録の片付け（OP-07） ----------------------------------------------------------
-
-export const PURGED_BODY = '（保存期間を過ぎたため、本文は消しました）';
 
 /** 何度実行しても結果は同じ。消した件数を返す */
 export async function cleanup(ctx: Ctx) {

@@ -11,6 +11,7 @@ import {
   fmtDate,
   fmtDateTime,
   fmtMonthShort,
+  dateKey,
   fmtTime,
   fmtTimeRange,
   monthKey,
@@ -22,7 +23,7 @@ import {
   PageHeader,
 } from '@hanamaru/ui';
 import { api, type Home, type Reservation } from '../api.js';
-import { canBook, nextText } from '../credit-text.js';
+import { canBook, nextText, offLabel } from '../credit-text.js';
 import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
 
@@ -35,23 +36,11 @@ interface Preview {
   refund: boolean;
 }
 
-const CANCEL_LABEL: Record<string, string> = {
-  student: 'キャンセル',
-  // 締切のあとに本人が取り消したときと、教室が回数を戻さずに取り消したときの両方。どちらも「1回使用」と並べて出す
-  student_late: 'キャンセル',
-  teacher: '講師の都合でお休み',
-  school: '休講',
-  admin: '教室で取り消し',
-  rejected: 'お取りできませんでした',
-  unpaid: '未払いのため取り消し',
-  rescheduled: '別の日時に変更',
-};
-
 /** 過ぎた予約の結果と、回数がどうなったか。残り回数が合わないと感じたときに、ここで確かめられる */
 function pastResult(r: Reservation): [string, string] {
   const cancelled = r.status === 'cancelled';
-  const result = r.mark === 'attended' ? '出席' : cancelled ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席';
-  if (r.cancelKind === 'rescheduled') return [result, ''];
+  if (r.cancelKind === 'rescheduled') return ['別の日時に変更', ''];
+  const result = r.mark === 'attended' ? '出席' : !cancelled ? '欠席' : r.bySchool ? offLabel(r.cancelKind) : 'キャンセル';
   return [result, r.refunded ? '回数は戻りました' : !cancelled || r.cancelKind === 'student_late' ? '1回使用' : ''];
 }
 
@@ -74,8 +63,9 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
             <div>
               <dt>キャンセル</dt>
               <dd>
-                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}までは、</span><wbr />
-                <span className="nowrap">回数が戻ります。</span>
+                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}までなら、</span><wbr />
+                <span className="nowrap">回数が戻ります。</span><wbr />
+                <span className="nowrap">過ぎると1回使用です。</span>
               </dd>
             </div>
           )}
@@ -83,7 +73,20 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
       )}
       {!r.canChange && <p>日時の変更は締め切りました。</p>}
       {/* 先にキャンセルを勧めない。空きがなければ、レッスンだけがなくなる */}
-      {!r.canChange && refundable && <p>{spare ? '日時を変えたいときは、先に新しい日時を予約してから、この予約をキャンセルしてください。' : '日時を変えたいときは、キャンセルする前に、空いている日時を教室にご確認ください。'}</p>}
+      {!r.canChange && refundable &&
+        (spare ? (
+          <div>
+            <p>日時を変えたいときは、次の順でお願いします。</p>
+            <ol className="steps">
+              <li>
+                <Link to={`/book?from=${dateKey(r.startsAt)}`}>新しい日時を予約する</Link>
+              </li>
+              <li>この予約をキャンセルする（{fmtDateTime(r.cancelDeadline)}まで）</li>
+            </ol>
+          </div>
+        ) : (
+          <p>日時を変えたいときは、キャンセルする前に、空いている日時を教室にご確認ください。</p>
+        ))}
       {!refundable && <p>キャンセルの締切を過ぎたため、キャンセルしても回数は戻りません。</p>}
     </div>
   );
@@ -201,7 +204,8 @@ export function Reservations() {
       />
       <Loadable state={state} reload={reload} skeleton={<ListSkeleton />}>
         {(list) => {
-          const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now');
+          // 教室の側の取り消しでなくなったレッスンも、その時間が過ぎるまでは予約と並べる。うっかり教室へ来ないように
+          const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now' || r.off);
           const past = list.filter((r) => !upcoming.includes(r)).reverse();
           return (
             <div className={upcoming.length > 0 ? 'list-cols' : 'stack-lg'}>
@@ -232,12 +236,14 @@ export function Reservations() {
                       <div className="day-body">
                         <p className="reservation-time num">
                           {fmtTimeRange(r.startsAt, r.endsAt)} {r.mark === 'pending' && <span className="badge-strong">仮予約</span>}
+                          {r.off && <span className="badge-strong">{offLabel(r.cancelKind)}</span>}
                           {r.mark === 'now' && <span className="badge-strong">レッスン中</span>}
                           {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">{changed ? '変更しました' : '予約しました'}</span>}
                         </p>
                         <p className="list-meta">
                           {r.teacherName}・<LessonName>{r.lessonTypeName}</LessonName>
                         </p>
+                        {r.off && r.refunded && <p>回数は戻りました。</p>}
                         {r.canCancel && (
                           <div className="reservation-actions">
                             {r.canChange && (
@@ -280,6 +286,7 @@ export function Reservations() {
         title="この予約をキャンセルしますか"
         confirmLabel="予約をキャンセルする"
         cancelLabel="予約を残す"
+        destructive
         pending={cancel.pending}
         onCancel={() => setPreview(null)}
         onConfirm={() => preview && void cancel.run(preview.reservationId)}

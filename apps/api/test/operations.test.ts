@@ -238,6 +238,10 @@ describe('ST-01 生徒の一覧', () => {
     await mk('あおい');
     await mk('いつき', { status: 'withdrawn' });
     expect((await listStudents(f.ctx, f.admin)).map((s) => s.name)).toEqual(['あおい', 'さくら', 'いつき']);
+    // 未払いが猶予を過ぎて予約が止まっている生徒は、一覧でも分かる（PY-10）
+    const aoi = (await listStudents(f.ctx, f.admin))[0]!;
+    await f.db.insert(payments).values({ studentId: aoi.id, kind: 'monthly', method: 'cash', month: '2026-10', amount: 14300, status: 'pending' });
+    expect((await listStudents(f.ctx, f.admin)).map((s) => s.overdue)).toEqual([true, false, false]);
   });
 });
 

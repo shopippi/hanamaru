@@ -138,6 +138,12 @@
   font-feature-settings: 'palt';
   letter-spacing: -0.04em;
 }
+/* 「1回使用」。締切のあとのキャンセルで、回数を使ったこと */
+.ticket .mark small {
+  display: block;
+  font-size: inherit;
+  font-weight: 400;
+}
 .ticket > li.used {
   border-color: transparent;
   background: var(--accent-used);
@@ -194,14 +200,9 @@
   font-weight: 400;
   font-size: var(--t-base);
 }
-/* 狭い場所では、項目を上に置いて、文章に幅いっぱいを使う */
-@container place (max-width: 30rem) {
-  .summary.prose > div {
-    display: block;
-  }
-  .summary.prose dd {
-    padding-top: 2px;
-  }
+/* 狭い場所でも左右に並べて、契約の内容を短い画面に収める。入らなければ上下に並ぶ */
+.summary.prose dt {
+  flex-basis: 6.5em;
 }
 .stack-sm > h2 + .summary,
 .stack-sm > h2 + .rows {
@@ -269,6 +270,17 @@
   }
 }
 
+/* 予約の画面の上。パソコンでは、左にレッスン、右に残り回数を1行に置く */
+.book-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2) var(--s5);
+}
+.book-top > .book-choices {
+  flex: 1 0 100%;
+}
 /* いつものレッスン（講師・受け方・種類）を1行で示す */
 .book-line {
   display: flex;

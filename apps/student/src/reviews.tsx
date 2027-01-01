@@ -145,6 +145,7 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
         open={confirming}
         title="このレビューを削除しますか"
         confirmLabel="削除する"
+        destructive
         cancelLabel="削除しない"
         pending={remove.pending}
         onCancel={() => setConfirming(false)}

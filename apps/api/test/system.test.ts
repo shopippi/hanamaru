@@ -7,7 +7,8 @@ import { authTokens, jobRuns, notifications, sessions, stripeEvents } from '../s
 import type { Db } from '../src/db/client.js';
 import { runJobs } from '../src/domain/jobs.js';
 import { updateSettings } from '../src/domain/settings.js';
-import { cleanup, dismissNotification, PURGED_BODY, resendNotification, retryNotifications, systemStatus, trackedRun } from '../src/domain/system.js';
+import { cleanup, dismissNotification, resendNotification, retryNotifications, systemStatus, trackedRun } from '../src/domain/system.js';
+import { PURGED_BODY } from '../src/domain/notify.js';
 import { dashboard } from '../src/domain/dashboard.js';
 import { createBaseApp } from '../src/http/app.js';
 import { setup } from './fixtures.js';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Button, ConfirmDialog, Empty, LessonName, Loadable, MailText, PageHeader, RowsSkeleton, Select, fmtDate, fmtDateTime, fmtTime, fmtTimeRange, useAction, useLoad, useToast, focusSoon } from '@hanamaru/ui';
+import { Button, ConfirmDialog, Empty, LessonName, Loadable, MailText, PageHeader, RowsSkeleton, Select, fmtDate, fmtDateTime, fmtTime, fmtTimeRange, useAction, useLoad, useToast } from '@hanamaru/ui';
 import { api, type LessonType, type Teacher } from '../api.js';
 import { Flag, None, SlotPicker } from '../parts.js';
 
@@ -21,6 +21,9 @@ export interface TrialRequest {
 }
 const TRIAL_STATUS = { new: '日時未定', scheduled: '日時確定', done: '実施済み', cancelled: '取り消し' };
 
+/** 日時がもう決まっていて、これから行う体験か。選び直すと、変更になる */
+const moves = (t: TrialRequest) => !!t.reservation && new Date(t.reservation.startsAt) > new Date();
+
 export function Trials() {
   const toast = useToast();
   const { state, reload } = useLoad(() => Promise.all([api.get<TrialRequest[]>('/trial-requests'), api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types')]), []);
@@ -34,20 +37,6 @@ export function Trials() {
     jumped.current = true;
     el.scrollIntoView({ block: 'start' });
   };
-  // 日時の変更。今の予約を取り消してから、そのまま新しい日時を選ぶ欄を開く
-  const [moveTarget, setMoveTarget] = useState<TrialRequest | null>(null);
-  const move = useAction(async (t: TrialRequest) => {
-    try {
-      await api.post(`/reservations/${t.reservation!.id}/cancel`, { refund: true });
-      toast('今の予約を取り消しました。新しい日時を選んでください');
-      setMoveTarget(null);
-      setBooking(t.id);
-      reload();
-      focusSoon(() => document.querySelector<HTMLElement>(`[id="t-${t.id}"] :is(select, input)`));
-    } catch (e) {
-      toast(e instanceof Error ? e.message : '取り消せませんでした', 'error');
-    }
-  });
   const act = useAction(async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -67,9 +56,10 @@ export function Trials() {
       <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
         {([list, teachers, types]) => {
           const active = teachers.filter((x) => x.active);
-          // 講師が1人だけなら、選ぶ手間をなくす
-          const teacherId = chosen || (active.length === 1 ? active[0]!.id : '');
-          const item = (t: TrialRequest) => (
+          // 講師が1人だけなら、選ぶ手間をなくす。日時の変更は、今の講師のまま始める
+          const item = (t: TrialRequest) => {
+            const teacherId = chosen || (active.length === 1 ? active[0]!.id : moves(t) ? (active.find((x) => x.name === t.reservation!.teacherName)?.id ?? '') : '');
+            return (
             <li key={t.id} id={`t-${t.id}`} ref={jump} className="trial">
               <div className="spread">
                 <h2>{t.name}</h2>
@@ -111,7 +101,7 @@ export function Trials() {
               {(t.status === 'new' || t.status === 'scheduled') && (
                 <div className="row">
                   {t.status === 'new' ? (
-                    <Button variant={booking === t.id ? 'secondary' : 'primary'} aria-label={booking === t.id ? undefined : `${t.name}さんの日時を決める`} aria-expanded={booking === t.id} onClick={() => setBooking(booking === t.id ? null : t.id)}>
+                    <Button variant={booking === t.id ? 'secondary' : 'primary'} aria-label={booking === t.id ? undefined : `${t.name}さんの日時を決める`} aria-expanded={booking === t.id} onClick={() => (setChosen(''), setBooking(booking === t.id ? null : t.id))}>
                       {booking === t.id ? '閉じる' : '日時を決める'}
                     </Button>
                   ) : (
@@ -123,8 +113,8 @@ export function Trials() {
                     )
                   )}
                   {t.status === 'scheduled' && t.reservation && new Date(t.reservation.startsAt) > new Date() && (
-                    <Button variant="secondary" aria-label={`${t.name}さんの体験の日時を変更する`} onClick={() => setMoveTarget(t)}>
-                      日時を変更する
+                    <Button variant="secondary" aria-label={booking === t.id ? undefined : `${t.name}さんの体験の日時を変更する`} aria-expanded={booking === t.id} onClick={() => (setChosen(''), setBooking(booking === t.id ? null : t.id))}>
+                      {booking === t.id ? '閉じる' : '日時を変更する'}
                     </Button>
                   )}
                   <button type="button" className="link-btn quiet" aria-label={`${t.name}さんの申し込みを取り消す`} onClick={() => setCancelTarget(t)}>
@@ -134,6 +124,7 @@ export function Trials() {
               )}
               {booking === t.id && (
                 <div className="stack">
+                  {moves(t) && <p>新しい日時を選ぶまで、今の予約は残ります。</p>}
                   <div className="grid-form">
                     <Select label="講師" value={teacherId} onChange={(e) => setChosen(e.target.value)}>
                       <option value="">選んでください</option>
@@ -154,14 +145,15 @@ export function Trials() {
                       types={types}
                       personLabel="お名前"
                       personName={t.name}
-                      title="この日時で決めますか"
-                      note={`${t.name}さんに、確定のメールを送ります。`}
-                      confirmLabel="決めてメールを送る"
+                      before={moves(t) ? t.reservation! : undefined}
+                      title={moves(t) ? 'この日時に変更しますか' : 'この日時で決めますか'}
+                      note={moves(t) ? `今の予約を取り消し、${t.name}さんに、日時の変更をメールでお知らせします。` : `${t.name}さんに、確定のメールを送ります。`}
+                      confirmLabel={moves(t) ? '変更してメールを送る' : '決めてメールを送る'}
                       pending={act.pending}
                       onBook={(x) =>
                         act.run(
                           () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
-                          '日時を決めました。申し込んだ方に確定のメールを送りました',
+                          moves(t) ? '日時を変更しました。申し込んだ方にメールを送りました' : '日時を決めました。申し込んだ方に確定のメールを送りました',
                         )
                       }
                     />
@@ -169,7 +161,8 @@ export function Trials() {
                 </div>
               )}
             </li>
-          );
+            );
+          };
           // 済んだものは畳む。対応が要るものだけを並べる
           const over = list.filter((t) => t.status === 'done' || t.status === 'cancelled');
           const live = list.filter((t) => !over.includes(t));
@@ -210,18 +203,6 @@ export function Trials() {
           </div>
         ) : (
           <p>取り消しのメールは送りません。必要なら、電話かメールで直接お伝えください。</p>
-        )}
-      </ConfirmDialog>
-      <ConfirmDialog open={!!moveTarget} title={`${moveTarget?.name ?? ''}さんの体験の日時を変更しますか`} confirmLabel="取り消して選び直す" pending={move.pending} onCancel={() => setMoveTarget(null)} onConfirm={() => void move.run(moveTarget!)}>
-        {moveTarget?.reservation && (
-          <div className="stack-sm">
-            <p>
-              先に、{fmtDate(moveTarget.reservation.startsAt)}
-              {fmtTime(moveTarget.reservation.startsAt)}の予約を取り消し、申し込んだ方に次のメールを送ります。
-            </p>
-            <p className="last-record small">「次の体験レッスンの予約を取り消しました。新しい日時は、教室からあらためてご連絡します。」</p>
-            <p>続けて、新しい日時を選びます。決めると、確定のメールを送ります。</p>
-          </div>
         )}
       </ConfirmDialog>
     </div>

@@ -13,7 +13,9 @@ import {
   Warning,
   addDaysKey,
   dateKey,
+  fmtDate,
   fmtDateKey,
+  fmtDayRange,
   fmtTime,
   fmtTimeRange,
   useAction,
@@ -74,12 +76,16 @@ function CancelledBy({ closure, action }: { closure: { date: string }; /** 右�
 export function Closures() {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<{ id: string; date: string; startTime: string | null; endTime: string | null; reason: string }[]>('/closures'), []);
-  const [form, setForm] = useState({ date: '', allDay: true, startTime: '10:00', endTime: '12:00', reason: '' });
+  const [form, setForm] = useState({ date: '', until: '', allDay: true, startTime: '10:00', endTime: '12:00', reason: '' });
   const [confirm, setConfirm] = useState(false);
+  // 何日も続けて休むときは「最後の日」まで。1日だけなら空のまま
+  const last = form.allDay && form.until ? form.until : form.date;
+  const many = last > form.date;
+  const span = many ? fmtDayRange(form.date, last) : form.date ? fmtDateKey(form.date) : '';
   // 取り消される予約を、実行の前に並べて見せる（AV-04）。重なりの判定は API と同じ（開始より後に終わり、終了より前に始まる）
-  const affected = useLoad(() => (confirm && form.date ? api.get<ReservationRow[]>(`/reservations?from=${form.date}&to=${form.date}`).then((rows) => ({ date: form.date, rows })) : Promise.resolve({ date: '', rows: [] as ReservationRow[] })), [confirm, form.date]);
+  const affected = useLoad(() => (confirm && form.date ? api.get<ReservationRow[]>(`/reservations?from=${form.date}&to=${last}`).then((rows) => ({ date: span, rows })) : Promise.resolve({ date: '', rows: [] as ReservationRow[] })), [confirm, span]);
   // 日付を変えた直後に、前の日の一覧を見せない
-  const loaded = affected.data?.date === form.date ? affected.data.rows : null;
+  const loaded = affected.data?.date === span ? affected.data.rows : null;
   const hit = (loaded ?? []).filter((r) => new Date(r.startsAt) > new Date()).filter((r) => form.allDay || (fmtTime(r.startsAt) < form.endTime && fmtTime(r.endsAt) > form.startTime));
   // 取り消した予約の一覧。メールのほかに電話もできるよう、閉じるまで残す
   const [done, setDone] = useState<{ date: string; rows: ReservationRow[] } | null>(null);
@@ -88,13 +94,14 @@ export function Closures() {
       const rows = hit;
       const r = await api.post<{ cancelled: number }>('/closures', {
         date: form.date,
+        until: many ? last : null,
         startTime: form.allDay ? null : form.startTime,
         endTime: form.allDay ? null : form.endTime,
         reason: form.reason,
       });
       toast(r.cancelled ? `休講にしました。${r.cancelled}件の予約を取り消し、回数を戻しました` : '休講にしました');
-      setDone(rows.length ? { date: form.date, rows } : null);
-      setForm({ ...form, date: '', reason: '' });
+      setDone(rows.length ? { date: span, rows } : null);
+      setForm({ ...form, date: '', until: '', reason: '' });
       setConfirm(false);
       reload();
     } catch (e) {
@@ -117,12 +124,13 @@ export function Closures() {
       <PageHeader title="休講" description="対面もオンラインも、その時間の予約をすべて取り消し、回数を戻します。" />
       <div className="stack-lg">
         {done && (
-          <CancelledPanel affected={done.rows.map((r) => ({ reservationId: r.id, startsAt: r.startsAt }))} lead={`${fmtDateKey(done.date)}の休講を、`} onClose={() => setDone(null)} />
+          <CancelledPanel affected={done.rows.map((r) => ({ reservationId: r.id, startsAt: r.startsAt }))} lead={`${done.date}の休講を、`} onClose={() => setDone(null)} />
         )}
+        <div className="narrow">
         <Panel
           title="休講にする日"
           footer={
-            <Button onClick={() => setConfirm(true)} disabled={!form.date}>
+            <Button onClick={() => setConfirm(true)} disabled={!form.date || last < form.date}>
               休講にする
             </Button>
           }
@@ -140,7 +148,11 @@ export function Closures() {
                   ))}
                 </div>
               </div>
-              <TextField label="理由" optional hint="教室だけが見るメモです（例: 台風のため）" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+              {form.allDay && (
+                <div className="field-date">
+                  <TextField label="最後の日" optional type="date" min={form.date || undefined} hint="何日も続けて休むとき" value={form.until} error={last < form.date ? '日付より後の日にしてください' : undefined} onChange={(e) => setForm({ ...form, until: e.target.value })} />
+                </div>
+              )}
             </div>
             <Checkbox label="終日" checked={form.allDay} onChange={(e) => setForm({ ...form, allDay: e.target.checked })} />
             {!form.allDay && (
@@ -150,9 +162,11 @@ export function Closures() {
                 <input aria-label="終了" type="time" step={900} className="input" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
               </div>
             )}
+            <TextField label="理由" optional hint="教室だけが見るメモです（例: 台風のため）" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
           </div>
         </Panel>
-        <p className="small muted">対面だけを何日も休むときは、<Link to="/school-hours">受付日</Link>でまとめて選べます。オンラインも休むときは、ここで1日ずつ休講にしてください。</p>
+        </div>
+        <p className="small muted">対面だけを休むときは、<Link to="/school-hours">受付日</Link>で「休みにする」を選んでください。オンラインの予約は残ります。</p>
         <Panel title="登録済みの休講" flush>
           <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={3} />}>
             {(list) =>
@@ -184,19 +198,19 @@ export function Closures() {
           </Loadable>
         </Panel>
       </div>
-      <ConfirmDialog open={confirm} title={`${form.date ? fmtDateKey(form.date) : ''}を休講にしますか`} confirmLabel={hit.length ? `${hit.length}件を取り消して休講にする` : '休講にする'} confirmDisabled={!loaded} pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
+      <ConfirmDialog open={confirm} title={`${span}を休講にしますか`} confirmLabel={hit.length ? `${hit.length}件を取り消して休講にする` : '休講にする'} confirmDisabled={!loaded} pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
         <Loadable state={affected.state} reload={affected.reload} skeleton={<Skeleton lines={3} />}>
           {() =>
             !loaded ? (
               <Skeleton lines={3} />
             ) : hit.length === 0 ? (
-              <p>{form.allDay ? 'この日' : `${form.startTime}〜${form.endTime}`}に予約はありません。</p>
+              <p>{many ? 'この間' : form.allDay ? 'この日' : `${form.startTime}〜${form.endTime}`}に予約はありません。</p>
             ) : (
               <Warning title={`${hit.length}件の予約が取り消されます`}>
                 <ul className="todo-list">
                   {hit.map((r) => (
                     <li key={r.id}>
-                      <span className="num">{fmtTime(r.startsAt)}</span>　<strong>{whoOf(r)}</strong>（{r.teacherName}）
+                      <span className="num">{many && fmtDate(r.startsAt)}{fmtTime(r.startsAt)}</span>　<strong>{whoOf(r)}</strong>（{r.teacherName}）
                     </li>
                   ))}
                 </ul>

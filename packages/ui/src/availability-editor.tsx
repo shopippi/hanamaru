@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, PickedText, RowsSkeleton, SaveBar, Segmented, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
-import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
+import { fmtDate, fmtDateKey, fmtDateTime, fmtTime, monthKey, WEEKDAY_LABELS } from './format.js';
 import { focusNextRow, focusSoon, discard, useAction, useLoad, useUnsaved } from './hooks.js';
 import { CalLine, CalKey, CalTimes, mergeRanges, MonthCalendar } from './month-calendar.js';
 
@@ -59,6 +59,8 @@ export interface AvCalendarDay {
   school: { startTime: string; endTime: string }[];
   closures: { startTime: string | null; endTime: string | null; reason: string }[];
   reservations: number;
+  /** その日に入っている予約（早い順） */
+  booked: { startsAt: string; name: string }[];
 }
 export interface AvCalendar {
   month: string;
@@ -284,6 +286,24 @@ function WeeklyEditor({
   );
 }
 
+/** その日に入っている予約。時間を変える前に、だれに関わるかを見せる。多いときは3件まで */
+export function BookedList({ list, withDate }: { list: { startsAt: string; name: string }[]; withDate?: boolean }) {
+  if (list.length === 0) return null;
+  return (
+    <p className="num">
+      予約{list.length}件{'　'}
+      {list.slice(0, 3).map((b, i) => (
+        <span key={i} className="unit">
+          {withDate && fmtDate(b.startsAt)}
+          {fmtTime(b.startsAt)} {b.name}
+          {i < Math.min(list.length, 3) - 1 && '、'}
+        </span>
+      ))}
+      {list.length > 3 && ` ほか${list.length - 3}件`}
+    </p>
+  );
+}
+
 /** 1日の時間帯を、開始・終了・レッスンの種類で編集する */
 function DayWindowRows({
   windows,
@@ -494,8 +514,9 @@ function CalendarEditor({
                   {day.closures.length > 0 && <p className="small secondary">休講: {day.closures.map((c) => (c.startTime ? `${c.startTime}〜${c.endTime}` : '終日')).join('、')}</p>}
                   <p>
                     {day.overridden ? 'この日だけの時間を使っています' : '「毎週の基本」の時間を使っています'}
-                    {day.reservations > 0 && `（予約${day.reservations}件）`}。
+                    。
                   </p>
+                  <BookedList list={day.booked} />
                   <DayWindowRows windows={draft} onChange={setDraft} types={types} allowTrial={allowTrial} />
                   {draft.length === 0 && <p className="small secondary">時間帯がないまま保存すると、この日は空いていない日になります。</p>}
                   <div className="stack-sm">

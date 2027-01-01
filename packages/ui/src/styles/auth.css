@@ -44,11 +44,10 @@
 }
 /* 地の絵。パソコンの広い面に、大きく裁ち落とす。スマホの帯では教室名に重なるので出さない */
 .initial-mark {
-  display: none;
   position: absolute;
-  top: 5%;
-  right: -12%;
-  width: 94%;
+  top: -30px;
+  right: -40px;
+  width: 230px;
   height: auto;
   fill: var(--accent-tint);
 }
@@ -75,7 +74,9 @@
     font-size: clamp(22px, min(2.125rem, 3.1vw), 40px);
   }
   .initial-mark {
-    display: block;
+    top: 5%;
+    right: -12%;
+    width: 94%;
   }
   .auth .auth-main {
     align-self: center;

@@ -15,8 +15,8 @@ const REASON: Record<string, string> = {
   carryover: '繰り越し',
   adjust: '手動調整',
 };
-/** 履歴の1行の名前。予約で使った回は、そのあとどうなったか（欠席・締切後の取り消し）まで書く */
-const OUTCOME: Record<string, string> = { attended: '出席', absent: '欠席', late_cancel: '締切後の取り消し' };
+/** 履歴の1行の名前。予約で使った回は、そのあとどうなったか（欠席・回数を戻さない取り消し）まで書く */
+const OUTCOME: Record<string, string> = { attended: '出席', absent: '欠席', late_cancel: '取り消し（回数は戻さない）' };
 const reasonOf = (l: Detail['creditLedger'][number]) => (l.reason === 'consume' && l.outcome && OUTCOME[l.outcome]) || (REASON[l.reason] ?? l.reason);
 
 export function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {

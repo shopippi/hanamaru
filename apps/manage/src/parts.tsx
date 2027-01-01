@@ -138,6 +138,18 @@ export function MonthSelect({ label, value, onChange, from = -3, to = 3, hint }:
 /** 月ごとの残り回数（API の studentDetailForAdmin）。advance は、まだ付いていないが先に使える回数 */
 export type Credit = { month: string; remaining: number; advance: number };
 
+/** 今月からの残り回数を1行で。だれの予約を入れるかを選んだら、すぐ分かるように */
+export function CreditsLeft({ credits }: { credits: Credit[] }) {
+  const now = monthKey(new Date());
+  const list = credits.filter((c) => c.month >= now).sort((a, b) => a.month.localeCompare(b.month));
+  return (
+    <p className="num">
+      残り{'　'}
+      {list.length === 0 ? '0回' : list.map((c) => `${fmtMonthShort(c.month)} ${signed(c.remaining)}回`).join('・')}
+    </p>
+  );
+}
+
 /** 月謝が未払いのまま猶予を過ぎた月。予約を入れても取り消されるので、先に入金を記録してもらう */
 export function UnpaidNotice({ studentId, months, onRecord }: { /** 生徒の画面の外で出すとき。入金を記録する画面へのリンクを付ける */ studentId?: string; months: string[]; /** 生徒の画面で、その月の入金の記録を開く */ onRecord?: (month: string) => void }) {
   if (months.length === 0) return null;
@@ -212,6 +224,7 @@ export function CashDialog({
   effect,
   card,
   note,
+  kept = '入金の一覧とCSV',
   blocked,
   pending,
   onCancel,
@@ -230,6 +243,8 @@ export function CashDialog({
   card?: boolean;
   /** 生徒の取り違えに気づくための補足（きょうだい、同じ金額の未払い） */
   note?: ReactNode;
+  /** 記録が残る場所。入会と単発の入金は、月ごとの入金の一覧には出ない */
+  kept?: string;
   /** 記録できない理由。あれば押せない */
   blocked?: ReactNode;
   pending: boolean;
@@ -274,7 +289,7 @@ export function CashDialog({
                 {effect.map((e) => (
                   <li key={e}>{e}</li>
                 ))}
-                <li>記録は取り消せません。入金の一覧とCSVにも残ります。</li>
+                <li>記録は取り消せません。{kept}に残ります。</li>
               </ul>
             </>
           )
@@ -296,6 +311,8 @@ export function SlotPicker({
   trial,
   blockedMonths = [],
   initialDate,
+  initialTime,
+  before,
   personLabel,
   personName,
   title,
@@ -315,6 +332,10 @@ export function SlotPicker({
   blockedMonths?: string[];
   /** はじめに出す日。見ていた週から続けて選べるようにする */
   initialDate?: string;
+  /** 週の表で押した時刻。その時刻の枠に印を付け、空いていなければそう書く */
+  initialTime?: string;
+  /** 日時の変更のとき、今の日時。確かめる窓に「変更前」として並べる */
+  before?: { startsAt: string; endsAt: string };
   personLabel: string;
   personName: string;
   title: string;
@@ -333,6 +354,7 @@ export function SlotPicker({
   const months = [...new Set([from.slice(0, 7), to.slice(0, 7)])];
   const school = useLoad(() => loadSchoolDays(months), [months.join()]);
   const [pick, setPick] = useState<Slot | null>(null);
+  const wanted = (s: Slot) => !!initialTime && dateKey(s.startsAt) === initialDate && fmtTime(s.startsAt) === initialTime;
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '';
   const [all, setAll] = useState(!trial);
   const pickMonth = pick ? monthKey(pick.startsAt) : '';
@@ -383,6 +405,11 @@ export function SlotPicker({
             return (
               <>
               {reason}
+              {initialTime && from === initialDate && !open.some(wanted) && (
+                <p className="week-note">
+                  {fmtDateKey(initialDate)}の{initialTime}は空いていません。
+                </p>
+              )}
               <ul className="days">
                 {days.map((day) => {
                   const list = open.filter((s) => dateKey(s.startsAt) === day);
@@ -400,7 +427,7 @@ export function SlotPicker({
                               {list
                                 .filter((s) => s.lessonTypeId === id)
                                 .map((s) => (
-                                  <button key={s.startsAt} type="button" className="slot" aria-label={`${fmtDate(s.startsAt)}${fmtTime(s.startsAt)} ${typeName(id)}`} onClick={() => setPick(s)}>
+                                  <button key={s.startsAt} type="button" className="slot" aria-current={wanted(s) || undefined} aria-label={`${fmtDate(s.startsAt)}${fmtTime(s.startsAt)} ${typeName(id)}`} onClick={() => setPick(s)}>
                                     {fmtTime(s.startsAt)}
                                   </button>
                                 ))}
@@ -439,8 +466,17 @@ export function SlotPicker({
                 <dt>{personLabel}</dt>
                 <dd>{personName}</dd>
               </div>
+              {before && (
+                <div>
+                  <dt>変更前</dt>
+                  <dd className="num regular">
+                    <span className="nowrap">{fmtDate(before.startsAt)}</span><wbr />
+                    <span className="nowrap">{fmtTimeRange(before.startsAt, before.endsAt)}</span>
+                  </dd>
+                </div>
+              )}
               <div>
-                <dt>日時</dt>
+                <dt>{before ? '変更後' : '日時'}</dt>
                 <dd className="num">
                   <span className="nowrap">{fmtDate(pick.startsAt)}</span><wbr />
                   <span className="nowrap">{fmtTimeRange(pick.startsAt, pick.endsAt)}</span>

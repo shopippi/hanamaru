@@ -31,7 +31,7 @@
 .cal-weekday {
   padding: 6px 0;
   text-align: center;
-  font-size: clamp(12px, var(--t-xs), 18px);
+  font-size: clamp(12px, var(--t-xs), 24px);
   line-height: 1.5;
   color: var(--text-muted);
 }
@@ -51,7 +51,7 @@
   overflow: hidden;
 }
 .cal-day-num {
-  font-size: clamp(14px, 0.875rem, 20px);
+  font-size: clamp(14px, 0.875rem, 28px);
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
@@ -74,7 +74,7 @@
 }
 .cal-line {
   display: block;
-  font-size: clamp(12px, 0.75rem, 16px);
+  font-size: clamp(12px, 0.75rem, 24px);
   line-height: 1.4;
   letter-spacing: -0.02em;
   word-break: keep-all;
@@ -113,6 +113,14 @@
 .cal.tighter .cal-line.mini > .cal-from,
 .cal:not(.tighter) .cal-line.mini > .cal-word {
   display: none;
+}
+.cal-legend .key-from,
+.cal.tight + .cal-legend .key-range,
+.cal.tighter + .cal-legend .key-from {
+  display: none;
+}
+.cal.tight:not(.tighter) + .cal-legend .key-from {
+  display: inline;
 }
 .cal-day.muted,
 .cal-day:disabled {
@@ -362,6 +370,10 @@
 
 /* --- 番号の付いた「次にすること」 ------------------------------------------------------ */
 
+.steps {
+  margin: 0;
+  padding-left: 1.4em;
+}
 .checklist {
   margin: 0;
   padding-left: 1.5em;

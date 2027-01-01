@@ -8,13 +8,12 @@ import {
   IconChevronRight,
   Loadable,
   METHOD_LABEL,
-  PageHeader,
   Panel,
   STUDENT_STATUS_LABEL,
   Segmented,
   Skeleton,
   Stepper,
-  DayDate,
+  DayPanel,
   dateKey,
   fmtDate,
   fmtMonth,
@@ -24,6 +23,7 @@ import {
   fmtYen,
   monthKey,
   shiftMonthKey,
+  todayLine,
   useLoad,
 } from '@hanamaru/ui';
 import { api } from '../api.js';
@@ -41,11 +41,12 @@ interface Dash {
     cancelledToday: number;
   };
   unpaid: { paymentId: string; studentId: string; studentName: string; month: string; method: string; amount: number; status: string; graceDaysLeft: number }[];
-  teacherStats: { month: string; teachers: { teacherId: string; name: string; lessons: number; teacherCancels: number }[] };
+  teacherStats: { month: string; teachers: { teacherId: string; name: string; lessons: number; done: number; teacherCancels: number }[] };
   todo: {
     pendingApproval: number;
     pendingReservations: number;
     firstPendingDate: string | null;
+    firstPendingId: string | null;
     newTrialRequests: number;
     /** 日時が過ぎたのに「実施済み」にしていない体験 */
     finishedTrials: number;
@@ -53,6 +54,7 @@ interface Dash {
     /** 昨日までの、出欠が未入力の予約 */
     unmarked: number;
     firstUnmarkedDate: string | null;
+    firstUnmarkedId: string | null;
     /** 予約を公開しているのに、受付日を決めていない月（AV-06） */
     monthWithoutHours: string | null;
     /** 期限を過ぎた、単発の請求の未払い（PY-17） */
@@ -73,6 +75,7 @@ interface Res {
   teacherName: string;
   roomName: string | null;
   studentName: string;
+  phone: string | null;
   lessonTypeName: string;
   /** オンラインのレッスン（RS-09） */
   online?: boolean;
@@ -88,12 +91,12 @@ interface Todo {
   urgent?: boolean;
 }
 
-/** 今日の予約を1行で。次がいつ・だれかを、開いてすぐ分かるように */
-function todayLine(list: Res[]): string {
-  if (list.length === 0) return '今日の予約はありません。';
-  const next = list.find((r) => new Date(r.startsAt) > new Date());
-  return next ? `今日の予約は${list.length}件。次は${fmtTime(next.startsAt)}、${next.studentName}${next.studentId ? 'さん' : ''}です。` : `今日の予約は${list.length}件。すべて始まりました。`;
-}
+/** 始まる少し前から終わりまで、出欠が付いていない予約。来ていないときに、その場で電話できるようにする */
+const CALL_BEFORE_MS = 30 * 60_000;
+const aroundStart = (r: Res) => {
+  const now = Date.now();
+  return r.status === 'confirmed' && r.attendance === 'scheduled' && now > new Date(r.startsAt).getTime() - CALL_BEFORE_MS && now < new Date(r.endsAt).getTime();
+};
 
 export function Dashboard() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
@@ -103,7 +106,7 @@ export function Dashboard() {
 
   return (
     <div>
-      <PageHeader title={<DayDate at={new Date()} label="ホーム" />} description={data ? todayLine(data.reservations.today) : '\u00a0'} />
+      <DayPanel label="ホーム">{data ? todayLine('予約', data.reservations.today.map((r) => ({ startsAt: r.startsAt, who: `${r.studentName}${r.studentId ? 'さん' : ''}` }))) : '\u00a0'}</DayPanel>
       <Loadable state={state} reload={reload} skeleton={<ColumnsSkeleton head={<Skeleton lines={2} />} />}>
         {(d) => {
           // 猶予を過ぎた未払いは、予約が自動で取り消されて、生徒が予約できなくなっている。いちばん先に知らせる
@@ -126,10 +129,10 @@ export function Dashboard() {
               urgent: true,
             },
             d.todo.pendingApproval > 0 && { key: 'a', to: '/students?pending=1', label: '承認待ちの生徒', count: `${d.todo.pendingApproval}人` },
-            d.todo.pendingReservations > 0 && { key: 'r', to: `/calendar?date=${d.todo.firstPendingDate}`, label: '仮予約', count: `${d.todo.pendingReservations}件` },
+            d.todo.pendingReservations > 0 && { key: 'r', to: `/calendar?date=${d.todo.firstPendingDate}&r=${d.todo.firstPendingId}`, label: '仮予約', count: `${d.todo.pendingReservations}件` },
             d.todo.newTrialRequests > 0 && { key: 't', to: '/trials', label: '新しい体験の申し込み', count: `${d.todo.newTrialRequests}件` },
             d.todo.finishedTrials > 0 && { key: 'f', to: d.todo.finishedTrials === 1 ? `/trials#t-${d.todo.finishedTrialId}` : '/trials', label: '終わった体験', count: `${d.todo.finishedTrials}件`, note: '「実施済み」にしてください。' },
-            d.todo.unmarked > 0 && { key: 'm', to: `/calendar?date=${d.todo.firstUnmarkedDate}`, label: '出欠が未入力の予約', count: `${d.todo.unmarked}件` },
+            d.todo.unmarked > 0 && { key: 'm', to: `/calendar?date=${d.todo.firstUnmarkedDate}&r=${d.todo.firstUnmarkedId}`, label: '出欠が未入力の予約', count: `${d.todo.unmarked}件` },
             d.todo.overdueCharges > 0 && { key: 'c', to: '/charges', label: '期限を過ぎた単発の請求', count: `${d.todo.overdueCharges}人` },
             ...d.todo.creditShortages.map((s) => ({
               key: s.studentId + s.month,
@@ -212,6 +215,11 @@ export function Dashboard() {
                                   <LessonName>{r.lessonTypeName}</LessonName>
                                   {groupBy === 'room' ? `・${r.teacherName}` : ''}
                                 </span>
+                                {r.phone && aroundStart(r) && (
+                                  <span className="list-meta">
+                                    電話 <a href={`tel:${r.phone}`}>{r.phone}</a>
+                                  </span>
+                                )}
                               </span>
                               {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && (
                                 <span className="res-actions">
@@ -272,7 +280,9 @@ export function Dashboard() {
                     {d.teacherStats.teachers.map((t) => (
                       <tr key={t.teacherId} role="row">
                         <td role="cell" data-m="title">{t.name}</td>
-                        <td role="cell" data-label="レッスン" className="num">{t.lessons}回</td>
+                        <td role="cell" data-label="レッスン" className="num">
+                          {t.lessons}回{t.done < t.lessons && <span className="list-meta">うち終了 {t.done}回</span>}
+                        </td>
                         <td role="cell" data-label="講師の都合でお休み" className="num">{t.teacherCancels}回</td>
                       </tr>
                     ))}

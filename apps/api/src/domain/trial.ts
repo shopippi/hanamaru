@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { lessonTypes, reservations, rooms, teachers, trialRequests } from '../db/schema.js';
@@ -116,6 +116,16 @@ async function insertTrialReservation(db: Db, requestId: string, slot: Slot, act
   return r!;
 }
 
+/** 日時を変えるとき、元の予約を「日時の変更」として空ける。元の日時を返す。まだ日時がなければ null */
+async function releaseTrial(db: Db, requestId: string, actor: Actor, now: Date): Promise<Date | null> {
+  const [old] = await db
+    .update(reservations)
+    .set({ status: 'cancelled', cancelKind: 'rescheduled', cancelledAt: now, cancelledBy: actorId(actor) })
+    .where(and(eq(reservations.trialRequestId, requestId), inArray(reservations.status, ['pending', 'confirmed']), gt(reservations.startsAt, now)))
+    .returning({ startsAt: reservations.startsAt });
+  return old?.startsAt ?? null;
+}
+
 async function findSlot(db: Db, input: { teacherId: string; lessonTypeId: string; startsAt: Date }, forTrial?: boolean) {
   const date = dateOf(input.startsAt);
   const slots = await listSlots(db, { teacherIds: [input.teacherId], from: date, to: date, ...(forTrial === undefined ? {} : { forTrial }) });
@@ -134,7 +144,16 @@ async function confirmationMail(db: Db, slot: { teacherId: string; startsAt: Dat
   };
 }
 
-/** 管理者が申込に対して枠を押さえる（TR-01 の代理予約）。体験では回数を使わない */
+/** 日時を変えたときのお知らせ。取り消しと確定の2通に分けず、1通で伝える */
+const movedMail = (confirmed: Message, from: Date): Message => ({
+  subject: '【はなまる音楽教室】体験レッスンの日時を変更しました',
+  body: confirmed.body.replace('体験レッスンのご予約が確定しました。\n\n日時:', `体験レッスンの日時を変更しました。\n\n変更前: ${formatJa(from)}\n変更後:`),
+});
+
+/**
+ * 管理者が申込に対して枠を押さえる（TR-01 の代理予約）。体験では回数を使わない。
+ * もう日時が決まっているときは、新しい日時を押さえられたときだけ、元の予約を取り消す
+ */
 export async function bookTrialAsAdmin(
   ctx: Ctx,
   actor: Actor,
@@ -145,7 +164,8 @@ export async function bookTrialAsAdmin(
   const [req] = await ctx.db.select().from(trialRequests).where(eq(trialRequests.id, requestId));
   if (!req) throw notFound('申し込みが見つかりません');
   if (req.status === 'cancelled') throw conflict('取り消された申し込みです');
-  const r = await ctx.db.transaction(async (tx) => {
+  const { created: r, from } = await ctx.db.transaction(async (tx) => {
+    const from = await releaseTrial(tx, req.id, actor, ctx.now());
     const slot = await findSlot(tx, input);
     if (!slot) throw ruleViolation('この時間は予約できません（講師の空き時間外か、埋まっています）');
     await tx.select({ id: teachers.id }).from(teachers).where(eq(teachers.id, slot.teacherId)).for('update');
@@ -154,9 +174,10 @@ export async function bookTrialAsAdmin(
     if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました');
     const created = await insertTrialReservation(tx, req.id, again, actor);
     await audit(tx, actor, 'trial.book', 'trial_request', req.id, { reservationId: created.id });
-    return created;
+    return { created, from };
   });
-  await ctx.notifier.send('reservation_confirmed', { email: req.email }, await confirmationMail(ctx.db, r, req.name));
+  const mail = await confirmationMail(ctx.db, r, req.name);
+  await ctx.notifier.send('reservation_confirmed', { email: req.email }, from ? movedMail(mail, from) : mail);
   return r;
 }
 

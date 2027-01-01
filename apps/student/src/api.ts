@@ -61,7 +61,11 @@ export interface Home {
   /** 予約を公開している最後の日（'YYYY-MM-DD'） */
   publishUntil: string;
   /** 今月の、回数を使ったレッスン */
-  lessons: { id: string; startsAt: string; mark: LessonMark }[];
+  lessons: { id: string; startsAt: string; mark: LessonMark; /** 教室の側で取り消した */ bySchool: boolean }[];
+  /** 教室の側の取り消しでなくなった、これからのレッスン */
+  off: { id: string; startsAt: string; cancelKind: string | null; refunded: boolean }[];
+  /** 教室の休みの日。inPerson は対面だけの休みも含む */
+  closedDays: { inPerson: string[]; all: string[] };
   /** 今月分の払い方と、まだのときの期限 */
   paymentMethod: string | null;
   paymentDueBy: string | null;
@@ -110,6 +114,9 @@ export interface Reservation {
   mark: LessonMark | null;
   /** 取り消して、回数が戻ったか */
   refunded: boolean;
+  /** 教室の側で取り消した。off は、そのうちこれからのレッスン */
+  bySchool: boolean;
+  off: boolean;
   canChange: boolean;
   canCancel: boolean;
   changeDeadline: string;

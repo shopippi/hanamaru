@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DayCell, DayDate, LessonName, Loadable, Skeleton, Stepper, addDaysKey, dateKey, focusSoon, fmtDate, fmtDayRange, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
+import { DayCell, DayPanel, LessonName, Loadable, Skeleton, Stepper, addDaysKey, dateKey, focusSoon, fmtDate, fmtDayRange, fmtTimeRange, todayLine, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
 
 // 担当レッスン一覧（4.1）。1週間を7日とも並べ、終わったレッスンの記録をここから書く（SR-04）
@@ -50,6 +50,7 @@ export function Lessons() {
   const setWeek = (w: string) => setParams(w === thisWeek ? {} : { week: w }, { replace: true });
   const to = addDaysKey(week, 6);
   const { state, reload, data } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week], { fresh: true });
+  const todays = useLoad(() => api.get<Lesson[]>(`/lessons?from=${today}&to=${today}`), [today], { fresh: true });
   // 先週までの4週間に、書き忘れた記録がないか
   const earlier = useLoad(() => api.get<Lesson[]>(`/lessons?from=${addDaysKey(thisWeek, -28)}&to=${addDaysKey(thisWeek, -1)}`), [thisWeek], { fresh: true });
   const missed = (earlier.data ?? []).filter((l) => needsRecord(l, new Date()));
@@ -64,9 +65,7 @@ export function Lessons() {
 
   return (
     <div className="stack">
-      <h1>
-        <DayDate at={new Date()} label="担当レッスン" />
-      </h1>
+      <DayPanel label="担当レッスン">{todays.data ? todayLine('レッスン', todays.data.map((l) => ({ startsAt: l.startsAt, who: l.studentId ? `${l.studentName}さん` : `体験の${l.trialName ?? ''}さん` }))) : '\u00a0'}</DayPanel>
       <div>
         <Stepper label={fmtDayRange(week, to)} prev="前の週" next="次の週" onPrev={() => setWeek(addDaysKey(week, -7))} onNext={() => setWeek(addDaysKey(week, 7))} />
         {week !== thisWeek && (

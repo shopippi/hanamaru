@@ -42,7 +42,7 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
     return [
       target === 'withdrawn' ? `${next}に退会となり、月謝も止まります。この生徒の画面は使えなくなります。` : `${next}から休会になり、月謝も止まります。`,
       `${fmtMonthShort(thisMonth)}末までは予約できます。${left > 0 ? `残りの${left}回は、${fmtMonthShort(shiftMonthKey(thisMonth, 1))}には使えません。` : ''}`,
-      'お支払い済みの月謝は返金しません。',
+      '支払い済みの月謝は返金しません。',
       ...(d.laterReservations > 0 ? [`${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。`] : []),
     ];
   }
@@ -125,7 +125,7 @@ function LoginMail({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   const save = useAction(async (to: string) => {
     try {
       const r = await api.post<{ invited: boolean }>(`/students/${d.id}/login-email`, { email: to });
-      toast(r.invited ? `${to}に招待を送りました` : 'ログインメールを変更しました');
+      toast(r.invited ? `${to}に招待を送りました` : 'ログイン用のメールアドレスを変更しました');
       setOpen(null);
       onChanged();
     } catch (e) {
@@ -142,14 +142,14 @@ function LoginMail({ d, onChanged }: { d: Detail; onChanged: () => void }) {
             招待を送り直す
           </button>
         )}
-        <button type="button" className="link-btn" aria-label="ログインメールを変更する" onClick={() => (setEmail(d.accountEmail ?? ''), setOpen('edit'))}>
+        <button type="button" className="link-btn" aria-label="ログイン用のメールアドレスを変更する" onClick={() => (setEmail(d.accountEmail ?? ''), setOpen('edit'))}>
           変更する
         </button>
       </span>
-      <ConfirmDialog open={open === 'edit'} title="ログインメールを変更する" confirmLabel={d.invitePending ? '変更して招待を送る' : 'このメールに変更する'} confirmDisabled={!changed} pending={save.pending} onCancel={() => setOpen(null)} onConfirm={() => void save.run(email.trim())}>
+      <ConfirmDialog open={open === 'edit'} title="ログイン用のメールアドレスを変更する" confirmLabel={d.invitePending ? '変更して招待を送る' : 'このメールアドレスに変更する'} confirmDisabled={!changed} pending={save.pending} onCancel={() => setOpen(null)} onConfirm={() => void save.run(email.trim())}>
         <div className="stack">
-          <TextField label="新しいログインメール" type="email" inputMode="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <p>{d.invitePending ? '新しいメールに招待を送ります。前に送った招待のリンクは使えなくなります。' : '次からは、新しいメールでログインします。パスワードは変わりません。変更したことは、直接お伝えください。'}</p>
+          <TextField label="新しいメールアドレス" type="email" inputMode="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <p>{d.invitePending ? '新しいメールアドレスに招待を送ります。前に送った招待のリンクは使えなくなります。' : '次からは、新しいメールアドレスでログインします。パスワードは変わりません。変更したことは、直接お伝えください。'}</p>
           {d.siblings.length > 0 && <p className="strong">同じログインを使っている、きょうだいの{d.siblings.join('さん、')}さんのログインも変わります。</p>}
         </div>
       </ConfirmDialog>
@@ -210,7 +210,7 @@ export function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Cours
         </>,
       ],
       ['保護者', d.guardianName],
-      ['ログインメール', <LoginMail d={d} onChanged={onSaved} />],
+      ['ログイン用のメールアドレス', <LoginMail d={d} onChanged={onSaved} />],
       ['生徒のメール', d.email && <MailText>{d.email}</MailText>],
       ['住所', d.address],
       ['支払い方法', METHOD_LABEL[d.billingMethod]],

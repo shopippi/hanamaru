@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { auditLogs, reservations } from '../src/db/schema.js';
+import { auditLogs, closures, reservations } from '../src/db/schema.js';
 import { bookAsStudent, slotsForStudent } from '../src/domain/booking.js';
 import { balance } from '../src/domain/credits.js';
-import { changeAvailability, createClosure, teacherMonthStats } from '../src/domain/schedule.js';
+import { changeAvailability, closedDays, createClosure, teacherMonthStats } from '../src/domain/schedule.js';
 import { DomainError } from '../src/domain/errors.js';
 import { jst } from '../src/lib/time.js';
 import { setup } from './fixtures.js';
@@ -141,6 +141,22 @@ describe('AV-04 休講日', () => {
     expect(slots.map((s) => s.startsAt)).toEqual([jst('2026-10-22', '16:00'), jst('2026-10-22', '17:00')]);
   });
 
+  test('AV-04 続けて何日も休講にできる。1日ずつ取り消せて、31日を超える期間と時間帯だけの期間は受け付けない', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    for (const d of ['2026-10-22', '2026-10-23'])
+      await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(d, '16:00') });
+    await expect(createClosure(f.ctx, f.admin, { date: '2026-10-22', until: '2026-11-22' })).rejects.toThrow('31日まで');
+    await expect(createClosure(f.ctx, f.admin, { date: '2026-10-22', until: '2026-10-21' })).rejects.toThrow('最初の日より後');
+    await expect(createClosure(f.ctx, f.admin, { date: '2026-10-22', until: '2026-10-23', startTime: '15:00', endTime: '16:00' })).rejects.toThrow('終日');
+    const res = await createClosure(f.ctx, f.admin, { date: '2026-10-22', until: '2026-10-24', reason: '夏休み' });
+    expect(res.cancelled).toBe(2);
+    expect(await balance(f.db, student.id, '2026-10')).toBe(4);
+    const rows = await f.db.select().from(closures);
+    expect(rows.map((c) => c.date).sort()).toEqual(['2026-10-22', '2026-10-23', '2026-10-24']);
+    expect((await closedDays(f.db, '2026-10-21', '2026-10-25')).all.sort()).toEqual(['2026-10-22', '2026-10-23', '2026-10-24']);
+  });
+
   test('講師は休講日を設定できない', async () => {
     const f = await setup();
     const e = await createClosure(f.ctx, f.teacherA.actor, { date: '2026-10-22' }).catch((x) => x);
@@ -162,8 +178,8 @@ describe('AV-05 講師都合のキャンセル件数', () => {
       { addExceptions: [{ date: '2026-10-23', kind: 'block', startTime: null, endTime: null }] },
       true,
     );
-    const stats = await teacherMonthStats(f.db, '2026-10');
-    expect(stats.find((s) => s.name === '講師A')).toMatchObject({ lessons: 1, teacherCancels: 1 });
+    const stats = await teacherMonthStats(f.db, '2026-10', jst('2026-10-22', '17:00'));
+    expect(stats.find((s) => s.name === '講師A')).toMatchObject({ lessons: 1, done: 1, teacherCancels: 1 });
     expect(stats.find((s) => s.name === '講師B')).toMatchObject({ lessons: 0, teacherCancels: 0 });
   });
 });

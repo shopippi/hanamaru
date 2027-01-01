@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import { dateKey, mergeRanges, type AvCalendarDay, fmtDate, fmtTime, fmtTimeRange, WEEKDAY_LABELS, weekdayOfKey } from '@hanamaru/ui';
 import { whoOf, type LessonType, type ReservationRow } from './api.js';
 import type { SchoolDay } from './parts.js';
@@ -16,6 +16,15 @@ export function teacherOpenHours(days: AvCalendarDay[], types: LessonType[]): Ma
   const online = new Set(types.filter((t) => t.online).map((t) => t.id));
   const both = (a: Range, b: Range) => ({ startTime: a.startTime > b.startTime ? a.startTime : b.startTime, endTime: a.endTime < b.endTime ? a.endTime : b.endTime });
   return new Map(days.map((d) => [d.date, mergeRanges(d.windows.flatMap((w) => (online.has(w.lessonTypeId) ? [w] : d.school.map((s) => both(w, s)).filter((r) => r.startTime < r.endTime))))]));
+}
+
+/** 押したところの時刻（1時間ごと）。空き時間が途中から始まるときは、その始まり */
+function hourAt(e: MouseEvent<HTMLElement>, w: Range): string {
+  const box = e.currentTarget.getBoundingClientRect();
+  const start = minutes(w.startTime);
+  const at = start + ((e.clientY - box.top) / box.height) * (minutes(w.endTime) - start);
+  const hour = Math.max(start, Math.floor(at / 60) * 60);
+  return `${String(Math.floor(hour / 60)).padStart(2, '0')}:${String(hour % 60).padStart(2, '0')}`;
 }
 
 /** 同じ時間に重なる予約を、横に並べる */
@@ -65,7 +74,7 @@ export function WeekGrid({
   selected: string | null;
   onSelect: (id: string) => void;
   /** 空いているところを押したとき（マウスの近道。同じことは「代理予約する」からもできる） */
-  onOpen: (day: string) => void;
+  onOpen: (day: string, time: string) => void;
 }) {
   const live = list.filter((r) => !r.cancelKind);
   const openOf = (d: string) => (openHours ? (openHours.get(d) ?? []) : (school?.get(d)?.windows ?? []));
@@ -101,7 +110,7 @@ export function WeekGrid({
             </p>
             <div className="wg-body">
               {open.map((w) => (
-                <span key={w.startTime} className={day < today ? 'wg-open' : 'wg-open free'} style={place(minutes(w.startTime), minutes(w.endTime))} onClick={day < today ? undefined : () => onOpen(day)} />
+                <span key={w.startTime} className={day < today ? 'wg-open' : 'wg-open free'} style={place(minutes(w.startTime), minutes(w.endTime))} onClick={day < today ? undefined : (e) => onOpen(day, hourAt(e, w))} />
               ))}
               {lanes(rs).map(({ r, lane, of }) => {
                 const start = minutes(fmtTime(r.startsAt));

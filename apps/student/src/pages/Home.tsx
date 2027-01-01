@@ -11,6 +11,7 @@ import {
   Warning,
   dateKey,
   fmtDate,
+  fmtTime,
   fmtDateKey,
   fmtMonthShort,
   fmtTimeRange,
@@ -24,7 +25,7 @@ import { api, type Home as HomeData, type LessonMark, type TeacherProfile } from
 import { AddToHomeGuide } from '../notices.js';
 import { TeacherCard } from '../teacher-card.js';
 import { Contact } from '../contact.js';
-import { nextText } from '../credit-text.js';
+import { carryText, nextText, offLabel } from '../credit-text.js';
 import { useStudent } from '../student-context.js';
 
 // 生徒のトップ。今月の残り回数・次の予約・お支払い状況を、1画面で分かるように出す（MB-01）
@@ -33,7 +34,7 @@ const PAYMENT_LABEL: Record<HomeData['payment'], string> = {
   paid: '支払い済み',
   confirming: '確認しています',
   unpaid: '未払い',
-  failed: 'お支払いに失敗しました',
+  failed: 'お支払いができませんでした',
   none: '請求はまだありません',
 };
 
@@ -63,7 +64,7 @@ const MARK_TEXT: Record<LessonMark, string> = {
   now: '受講中',
   attended: '出席',
   absent: '欠席',
-  late_cancel: '取消',
+  late_cancel: 'キャンセル',
 };
 
 /** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
@@ -83,8 +84,8 @@ function Ticket({ h }: { h: HomeData }) {
               <span className="wd">{weekday?.replace('）', '')}</span>
             </span>
             <span className="mark">
-              {MARK_TEXT[l.mark]}
-              {l.mark === 'late_cancel' && <span className="visually-hidden">（回数を1回使いました）</span>}
+              {l.mark === 'late_cancel' && l.bySchool ? '取り消し' : MARK_TEXT[l.mark]}
+              {l.mark === 'late_cancel' && <small>1回使用</small>}
             </span>
           </li>
         );
@@ -123,20 +124,13 @@ function CreditPanel({ h }: { h: HomeData }) {
         {h.remaining > 0 && !h.blocker && <small>予約できます</small>}
       </p>
       <Ticket h={h} />
+      {h.lessons.some((l) => l.mark === 'late_cancel' && !l.bySchool) && <p className="credit-note">締切のあとのキャンセルは、1回使ったことになります。</p>}
       {/* 残りがないときや予約できないときは、いつまで使えるかを書かない */}
-      {h.remaining > 0 && !h.blocker && (h.carried > 0 || h.carriesOver || h.expires) && (
+      {h.remaining > 0 && !h.blocker && carryText(h).length > 0 && (
         <p className="credit-note">
-          {h.carried > 0 && (
-            <span>
-              {h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、{fmtMonthShort(h.month)}末まで使えます。
-            </span>
-          )}
-          {h.carriesOver && (
-            <span>
-              {h.carried > 0 ? 'ほかの使わなかった回数は' : `${fmtMonthShort(h.month)}に使わなかった回数は`}、{next}末まで使えます。
-            </span>
-          )}
-          {h.expires && <span>使わなかった回数は、{fmtMonthShort(h.month)}の末日でなくなります。</span>}
+          {carryText(h).map((t) => (
+            <span key={t}>{t}</span>
+          ))}
         </p>
       )}
       {/* 今月分がなくても、来月分が予約できるなら、そこへ進める。まだなら、いつ・何をすれば予約できるかを書く */}
@@ -211,7 +205,7 @@ function PaymentRequest({ h, action, changed }: { h: HomeData; action: ReactNode
             ? '教室で、現金でお支払いください。'
             : !action
               ? 'お支払いの方法は、教室にご連絡ください。'
-              : 'お支払い専用の画面（Stripe）が開きます。'}
+              : 'お支払い専用のStripeの画面が開きます。'}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
@@ -396,6 +390,21 @@ export function Home() {
                     </Notice>
                   )}
                   <div className="rows">
+                    {h.off.length > 0 && (
+                      <Row id="off-title" title="お休みになったレッスン">
+                        {h.off.map((r) => (
+                          <div key={r.id} className="pay-overdue">
+                            <p className="rows-value num">
+                              <span className="nowrap">{fmtDate(r.startsAt)}</span><wbr />
+                              <span className="nowrap">{fmtTime(r.startsAt)}</span>
+                            </p>
+                            <p className="rows-sub">
+                              {offLabel(r.cancelKind)}。{r.refunded && '回数は戻りました。'}
+                            </p>
+                          </div>
+                        ))}
+                      </Row>
+                    )}
                     <Row id="next-title" title="次の予約">
                       {h.nextReservation ? (
                         <>
@@ -433,14 +442,16 @@ export function Home() {
                         <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge-strong' : undefined}>{PAYMENT_LABEL[h.payment]}</span>
                       </p>
                       {h.paymentAmount !== null && h.payment !== 'none' && <p className="rows-sub num">{fmtYen(h.paymentAmount)}（税込）</p>}
-                      {h.autopay && h.payment !== 'failed' && <p className="rows-sub">{h.nextChargeOn ? `次回は${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}に、カードから引き落とします。` : '来月からの引き落としはありません。'}</p>}
+                      {h.autopay && !h.needsCard && h.payment !== 'failed' && h.payment !== 'unpaid' && (
+                        <p className="rows-sub">{h.nextChargeOn ? `${fmtMonthShort(h.nextMonth.month)}分は、${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}にカードから引き落とします。` : '来月からの引き落としはありません。'}</p>
+                      )}
                       {h.autopay && !h.needsCard && !payRequest && (
                         <>
                           <p className="rows-sub">領収書はメールでお送りします。</p>
                           <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
                             {portal.pending ? '開いています…' : <span>カードの変更・<wbr />お支払いの記録</span>}
                           </button>
-                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます。</p>
+                          <p className="rows-sub">お支払い専用のStripeの画面が開きます。</p>
                         </>
                       )}
                     </Row>
@@ -454,7 +465,7 @@ export function Home() {
                     <h2 className="section-title" id="contact-title">
                       教室への連絡
                     </h2>
-                    {h.student.status === 'active' && <p>休会・退会のお申し出は、教室にご連絡ください。</p>}
+                    {h.student.status === 'active' && <p>休会・退会をご希望の方は、教室にご連絡ください。</p>}
                     <Contact />
                   </section>
                 </div>

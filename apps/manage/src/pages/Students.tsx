@@ -29,7 +29,7 @@ import {
   MailText,
 } from '@hanamaru/ui';
 import { api, useBillingOptions, type Course, type StudentRow, type Teacher } from '../api.js';
-import { FILTER_FROM, Flag, STUDENT_EMAIL_HINT, nameMatches } from '../parts.js';
+import { FILTER_FROM, Flag, STUDENT_EMAIL_HINT, nameMatches, UrgentFlag } from '../parts.js';
 
 // 生徒の一覧・登録（ST-01、ST-02、DB-01 の移動先）
 
@@ -100,7 +100,7 @@ export function Students() {
                     <th role="columnheader" scope="col">状態</th>
                     <th role="columnheader" scope="col">保護者</th>
                     <th role="columnheader" scope="col">電話</th>
-                    <th role="columnheader" scope="col">ログインメール</th>
+                    <th role="columnheader" scope="col">月額コース</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
@@ -111,6 +111,11 @@ export function Students() {
                       </td>
                       <td role="cell" data-m="end" className="short">
                         {s.approved ? STUDENT_STATUS_LABEL[s.status] : <Flag>承認待ち</Flag>}
+                        {s.overdue && (
+                          <span className="also">
+                            <UrgentFlag>未払い</UrgentFlag>
+                          </span>
+                        )}
                         {s.scheduledStatus && s.scheduledStatusAt && (
                           <span className="list-meta">
                             {fmtDate(s.scheduledStatusAt)}から{STUDENT_STATUS_LABEL[s.scheduledStatus]}
@@ -123,9 +128,7 @@ export function Students() {
                       <td role="cell" data-m="sub-end" className="nowrap">
                         {s.phone && <a href={`tel:${s.phone}`}>{s.phone}</a>}
                       </td>
-                      <td role="cell" data-m="hide" className="break">
-                        <MailText>{s.accountEmail}</MailText>
-                      </td>
+                      <td role="cell" data-m="hide">{s.courseName}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -184,7 +187,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     e.preventDefault();
     const local: Record<string, string> = {};
     if (!form.name.trim()) local.name = '生徒の名前を入力してください';
-    if (!form.accountEmail.trim()) local.accountEmail = 'ログインメールを入力してください';
+    if (!form.accountEmail.trim()) local.accountEmail = 'ログイン用のメールアドレスを入力してください';
     else if (!form.accountEmail.includes('@')) local.accountEmail = 'メールアドレスの形式が正しくありません';
     setErrors(local);
     focusFirstError();
@@ -199,11 +202,11 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         </button>
       </div>
       <div className="panel-body stack">
-      <p>登録すると、ログインメールに招待が届きます。きょうだいは、同じログインメールで登録してください。</p>
+      <p>登録すると、ログイン用のメールアドレスに招待が届きます。きょうだいは、同じメールアドレスで登録してください。</p>
       <div className="grid-form">
         <TextField label="生徒の名前" required value={form.name} error={errors.name} onChange={set('name')} />
         <TextField label="保護者の名前" optional value={form.guardianName} onChange={set('guardianName')} />
-        <TextField label="ログインメール" required hint="保護者、または本人のメールアドレス" type="email" inputMode="email" value={form.accountEmail} error={errors.accountEmail} onChange={set('accountEmail')} />
+        <TextField label="ログイン用のメールアドレス" required hint="保護者、または本人のメールアドレス" type="email" inputMode="email" value={form.accountEmail} error={errors.accountEmail} onChange={set('accountEmail')} />
         <TextField label="生徒のメール" optional hint={STUDENT_EMAIL_HINT} type="email" inputMode="email" value={form.email} error={errors.email} onChange={set('email')} />
         <TextField label="電話番号" optional type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
         <TextField label="住所" optional autoComplete="street-address" value={form.address} onChange={set('address')} />

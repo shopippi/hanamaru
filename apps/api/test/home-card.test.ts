@@ -2,8 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { creditLedger, enrollmentPackages, students } from '../src/db/schema.js';
 import { recordCashEnrollment } from '../src/domain/billing.js';
-import { bookAsStudent, cancelAsStudent, markAttendance, reservationsOfStudent, slotsForStudent } from '../src/domain/booking.js';
+import { bookAsStudent, cancelAsAdmin, cancelAsStudent, markAttendance, reservationsOfStudent, slotsForStudent } from '../src/domain/booking.js';
 import { studentHome } from '../src/domain/home.js';
+import { createClosure } from '../src/domain/schedule.js';
 import { jst } from '../src/lib/time.js';
 import { setup } from './fixtures.js';
 
@@ -119,6 +120,25 @@ describe('MB-01 お支払いと回数の説明が、実際と食い違わない'
     expect(await home()).toMatchObject({ remaining: 4, carried: 0, carriedIn: 1 });
     await f.db.update(students).set({ scheduledStatus: 'withdrawn', scheduledStatusAt: jst('2026-11-01') }).where(eq(students.id, student.id));
     expect((await home()).carriesOver).toBe(false);
+  });
+
+  test('RS-04 教室の側で取り消したこれからのレッスンは、時間が過ぎるまでホームと予約一覧に残し、本人のキャンセルと分ける', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    const book = async (day: string) =>
+      (await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(day, '15:00') })).id;
+    const [mine, school, kept] = [await book('2026-10-22'), await book('2026-10-23'), await book('2026-10-26')];
+    await cancelAsStudent(f.ctx, actor, mine);
+    await createClosure(f.ctx, f.admin, { date: '2026-10-23' });
+    await cancelAsAdmin(f.ctx, f.admin, kept, { refund: false });
+    // 回数を戻さずに取り消したときも、本人がキャンセルしたとは書かない
+    expect(f.mail.sent.at(-1)!.text).toContain('教室');
+    const home = async () => (await studentHome(f.ctx, actor, student.id)).off.map((r) => [r.id, r.cancelKind, r.refunded]);
+    expect(await home()).toEqual([[school, 'school', true], [kept, 'student_late', false]]);
+    const list = await reservationsOfStudent(f.ctx, actor, student.id);
+    expect(Object.fromEntries(list.map((r) => [r.id, [r.bySchool, r.off]]))).toEqual({ [mine]: [false, false], [school]: [true, true], [kept]: [true, true] });
+    f.clock.now = jst('2026-10-23', '16:00');
+    expect(await home()).toEqual([[kept, 'student_late', false]]);
   });
 
   test('RS-04 予約ごとに、変更とキャンセルの締切を返す', async () => {

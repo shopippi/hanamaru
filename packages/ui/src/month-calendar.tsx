@@ -73,11 +73,18 @@ export function CalTimes({ spans, mini }: { spans: readonly { startTime: string;
 
 /** 時刻の読み方。その月のマスに実際に出ている時刻を例にする */
 export function CalKey({ days, children }: { days: { startTime: string; endTime: string }[][]; children: string }) {
-  const first = days.find((d) => d.length > 0)?.[0];
+  const day = days.find((d) => d.length > 0);
+  const first = day && mergeRanges(day)[0];
   return first ? (
-    <span className="cal-short">
-      {hourRange(first.startTime, first.endTime)}　{children}
-    </span>
+    <>
+      <span className="cal-short key-range">
+        {hourRange(first.startTime, first.endTime)}　{children}
+      </span>
+      {/* マスに始まりの時刻だけを出しているとき */}
+      <span className="cal-short key-from">
+        {shortTime(first.startTime)}〜　{children}の始まり
+      </span>
+    </>
   ) : null;
 }
 

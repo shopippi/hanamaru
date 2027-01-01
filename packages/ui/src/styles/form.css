@@ -120,20 +120,24 @@
 }
 .checkbox {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-height: var(--tap);
-  padding: 4px 0;
+  padding: 10px 0;
   line-height: 1.5;
   cursor: pointer;
 }
 .checkbox input,
 .choice input[type='radio'] {
   flex: none;
-  width: max(22px, 1.375em);
-  height: max(22px, 1.375em);
+  width: max(22px, 1.375rem);
+  height: max(22px, 1.375rem);
   margin: 0;
   accent-color: var(--accent);
+}
+/* 文が2行になっても、四角は1行目にそろえる */
+.checkbox input {
+  margin-top: 1px;
 }
 
 /* 選択肢（入会セット・支払い方法・体験の枠）。つながった行として並べる */
@@ -180,6 +184,10 @@
 }
 .legend-note {
   margin-bottom: var(--s3);
+}
+/* 短い入力だけのまとまり。画面が広くても横に伸ばさない */
+.narrow {
+  max-width: 720px;
 }
 .summary-note {
   display: block;

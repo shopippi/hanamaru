@@ -17,7 +17,7 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.week-nav .btn:disabled {
+.week-nav .btn[aria-disabled='true'] {
   background: none;
   border-color: transparent;
 }
@@ -28,14 +28,19 @@
   font-size: var(--t-sm);
   font-weight: 400;
 }
-/* 入りきらないときは、週の名前を上の段に置く */
-@container place (max-width: 24rem) {
-  .week-nav.words {
-    flex-wrap: wrap;
+/* スマホでは矢印だけにして、1段に収める。言葉は読み上げに残す */
+@container place (max-width: 30rem) {
+  .week-nav.words .btn {
+    justify-content: center;
+    min-width: var(--tap);
   }
-  .week-nav.words .week-nav-label {
-    order: -1;
-    flex: 1 0 100%;
+  .week-nav.words .btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 /* 幅のある場所では、名前を左端にそろえ、矢印をすぐ右に置く。名前の長さが変わっても、矢印は動かない */
@@ -70,7 +75,7 @@
 @container place (max-width: 30rem) {
   .filters {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
     gap: var(--s2);
   }
   .filters > * {

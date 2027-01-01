@@ -412,6 +412,12 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
   const conds = [];
   if (filter.status) conds.push(eq(students.status, filter.status));
   if (filter.pendingApproval) conds.push(eq(students.approved, false));
+  const { graceDays } = await getSettings(ctx.db);
+  const unpaid = await ctx.db
+    .select({ studentId: payments.studentId, month: payments.month })
+    .from(payments)
+    .where(and(eq(payments.kind, 'monthly'), inArray(payments.status, ['pending', 'failed'])));
+  const overdue = new Set(unpaid.filter((p) => p.month && startOfMonth(p.month).getTime() + graceDays * DAY_MS < ctx.now().getTime()).map((p) => p.studentId));
   const rows = await ctx.db
     .select({
       id: students.id,
@@ -424,12 +430,16 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
       scheduledStatusAt: students.scheduledStatusAt,
       accountEmail: accounts.email,
       phone: students.phone,
+      courseName: courses.name,
     })
     .from(students)
     .innerJoin(accounts, eq(accounts.id, students.accountId))
+    .leftJoin(courses, eq(courses.id, students.courseId))
     .where(conds.length ? and(...conds) : undefined);
   // 通っている人を先に、その中は五十音に近い順に並べる（DB の文字コード順では、名前を探しにくい）
-  return rows.sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.name.localeCompare(b.name, 'ja'));
+  return rows
+    .map((r) => ({ ...r, /** 月謝の未払いが猶予を過ぎて、予約が止まっている（PY-10） */ overdue: overdue.has(r.id) }))
+    .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.name.localeCompare(b.name, 'ja'));
 }
 
 /** 管理者の生徒詳細（4.1）: 基本情報、状態、備考、担当、レッスン記録、回数の履歴、入金記録 */

@@ -163,7 +163,7 @@ export function SystemPage() {
                 <div>
                   <dt>Stripeの通知</dt>
                   <dd>
-                    {s.stripeWebhook.state === 'unset' ? '未受信' : <StateText state={s.stripeWebhook.state} />}
+                    {s.stripeWebhook.state === 'unset' ? '未設定' : <StateText state={s.stripeWebhook.state} />}
                     <span className="list-meta">{s.stripeWebhook.lastReceivedAt ? `最後の受信 ${fmtDateTime(s.stripeWebhook.lastReceivedAt)}` : 'Stripeをつなぐと、受信した時刻が出ます'}</span>
                     {s.stripeWebhook.consecutiveFailures > 0 && (
                       <span className="small break">

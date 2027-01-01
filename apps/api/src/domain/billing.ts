@@ -2,6 +2,8 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'dr
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
+  accounts,
+  notifications,
   chargeItems,
   charges,
   coursePrices,
@@ -25,7 +27,7 @@ import { addLedger, hasAutopay } from './credits.js';
 import { conflict, invalid, notFound, ruleViolation } from './errors.js';
 import type { InvoiceStatus, OnlineMethod, PaymentEvent } from './payment-gateway.js';
 import { cancelDeadlineLabel, enabledBillingMethods, getSettings } from './settings.js';
-import { SIGNATURE, type Message, type Recipient } from './notify.js';
+import { PURGED_BODY, SIGNATURE, type Message, type Recipient } from './notify.js';
 import type { NotificationType } from './settings.js';
 
 // 回数券と決済（3.5）。回数は入金が確定してから付ける（PY-05: 決済画面から戻っただけでは付けない）
@@ -1170,6 +1172,22 @@ export async function resendCardRequest(ctx: Ctx, actor: Actor, studentId: strin
 // 入金状況（PY-09、PY-15、DB-03）
 // ---------------------------------------------------------------------------
 
+/** その月の「月謝のお支払いができませんでした」のメール。新しい順。ご家族で宛先が同じことがあるので、宛名でも見分ける */
+async function failureMails(db: Db, month: Month) {
+  const rows = await db
+    .select({ recipient: notifications.recipient, body: notifications.body, status: notifications.status, sentAt: notifications.sentAt, createdAt: notifications.createdAt })
+    .from(notifications)
+    .where(and(eq(notifications.type, 'payment_failed'), gte(notifications.createdAt, startOfMonth(month))))
+    .orderBy(desc(notifications.createdAt));
+  // 古いメールは本文を片付けてある（OP-07）。その月に送ったものなら、その月の分とみなす
+  const purged = (r: (typeof rows)[number]) => r.body === PURGED_BODY && monthOf(r.createdAt) === month;
+  const ofMonth = rows.filter((r) => purged(r) || r.body.includes(`${monthLabel(month)}分の月謝`));
+  return (to: string, name: string) => {
+    const hit = ofMonth.find((r) => r.recipient === to && (purged(r) || r.body.startsWith(`${name} 様`)));
+    return hit ? { status: hit.status, sentAt: hit.sentAt } : null;
+  };
+}
+
 /** 月ごと・生徒ごとの入金状況。unpaidOnly で未払い・決済失敗だけに絞る（PY-09） */
 export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts: { unpaidOnly?: boolean } = {}) {
   assertAdmin(actor);
@@ -1182,6 +1200,8 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
       studentId: students.id,
       studentName: students.name,
       phone: students.phone,
+      studentEmail: students.email,
+      accountEmail: accounts.email,
       method: payments.method,
       amount: payments.amount,
       status: payments.status,
@@ -1189,15 +1209,19 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
     })
     .from(payments)
     .innerJoin(students, eq(students.id, payments.studentId))
+    .innerJoin(accounts, eq(accounts.id, students.accountId))
     .where(and(...conds))
     .orderBy(asc(students.name));
+  const mailTo = await failureMails(ctx.db, month);
   const deadline = startOfMonth(month).getTime() + settings.graceDays * DAY_MS;
   const now = ctx.now().getTime();
   // 対応が要るものを上に出す
   const order = { failed: 0, pending: 1, succeeded: 2, cancelled: 3 };
   rows.sort((a, b) => order[a.status] - order[b.status] || a.studentName.localeCompare(b.studentName, 'ja'));
-  return rows.map((r) => ({
+  return rows.map(({ studentEmail, accountEmail, ...r }) => ({
     ...r,
+    /** カードで払えなかったことを知らせるメールの、送信の記録。なければ null（電話で伝える） */
+    failureMail: r.status === 'failed' ? mailTo(studentEmail ?? accountEmail, r.studentName) : null,
     // 猶予期間の残り日数（DB-03）。過ぎていれば 0
     graceDaysLeft: r.status === 'succeeded' ? null : Math.max(0, Math.ceil((deadline - now) / DAY_MS)),
   }));

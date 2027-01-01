@@ -82,6 +82,16 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], { hold = fal
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
   }, [fresh, reload]);
+  // 電波が戻ったら、読めなかった画面だけを読み直す。入力の途中と、確認の窓を開いているあいだは待つ
+  const broken = state.kind === 'error' || (state.kind === 'ready' && !!state.outdated);
+  useEffect(() => {
+    if (!broken) return;
+    const retry = () => {
+      if (!document.querySelector('dialog[open]') && !document.activeElement?.matches('input, textarea, select')) reload();
+    };
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [broken, reload]);
   return { state, reload, data: state.kind === 'ready' ? state.data : undefined };
 }
 

@@ -18,6 +18,16 @@
   .settings .stack > .field > :not(.field-label) {
     grid-column: 2;
   }
+  /* 補足も、入力の左端にそろえる */
+  .settings .stack > p.small {
+    margin-left: calc(17rem + var(--s4));
+  }
+  .settings .stack > .field.checks {
+    align-items: start;
+  }
+  .settings .stack > .field.checks > .field-label {
+    padding-top: 10px;
+  }
   .settings .stack > .field > .select {
     width: auto;
     max-width: 100%;

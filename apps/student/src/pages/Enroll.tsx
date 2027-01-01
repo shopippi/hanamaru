@@ -91,13 +91,8 @@ export function Enroll() {
               }}
             >
               <div className="stack-lg">
-              {/* 選ぶ前に、今回だけの金額と、毎月の金額の2つがあることを知らせる */}
-              <div>
-                <p>{month}分は、通う回数だけお支払いいただきます。</p>
-                <p>
-                  {nextMonth}からは「{course.name}」{course.amount !== null && <>で、毎月<strong className="nowrap num">{fmtYen(course.amount)}</strong>（税込）</>}です。
-                </p>
-              </div>
+              {/* 選ぶ前に、今回だけの金額と、毎月の金額の2つがあることを知らせる（金額は下に書く） */}
+              <p>{month}分は、通う回数だけお支払いいただきます。{nextMonth}からは、毎月の月謝になります。</p>
               <fieldset aria-describedby={errors.package ? 'package-error' : undefined}>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
@@ -127,7 +122,7 @@ export function Enroll() {
                 {errors.package && <FieldError id="package-error">{errors.package}</FieldError>}
               </fieldset>
               <fieldset className="stack-sm">
-                <legend className="section-legend">お支払い方法</legend>
+                <legend className="section-legend">支払い方法</legend>
                 {/* 選べる方法が1つだけなら、選ばせずに書くだけにする */}
                 {o.methods.length === 1 ? (
                   <div>
@@ -150,8 +145,6 @@ export function Enroll() {
                     ))}
                   </div>
                 )}
-                <p className="small muted">現金でのお支払いをご希望の方は、教室にご連絡ください。</p>
-                <Contact />
               </fieldset>
               <section className="stack-sm" aria-labelledby="terms-title">
                 <h2 id="terms-title">契約の内容</h2>
@@ -177,7 +170,8 @@ export function Enroll() {
                     <dt>休会・退会</dt>
                     <dd>
                       <p>教室にお申し出ください。</p>
-                      <p>お申し出の月の末日まで通えます。翌月から、月謝はかかりません。</p>
+                      <p>お申し出の月の末日まで通えます。</p>
+                      <p>翌月からの月謝はかかりません。</p>
                       <p>お支払い済みの月謝は返金しません。</p>
                     </dd>
                   </div>
@@ -239,6 +233,10 @@ export function Enroll() {
                   申し込む
                 </Button>
                 <p className="small muted">領収書はメールでお送りします。</p>
+                </div>
+                <div className="stack-sm enroll-cash">
+                  <p className="small muted">現金でのお支払いをご希望の方は、教室にご連絡ください。</p>
+                  <Contact />
                 </div>
               </section>
             </form>

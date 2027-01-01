@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -27,12 +27,13 @@ import {
   useSideScroll,
   useToast,
   OFFLINE_RETRY,
+  PageHeader,
   weekdayOfKey,
   WEEKDAY_LABELS,
 } from '@hanamaru/ui';
 import { api, type Home, type LessonType, type Reservation, type Slot, type TeacherProfile } from '../api.js';
 import { Contact } from '../contact.js';
-import { nextText } from '../credit-text.js';
+import { carryText, nextText } from '../credit-text.js';
 import { useStudent } from '../student-context.js';
 
 // 予約（4.1）: 担当講師の切り替え（TC-02）、1週間の時間割、予約の確認。1画面に1つの操作（MB-02）。
@@ -66,6 +67,7 @@ function Timetable({
   online,
   until,
   closedUntil,
+  closed,
   onPick,
 }: {
   today: string;
@@ -73,6 +75,8 @@ function Timetable({
   until: string;
   /** この日より前は、予約の締切を過ぎている（RS-04） */
   closedUntil: string;
+  /** 教室の休みの日 */
+  closed: string[];
   days: string[];
   byDay: Map<string, Slot[]>;
   /** この子の、これからの予約。空きと一緒に出して、予約済みの日が分かるようにする */
@@ -89,6 +93,13 @@ function Timetable({
   const times = [...new Set([...days.flatMap((d) => (byDay.get(d) ?? []).map((s) => fmtTime(s.startsAt))), ...own.map((r) => fmtTime(r.startsAt))])].sort();
   // 文字を大きくして1週間が入りきらないとき、横に続きがあることを示す
   const side = useSideScroll<HTMLDivElement>([days[0]]);
+  // 週の前半が過ぎているときは、押せる日から見えるように横へ送っておく
+  const first = days.find((d) => byDay.has(d)) ?? days.find((d) => d >= today);
+  useLayoutEffect(() => {
+    const box = side.ref.current;
+    const head = first && box?.querySelector<HTMLElement>(`[data-day="${first}"]`);
+    if (box && head && box.scrollWidth > box.clientWidth) box.scrollLeft += head.getBoundingClientRect().left - box.getBoundingClientRect().left - head.offsetWidth / 2;
+  }, [days[0]]);
   const toast = useToast();
   return (
     <>
@@ -103,7 +114,7 @@ function Timetable({
         <thead>
           <tr>
             {days.map((d) => (
-              <th key={d} scope="col" className={d === today ? 'today' : d < today ? 'past' : byDay.has(d) || ownAt(d) ? undefined : 'off'} aria-current={d === today ? 'date' : undefined}>
+              <th key={d} data-day={d} scope="col" className={d === today ? 'today' : d < today ? 'past' : byDay.has(d) || ownAt(d) ? undefined : 'off'} aria-current={d === today ? 'date' : undefined}>
                 <strong>{Number(d.slice(8))}</strong>
                 {WEEKDAY_LABELS[weekdayOfKey(d)]}
               </th>
@@ -133,13 +144,13 @@ function Timetable({
                 if (!slot) {
                   return (
                     <td key={d}>
-                      {/* 1つも空きのない日は、先頭にそう書く（自分の予約が先頭にある日は、その下） */}
-                      {i === (ownAt(d, times[0]) ? 1 : 0) && !byDay.has(d) && d >= today && d <= until && (
-                        <span className={d < closedUntil ? 'no-slot closed' : 'no-slot'} aria-hidden="true">
-                          {d < closedUntil ? <span className="nowrap">締切</span> : <>空き<wbr />なし</>}
+                      {/* 1つも空きのない日は、先頭にそう書く（自分の予約がある日には書かない） */}
+                      {i === 0 && !byDay.has(d) && !ownAt(d) && d >= today && d <= until && (
+                        <span className="no-slot" aria-hidden="true">
+                          {closed.includes(d) ? '休み' : d < closedUntil ? '締切' : <>空き<wbr />なし</>}
                         </span>
                       )}
-                      <span className="visually-hidden">{d > until ? '受付前' : d < closedUntil ? '受付終了' : '空きなし'}</span>
+                      <span className="visually-hidden">{closed.includes(d) ? '教室は休み' : d > until ? '受付前' : d < closedUntil ? '受付終了' : '空きなし'}</span>
                     </td>
                   );
                 }
@@ -301,7 +312,11 @@ export function Book() {
 
   return (
     <div className="stack">
-      <h1>{changeId ? '日時を変更する' : '予約する'}</h1>
+      {changeId ? (
+        <PageHeader title="日時を変更する" back={{ to: '/reservations', label: '予約一覧へ戻る', as: (p) => <Link {...p} /> }} />
+      ) : (
+        <h1>予約する</h1>
+      )}
       <Loadable state={base.state} reload={base.reload} skeleton={<BookSkeleton />}>
         {([profiles, , h]) => {
           if (h.blocker) {
@@ -405,6 +420,8 @@ export function Book() {
               )}
               {/* 日時を変えに来た人が先に押さないよう、変更のときは講師・レッスンの変更を時間割の下に置く */}
               {original && <h2>新しい日時を選ぶ</h2>}
+              {/* いつものレッスンと、あと何回予約できるか。時間割をすぐ見せるため、ここは2行までにする */}
+              <div className="book-top">
               {compact ? (
                 !original && (
                   <p className="book-line">
@@ -462,31 +479,24 @@ export function Book() {
                 )}
               </div>
               )}
+              {!changeId && (
+                <p className="month-left num">
+                  {h.months
+                    .filter((m) => !m.blocker)
+                    .map((m) => (
+                      <span key={m.month}>
+                        {fmtMonthShort(m.month)} あと<strong>{m.remaining}</strong>回
+                      </span>
+                    ))}
+                </p>
+              )}
+              </div>
               {mode === 'online' && <p className="small muted">参加用のURLは、講師からご連絡します。</p>}
               <Loadable state={slotsLoad.state} reload={slotsLoad.reload} skeleton={<BookSkeleton />}>
                 {() =>
                   allSlots.length === 0 ? (
                     <Empty message="予約できる空きがありません" text="日を改めてご確認いただくか、教室にご連絡ください。" action={<Contact />} />
                   ) : (
-                    <div className="stack">
-                      {/* どの月に、あと何回予約できるか。時間割を見ながら数えられるように */}
-                      {!changeId && (
-                        <p className="month-left num">
-                          {h.months
-                            .filter((m) => !m.blocker)
-                            .map((m) => (
-                              <span key={m.month}>
-                                {fmtMonthShort(m.month)} あと<strong>{m.remaining}</strong>回
-                              </span>
-                            ))}
-                        </p>
-                      )}
-                      {/* 余った回数がどうなるか。月ごとの数だけを見て、急いで使い切らなくてもよいように */}
-                      {!changeId && h.carriesOver && (
-                        <p className="small muted month-carry">
-                          {fmtMonthShort(h.month)}に使わなかった回数は、{fmtMonthShort(h.nextMonth.month)}1日に{fmtMonthShort(h.nextMonth.month)}分へ足されます。
-                        </p>
-                      )}
                       <section aria-label="空いている時間" ref={slotsBox} tabIndex={-1}>
                         <Stepper
                           words
@@ -506,7 +516,6 @@ export function Book() {
                         ))}
                         {days.some((d) => byDay.has(d)) ? (
                           <>
-                            <p className="small muted slot-lead">色のついた時刻を押すと、{changeId ? '変更' : '予約'}できます。</p>
                             <Timetable
                               days={days}
                               today={today}
@@ -518,16 +527,23 @@ export function Book() {
                               online={online}
                               until={h.publishUntil}
                               closedUntil={dateKey(new Date(Date.now() + h.reserveDeadlineHours * 3600_000))}
+                              closed={mode === 'online' ? h.closedDays.all : h.closedDays.inPerson}
                               onPick={setPick}
                             />
+                            {/* 説明は時間割の下に置く。小さい画面でも、開いてすぐに時刻が見えるように */}
+                            <div className="small muted slot-notes">
+                            <p>
+                              時刻を押すと、{changeId ? '変更' : '予約'}できます。
+                              {h.reserveDeadlineHours > 0 && (changeId ? `変更できるのは、今から${h.reserveDeadlineHours}時間より先の時間です。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`)}
+                            </p>
+                            {/* 余った回数がどうなるか。急いで使い切らなくてもよいように */}
+                            {!changeId && carryText(h).map((t) => <p key={t}>{t}</p>)}
                             {days[6]! > h.publishUntil && (
-                              <p className="small muted slot-note">
+                              <p>
                                 <span className="nowrap">{fmtDateKey(addDaysKey(h.publishUntil, 1))}</span>から先は、まだ予約を受け付けていません。毎日1日ずつ、先の日を予約できるようになります。
                               </p>
                             )}
-                            {h.reserveDeadlineHours > 0 && (
-                              <p className="small muted slot-note">{changeId ? `今から${h.reserveDeadlineHours}時間以上先の時間に変更できます。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`}</p>
-                            )}
+                            </div>
                           </>
                         ) : (
                           <Empty
@@ -542,18 +558,10 @@ export function Book() {
                           />
                         )}
                       </section>
-                    </div>
                   )
                 }
               </Loadable>
-              {original && (
-                <div className="link-stack">
-                  {compact && chooseLink}
-                  <Link className="link-btn" to="/reservations">
-                    変更しないで予約一覧へ戻る
-                  </Link>
-                </div>
-              )}
+              {original && compact && <div className="link-stack">{chooseLink}</div>}
               <ConfirmDialog
                 open={!!pick}
                 title={changeId ? 'この日時に変更しますか' : 'この内容で予約しますか'}

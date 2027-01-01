@@ -80,7 +80,7 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
   await adminNav(admin, '生徒');
   await admin.getByRole('button', { name: '生徒を登録' }).click();
   await admin.getByLabel('生徒の名前').fill(NAME);
-  await admin.getByLabel('ログインメール').fill(EMAIL);
+  await admin.getByLabel('ログイン用のメールアドレス').fill(EMAIL);
   await admin.getByLabel('電話番号').fill('090-1111-2222');
   await admin.getByLabel('月額コース').selectOption({ label: '60分×月4回コース' });
   await admin.getByLabel('松田 悠義').check();
@@ -616,7 +616,7 @@ test('3.4 / PY-07 / PY-09 / PY-10 月が変わると請求が並び、猶予を�
 test('PY-03 / PY-06 カード払いに切り替えた生徒は、メールのリンクからカードを登録すると自動課金になる', async ({ browser }) => {
   const a = await adminPage(browser);
   await adminNav(a, '生徒');
-  await a.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
+  await a.getByRole('link', { name: NAME, exact: true }).click();
   // いったん現金にしてカードの自動課金を止め、もう一度カード払いにする
   for (const value of ['cash', 'card']) {
     await a.getByRole('button', { name: '基本情報を編集する' }).click();
@@ -655,7 +655,7 @@ test('AV-06 / AV-08 教室の受付日をカレンダーで休みにすると、
   await expect(s.getByText('今月の回数を使い切りました')).toBeVisible();
   const admin = await adminPage(browser);
   await adminNav(admin, '生徒');
-  await admin.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
+  await admin.getByRole('link', { name: NAME, exact: true }).click();
   const jst = new Date(Date.now() + 9 * 3600_000);
   for (const add of [0, 1]) {
     await admin.getByRole('button', { name: '回数を調整する' }).click();
@@ -702,7 +702,7 @@ test('ST-04 同じ保護者のお子さま（兄弟）は、1つのログイン�
   await adminNav(admin, '生徒');
   await admin.getByRole('button', { name: '生徒を登録' }).click();
   await admin.getByLabel('生徒の名前').fill('通し 次郎');
-  await admin.getByLabel('ログインメール').fill(EMAIL);
+  await admin.getByLabel('ログイン用のメールアドレス').fill(EMAIL);
   await admin.getByRole('button', { name: '登録して招待メールを送る' }).click();
   await expect(admin.getByRole('heading', { name: '通し 次郎' })).toBeVisible();
   await admin.context().close();
@@ -802,7 +802,7 @@ test('TC-06 / TC-07 管理者が講師を登録し、プロフィールと写真
 
   // 生徒の担当にする
   await adminNav(a, '生徒');
-  await a.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
+  await a.getByRole('link', { name: NAME, exact: true }).click();
   await a.getByRole('button', { name: /^担当講師を(決める|変更する)$/ }).click();
   await a.getByRole('checkbox', { name: TEACHER }).check();
   await a.getByRole('button', { name: '担当講師を保存する' }).click();

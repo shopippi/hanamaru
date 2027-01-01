@@ -46,6 +46,15 @@ table.table {
   width: 1%;
   white-space: nowrap;
 }
+/* 列の幅は、ボタンの言葉が1行で入るところまでしか縮めない */
+.table .fit .btn {
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+/* 状態の語のうしろに続ける札 */
+.table .also {
+  margin-left: var(--s2);
+}
 .table a {
   font-weight: 700;
 }
@@ -215,6 +224,12 @@ table.table {
 }
 /* 料金の2つの表。上下で列の位置をそろえる */
 @container place (min-width: 36rem) {
+  /* 行ごと押せるのはスマホだけ。表では、名前に矢印を付けて開けることを示す */
+  .table .row-link td[data-m='title'] > a::after {
+    content: '\00a0\00a0\00a0' / '';
+    background: currentcolor;
+    mask: var(--chevron) right 1px center / auto 0.62em no-repeat;
+  }
   .table.prices {
     table-layout: fixed;
   }

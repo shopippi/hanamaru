@@ -117,6 +117,23 @@ describe('TR-01 体験の申し込みと予約は、いつも一緒に動く', (
     expect(open.find((s: any) => s.startsAt === slot.startsAt)).toMatchObject({ booked: 0 });
   });
 
+  test('TR-01 日時を選び直すと、元の枠が空き、変更前と変更後を1通で知らせる。空いていない日時なら元の予約は残る', async () => {
+    const { f, admin, req, slot, list, day } = await booked();
+    const sent = f.mail.sent.length;
+    const at = (time: string) => ({ ...slot, startsAt: jst('2026-10-22', time).toISOString() });
+    // 空いていない時間には変えられず、今の予約はそのまま
+    expect((await admin.post(`/trial-requests/${req.id}/reservations`, at('03:00'))).status).toBeGreaterThanOrEqual(400);
+    expect((await day()).map((r: any) => r.startsAt)).toEqual([slot.startsAt]);
+    expect(f.mail.sent).toHaveLength(sent);
+    expect((await admin.post(`/trial-requests/${req.id}/reservations`, at('16:00'))).status).toBe(201);
+    expect((await day()).map((r: any) => r.startsAt)).toEqual([at('16:00').startsAt]);
+    expect(await list()).toMatchObject({ status: 'scheduled', reservation: { startsAt: at('16:00').startsAt } });
+    const mine = f.mail.sent.slice(sent).filter((m) => m.to === 'trial@example.test');
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.subject).toContain('日時を変更しました');
+    expect(mine[0]!.text).toMatch(/変更前: .*15:00[^]*変更後: .*16:00/);
+  });
+
   test('体験の予約を取り消すと、申し込みは「日時が未定」に戻り、決め直せる', async () => {
     const { admin, req, slot, list, day } = await booked();
     await admin.post(`/reservations/${(await day())[0].id}/cancel`, { refund: true });
@@ -156,6 +173,9 @@ describe('DB-01〜04 管理者のダッシュボード', () => {
     expect((await admin.get('/dashboard')).data.todo).toMatchObject({ unmarked: 0, firstUnmarkedDate: null });
     f.clock.now = jst('2026-10-23', '10:00');
     expect((await admin.get('/dashboard')).data.todo).toMatchObject({ unmarked: 2, firstUnmarkedDate: '2026-10-21' });
+    // 押すと、その予約を選んだ状態で予約の画面が開く
+    const [first] = (await admin.get('/reservations?from=2026-10-21&to=2026-10-21')).data;
+    expect((await admin.get('/dashboard')).data.todo.firstUnmarkedId).toBe(first.id);
   });
 
   test('AV-06 予約を公開している月に受付日が1日もないと、その月が「対応が必要なこと」に出る', async () => {

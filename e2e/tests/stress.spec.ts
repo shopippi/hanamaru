@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { API, login, loginAdmin, MANAGE, settleAnimations, STAFF, STUDENT } from './helpers.js';
 import { a11yIssues } from './a11y.js';
-import { layoutIssues, scaleText } from './layout.js';
+import { layoutIssues, scaleText, unscaledText } from './layout.js';
 
 // MB-09 文字を大きくした端末、LINE や Instagram などのアプリ内ブラウザ、小さい画面、キーボードが出たときでも崩れない。
 // 条件の一覧は docs/quality-matrix.md。1か月通っている教室の見本データ（POST /dev/demo）で、
@@ -105,7 +105,7 @@ const SCREENS: Screen[] = [
   ['管理 基本情報の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '基本情報を編集する')(p))],
   ['管理 回数の調整', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '回数を調整する')(p))],
   ['管理 備考の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '備考を編集する')(p))],
-  ['管理 ログインメールの変更', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', 'ログインメールを変更する')(p))],
+  ['管理 ログイン用のメールアドレスの変更', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', 'ログイン用のメールアドレスを変更する')(p))],
   ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '状態を変更する')(p), await p.getByLabel('新しい状態').selectOption('suspended'))],
   ['管理 コース変更の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '基本情報を編集する')(p), await p.getByLabel('月額コース').selectOption({ index: 1 }), await p.getByLabel('支払い方法').selectOption('cash'), await p.getByRole('button', { name: '保存する', exact: true }).click())],
   ['管理 生徒の現金の記録', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '現金の入金を記録する')(p))],
@@ -118,6 +118,15 @@ const SCREENS: Screen[] = [
   ['管理 入会セットの追加', MANAGE, '/pricing', 'admin', click('button', '入会セットを追加')],
   ['管理 料金の改定', MANAGE, '/pricing', 'admin', async (p) => (await click('button', /改定/)(p), await p.getByRole('dialog').getByText('今の生徒にも').click())],
   ['管理 体験', MANAGE, '/trials', 'admin', click('button', '日時を決める')],
+  ['管理 体験の日時の変更', MANAGE, '/trials', 'admin', async (p) => {
+    await click('button', /の体験の日時を変更する/)(p);
+    if (!(await p.getByLabel('講師', { exact: true }).inputValue())) await p.getByLabel('講師', { exact: true }).selectOption({ index: 1 });
+    await p.getByLabel('日付').fill('2027-01-26');
+    const other = p.getByRole('button', { name: /体験専用でない時間も見る/ });
+    await other.or(p.locator('.slot-buttons button').first()).first().waitFor();
+    if (await other.count()) await other.click();
+    await p.locator('.slot-buttons button').first().click();
+  }],
   ['管理 受付日', MANAGE, '/school-hours', 'admin', (p) => p.locator('.cal-day:enabled').nth(3).click()],
   ['管理 休講', MANAGE, '/closures', 'admin', (p) => p.getByLabel('終日').uncheck()],
   ['管理 休講の確認', MANAGE, '/closures', 'admin', async (p) => (await p.getByLabel('日付').fill('2027-01-25'), await p.getByRole('main').getByRole('button', { name: '休講にする' }).first().click(), await p.getByText('予約が取り消されます').waitFor())],
@@ -222,10 +231,14 @@ async function measure(browser: Browser, c: Case, screens: Screen[], check: (pag
         await expect(page.locator('.skeleton')).toHaveCount(0);
         if (open) await open(page);
         await expect(page.locator('.skeleton')).toHaveCount(0);
+        // 遅れて出る文字まで出そろってから拡大する
+        await page.clock.runFor(600);
+        await settleAnimations(page);
         if (c.text) await scaleText(page, 'text', c.text);
         if (c.root) await scaleText(page, 'root', c.root);
         await page.clock.runFor(600);
         await settleAnimations(page);
+        if (c.text) for (const issue of await unscaledText(page)) problems.push(`${name}: ${issue}`);
         for (const issue of await check(page)) problems.push(`${name}: ${issue}`);
         if (process.env.STRESS_SHOTS) await page.screenshot({ path: `${process.env.STRESS_SHOTS}/${c.name}/${name}.png`, fullPage: !!process.env.STRESS_FULL });
       } catch (e) {

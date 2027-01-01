@@ -6,6 +6,7 @@ import { bookableMonths, reservationsOfStudent, studentBlocker, unpaidMonths } f
 import type { Actor, Ctx } from './context.js';
 import { needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
 import { availableCredits, carriedInto, carriedRemaining, hasAutopay } from './credits.js';
+import { closedDays } from './schedule.js';
 import { cancelDeadlineLabel, getSettings } from './settings.js';
 
 // 生徒のトップ（MB-01）: 今月の残り回数、次の予約、お支払い状況を1画面で
@@ -98,9 +99,10 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   const [course] = s.courseId ? await ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : [];
 
   // 今月の記録: 今月のレッスンのうち、回数を使ったもの（受講・予約・欠席など）
-  const lessons = (await reservationsOfStudent(ctx, actor, s.id, { from: startOfMonth(month) }))
+  const recent = await reservationsOfStudent(ctx, actor, s.id, { from: startOfMonth(month) });
+  const lessons = recent
     .filter((r) => r.mark !== null && monthOf(r.startsAt) === month)
-    .map((r) => ({ id: r.id, startsAt: r.startsAt, mark: r.mark! }));
+    .map((r) => ({ id: r.id, startsAt: r.startsAt, mark: r.mark!, bySchool: r.bySchool }));
   const remaining = Math.max(0, await availableCredits(ctx.db, s, month, now));
   const carried = await carriedRemaining(ctx.db, s.id, month);
   const own = Math.max(0, remaining - carried);
@@ -165,6 +167,10 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     /** 予約を公開している最後の日（RS-03） */
     publishUntil: dateOf(new Date(now.getTime() + settings.publishWeeks * 7 * DAY_MS)),
     lessons,
+    /** 教室の側の取り消しでなくなった、これからのレッスン */
+    off: recent.filter((r) => r.off).map((r) => ({ id: r.id, startsAt: r.startsAt, cancelKind: r.cancelKind, refunded: r.refunded })),
+    /** 教室の休み。予約の画面で、空きのない日と分けて示す */
+    closedDays: await closedDays(ctx.db, dateOf(now), dateOf(new Date(now.getTime() + settings.publishWeeks * 7 * DAY_MS))),
     /** 予約の締切（レッスンの何時間前か。RS-04） */
     reserveDeadlineHours: settings.reserveDeadlineHours,
     /** キャンセルの締切の言い方（予約の確認画面に出す） */

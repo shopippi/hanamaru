@@ -38,14 +38,16 @@ function isStandalone(): boolean {
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
-const DISMISS_KEY = 'hanamaru.addToHome.dismissed';
+const DISMISS_KEY = 'hanamaru.addToHome.dismissedAt';
+/** 「今は追加しない」を押したあと、もう一度案内するまでの日数 */
+const ASK_AGAIN_DAYS = 30;
 
 /** 追加済み（ホーム画面から開いている）なら出さない */
 export function AddToHomeGuide() {
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [dismissed, setDismissed] = useState(() => {
     try {
-      return localStorage.getItem(DISMISS_KEY) === '1';
+      return Date.now() - Number(localStorage.getItem(DISMISS_KEY) ?? 0) < ASK_AGAIN_DAYS * 86_400_000;
     } catch {
       return false;
     }
@@ -68,7 +70,7 @@ export function AddToHomeGuide() {
   const dismiss = () => {
     setDismissed(true);
     try {
-      localStorage.setItem(DISMISS_KEY, '1');
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
     } catch {
       // 保存できなくても動く
     }
