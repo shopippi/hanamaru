@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, Loadable, Notice, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, IconCheckCircle } from '@hanamaru/ui';
+import { Button, Loadable, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, focusFirstError } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
 
 // 自己登録（ST-02）と招待コードでの登録（ST-03）。OFF のときは登録画面を出さない
@@ -23,6 +23,7 @@ export function Register() {
     if (form.password.length < 8) local.password = 'パスワードは8文字以上にしてください';
     if (!form.phone.trim()) local.phone = '電話番号を入力してください';
     setErrors(local);
+    focusFirstError();
     if (Object.keys(local).length) return;
     setPending(true);
     setError(null);
@@ -31,6 +32,7 @@ export function Register() {
       setDone(true);
     } catch (err) {
       setErrors(fieldErrors(err));
+      focusFirstError();
       setError(err instanceof Error ? err.message : '登録できませんでした');
     } finally {
       setPending(false);
@@ -38,14 +40,14 @@ export function Register() {
   };
 
   return (
-    <AuthFrame title="新規登録" description="生徒（保護者）のアカウントを作ります。" links={<a href="/login">ログイン画面へ戻る</a>}>
+    <AuthFrame title="新規登録" links={<a href="/login">ログイン画面へ戻る</a>}>
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
           {(opt) =>
             !opt.enabled ? (
-              <Notice>登録は教室で受け付けています。教室にお問い合わせください。</Notice>
+              <p>この画面からの登録は受け付けていません。入会をご希望の方は、教室にご連絡ください。</p>
             ) : done ? (
               <div className="stack">
-                <Notice icon={<IconCheckCircle />}>登録しました。教室で確認したあと、予約できるようになります。</Notice>
+                <p>登録しました。教室で確認したあと、予約できるようになります。</p>
                 <a className="btn btn-primary btn-block" href="/login">
                   ログイン画面へ
                 </a>
@@ -56,8 +58,8 @@ export function Register() {
                 {opt.inviteCodeRequired && (
                   <TextField label="招待コード" hint="入会時にお渡ししたコード" autoCapitalize="characters" autoComplete="off" value={form.inviteCode} error={errors.inviteCode} onChange={set('inviteCode')} />
                 )}
-                <TextField label="生徒のお名前" autoComplete="name" value={form.studentName} error={errors.studentName} onChange={set('studentName')} />
-                <TextField label="保護者のお名前" hint="生徒が未成年の場合" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
+                <TextField label="レッスンを受ける方のお名前" autoComplete="name" value={form.studentName} error={errors.studentName} onChange={set('studentName')} />
+                <TextField label="保護者のお名前" optional hint="レッスンを受ける方が未成年のとき" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
                 <TextField label="電話番号" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} error={errors.phone} onChange={set('phone')} />
                 <TextField label="メールアドレス" hint="ログインに使います" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
                 <TextField label="パスワード" hint="8文字以上" type="password" autoComplete="new-password" value={form.password} error={errors.password} onChange={set('password')} />

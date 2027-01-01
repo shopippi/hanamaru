@@ -1,58 +1,163 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
-  DateTile,
-  IconCard,
-  IconCheckCircle,
-  IconChevronRight,
-  IconClock,
   Loadable,
+  LogoMark,
   Notice,
+  Row,
   Skeleton,
   Warning,
+  dateParts,
   fmtDate,
   fmtMonthShort,
+  fmtTime,
   fmtTimeRange,
   useAction,
   useLoad,
   useToast,
 } from '@hanamaru/ui';
-import { api, type Home as HomeData, type TeacherProfile } from '../api.js';
+import { api, type Home as HomeData, type LessonMark, type TeacherProfile } from '../api.js';
 import { AddToHomeGuide } from '../notices.js';
 import { TeacherCard } from '../teacher-card.js';
 import { useStudent } from '../student-context.js';
 
-// 生徒のトップ。今月の残り回数・次の予約・お支払い状況を大きく出し、1画面で状況が分かる（MB-01）
+// 生徒のトップ。今月の出席票・次の予約・お支払い状況を、1画面で分かるように出す（MB-01）
 
 const PAYMENT_LABEL: Record<HomeData['payment'], string> = {
-  paid: 'お支払い済み',
-  confirming: 'お支払いを確認中',
+  paid: '支払い済み',
+  confirming: '確認しています',
   unpaid: '未払い',
-  failed: 'お支払いができていません',
+  failed: 'お支払いに失敗しました',
   none: '請求はまだありません',
 };
 
+/** 画面を開いたまま待つのはここまで。これ以上は案内だけにする */
+const MAX_POLLS = 40;
+
 function HomeSkeleton() {
   return (
-    <div className="stack">
-      <div className="card hero">
-        <Skeleton width="40%" />
-        <div className="skeleton" style={{ height: 62, width: '35%', marginTop: 8 }} />
-        <div className="skeleton" style={{ height: 6, marginTop: 16 }} />
+    <div className="home-cols" aria-hidden="true">
+      <div className="stack">
+        <div className="sheet">
+          <div className="sheet-head">　</div>
+          <div className="sheet-count">
+            <div className="skeleton" style={{ width: '9rem', height: '4.2rem' }} />
+          </div>
+          <ul className="stamps">
+            {[0, 1, 2, 3].map((i) => (
+              <li key={i} className="stamp" />
+            ))}
+          </ul>
+        </div>
+        <div className="skeleton" style={{ height: 52 }} />
       </div>
-      <div className="skeleton" style={{ height: 52 }} />
-      <div className="panel">
-        <div className="panel-body">
-          <Skeleton lines={2} />
-        </div>
-        <div className="panel-body" style={{ borderTop: '1px solid var(--border)' }}>
-          <Skeleton lines={1} />
-        </div>
+      <div className="stack-sm">
+        <Skeleton lines={3} />
+        <Skeleton lines={3} />
       </div>
     </div>
   );
 }
+
+// --- 出席票 -------------------------------------------------------------------
+
+const MARK_TEXT: Record<LessonMark, string> = {
+  booked: '予約',
+  pending: '仮予約',
+  now: 'レッスン中',
+  attended: '受講',
+  absent: '欠席',
+  late_cancel: 'キャンセル',
+};
+const SEEN_KEY = 'hanamaru.seenStamps';
+
+/** 前に開いたときになかった花丸。初めて開いたときは、どれも新しいものとして扱わない */
+function freshStamps(ids: string[]): Set<string> {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    if (raw === null) return new Set();
+    const seen = new Set(JSON.parse(raw) as string[]);
+    return new Set(ids.filter((id) => !seen.has(id)));
+  } catch {
+    return new Set();
+  }
+}
+function rememberStamps(ids: string[]) {
+  try {
+    const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[];
+    // 古いものから忘れる（端末にためすぎない）
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...new Set([...seen, ...ids])].slice(-100)));
+  } catch {
+    // 保存できなくても動く
+  }
+}
+
+function LessonSheet({ h }: { h: HomeData }) {
+  const attended = h.lessons.filter((l) => l.mark === 'attended').map((l) => l.id);
+  const [fresh] = useState(() => freshStamps(attended));
+  const attendedKey = attended.join();
+  useEffect(() => rememberStamps(attendedKey ? attendedKey.split(',') : []), [attendedKey]);
+
+  const total = h.lessons.length + h.remaining;
+  const cols = total > 4 ? 5 : 4;
+  const blanks = total === 0 ? cols : (cols - (total % cols)) % cols;
+  return (
+    <section className="sheet" aria-labelledby="sheet-title">
+      <div className="sheet-head">
+        <h2 id="sheet-title">{fmtMonthShort(h.month)}のレッスン</h2>
+        {h.course && <span>{h.course.name}</span>}
+      </div>
+      <div className="sheet-count">
+        <p className="big-number num">
+          <small>あと</small>
+          {h.remaining}
+          <small>回</small>
+        </p>
+        {h.carried > 0 && (
+          <p className="sheet-note">
+            うち{h.carried}回は先月からの分
+            <br />
+            {fmtMonthShort(h.month)}末まで使えます
+          </p>
+        )}
+      </div>
+      <ul className="stamps" style={{ '--cols': cols } as CSSProperties} aria-label={`${fmtMonthShort(h.month)}のレッスンの記録`}>
+        {h.lessons.map((l) => {
+          const d = dateParts(l.startsAt);
+          const kind = l.mark === 'attended' ? 'done' : l.mark === 'absent' || l.mark === 'late_cancel' ? 'used' : 'booked';
+          return (
+            <li key={l.id} className={`stamp ${kind}${fresh.has(l.id) ? ' fresh' : ''}`}>
+              <span className="stamp-date num">
+                {d.day}日<small>{d.weekday}</small>
+              </span>
+              <span className="stamp-mark">{kind === 'done' ? <LogoMark /> : kind === 'booked' ? fmtTime(l.startsAt) : null}</span>
+              <span className="stamp-text">{MARK_TEXT[l.mark]}</span>
+            </li>
+          );
+        })}
+        {Array.from({ length: h.remaining }, (_, i) => (
+          <li key={`left-${i}`} className="stamp left" aria-hidden="true">
+            <span className="stamp-date" />
+            <span className="stamp-mark" />
+            <span className="stamp-text" />
+          </li>
+        ))}
+        {Array.from({ length: blanks }, (_, i) => (
+          <li key={`blank-${i}`} className="stamp" aria-hidden="true" />
+        ))}
+      </ul>
+      {h.nextMonth.remaining > 0 && (
+        <p className="sheet-foot">
+          <span>{fmtMonthShort(h.nextMonth.month)}分</span>
+          <span>あと{h.nextMonth.remaining}回予約できます</span>
+        </p>
+      )}
+    </section>
+  );
+}
+
+// --- 画面 ---------------------------------------------------------------------
 
 export function Home() {
   const { current } = useStudent();
@@ -63,209 +168,182 @@ export function Home() {
 
   // 決済画面から戻ったら、入金確定の通知が届くまで数秒おきに確かめる（PY-05、PW-06）
   const [polls, setPolls] = useState(0);
-  const waitingPayment = checkout === 'done' && !!data && data.payment !== 'paid' && data.payment !== 'none' && polls < 40;
+  const unconfirmed = checkout === 'done' && !!data && data.payment !== 'paid' && data.payment !== 'none';
+  const waitingPayment = unconfirmed && polls < MAX_POLLS;
   useEffect(() => {
     if (!waitingPayment) return;
     const t = setTimeout(() => (setPolls((n) => n + 1), reload()), 3000);
     return () => clearTimeout(t);
   }, [waitingPayment, data, reload]);
 
+  // 外の画面（お支払い・カードの登録・カードの変更）へ移る操作。失敗したら、何を開けなかったかを出す
+  const useOpen = (path: string, name: string) =>
+    useAction(async () => {
+      try {
+        const { url } = await api.post<{ url: string }>(`/students/${current.id}/${path}`);
+        location.assign(url);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : `${name}を開けませんでした。もう一度お試しください`, 'error');
+      }
+    });
   // コンビニ・PayPay の今月分の決済画面を開く（PY-16）。メールのリンク（?billing=pay）からも開く
-  const monthlyPay = useAction(async () => {
-    try {
-      const { url } = await api.post<{ url: string }>(`/students/${current.id}/monthly-payment`);
-      location.assign(url);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : '開けませんでした', 'error');
-    }
-  });
-
-  const portal = useAction(async () => {
-    try {
-      const { url } = await api.post<{ url: string }>(`/students/${current.id}/billing-portal`);
-      location.assign(url);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : '開けませんでした', 'error');
-    }
-  });
+  const monthlyPay = useOpen('monthly-payment', 'お支払い画面');
+  const portal = useOpen('billing-portal', 'カードの画面');
   // カードの登録（PY-03）。今月分が未払いなら、その支払いと一緒に登録する
-  const register = useAction(async () => {
-    try {
-      const { url } = await api.post<{ url: string }>(`/students/${current.id}/card-registration`);
-      location.assign(url);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : '開けませんでした', 'error');
-    }
-  });
+  const register = useOpen('card-registration', 'カードの登録画面');
+
   const cardDone = params.get('card') === 'done';
   // 登録の画面から戻ったら、登録の通知が届くまで数秒おきに確かめる
+  const [cardPolls, setCardPolls] = useState(0);
+  const waitingCard = cardDone && !!data?.needsCard && cardPolls < MAX_POLLS;
   useEffect(() => {
-    if (!cardDone || !data?.needsCard) return;
-    const t = setTimeout(reload, 3000);
+    if (!waitingCard) return;
+    const t = setTimeout(() => (setCardPolls((n) => n + 1), reload()), 3000);
     return () => clearTimeout(t);
-  }, [cardDone, data, reload]);
+  }, [waitingCard, data, reload]);
 
   // 決済失敗のメールのリンク（?billing=update）から開いたら、カード管理画面へ（PY-11、MB-04）。
   // カード登録のお願いのメールのリンク（?billing=register）から開いたら、カードの登録へ
   useEffect(() => {
-    if (params.get('billing') === 'update') {
-      setParams({}, { replace: true });
-      void portal.run();
-    }
-    if (params.get('billing') === 'register') {
-      setParams({}, { replace: true });
-      void register.run();
-    }
-    if (params.get('billing') === 'pay') {
-      setParams({}, { replace: true });
-      void monthlyPay.run();
-    }
+    const billing = params.get('billing');
+    const open = billing === 'update' ? portal : billing === 'register' ? register : billing === 'pay' ? monthlyPay : null;
+    if (!open) return;
+    setParams({}, { replace: true });
+    void open.run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <Loadable state={state} reload={reload} skeleton={<HomeSkeleton />}>
-      {(h) => (
-        <div className="stack">
-          <h1 className="visually-hidden">{h.student.name}さんのホーム</h1>
-          {cardDone && (
-            <Notice icon={h.needsCard ? <IconClock /> : <IconCheckCircle />}>
-              {h.needsCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : 'カードを登録しました。翌月1日から毎月自動でお支払いいただきます。'}
-            </Notice>
-          )}
-          {h.needsCard && !cardDone && (
-            <Warning title="カードの登録をお願いします">
-              <div className="stack-sm">
-                <p>月謝はカードの自動払いです。カードを登録すると、翌月1日から毎月自動でお支払いいただきます。{h.payment === 'unpaid' || h.payment === 'failed' ? '今月分のお支払いも、登録と一緒に行います。' : ''}</p>
-                <div>
+      {(h) => {
+        const active = h.student.status !== 'enrolling';
+        const month = fmtMonthShort(h.month);
+        const blocker = h.blocker ?? h.creditBlocker;
+        return (
+          <div className="stack">
+            <h1 className="visually-hidden">{h.student.name}さんのホーム</h1>
+            {cardDone &&
+              (h.needsCard ? (
+                <Notice>{waitingCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。'}</Notice>
+              ) : (
+                <Notice>カードを登録しました。月謝は翌月から、毎月1日に自動で引き落とします。</Notice>
+              ))}
+            {h.needsCard && !cardDone && (
+              <Warning title="カードの登録をお願いします">
+                <div className="stack-sm">
+                  <p>
+                    月謝は翌月から、毎月1日にカードで引き落とします。
+                    {(h.payment === 'unpaid' || h.payment === 'failed') && '今月分のお支払いも、登録と一緒に行います。'}
+                  </p>
                   <Button variant="secondary" onClick={() => void register.run()} pending={register.pending} pendingLabel="登録の画面へ移動しています…">
-                    <IconCard size={18} />
                     カードを登録する
                   </Button>
                 </div>
-              </div>
-            </Warning>
-          )}
-          {checkout === 'done' && h.payment !== 'paid' && h.payment !== 'none' && (
-            <Notice icon={<IconClock />}>
-              お支払いを確認しています。確認できると回数が付きます。この画面のままお待ちください。
-              {h.paymentLinkAvailable && 'コンビニ払いの場合は、店頭でお支払いいただいたあとに回数が付きます。'}
-            </Notice>
-          )}
-          {h.student.status === 'enrolling' ? (
-            <section className="card hero stack">
-              <p className="card-title">はじめに</p>
-              <h2>入会手続き</h2>
-              <p className="secondary">入会セットのお支払いが済むと、レッスンを予約できます。</p>
-              <Link className="btn btn-primary btn-block" to="/enroll">
-                入会手続きへ進む
-              </Link>
-            </section>
-          ) : (
-            <>
-              <section className="card hero" aria-labelledby="remaining-title">
-                <div className="spread">
-                  <h2 className="card-title" id="remaining-title">
-                    {fmtMonthShort(h.month)}の残り回数
-                  </h2>
-                  {h.course && <span className="badge">{h.course.name}</span>}
-                </div>
-                <p className="big-number num">
-                  {h.remaining}
-                  <small>回</small>
-                </p>
-                {h.course && h.course.lessonsPerMonth > 0 && (
-                  <div className="meter" aria-hidden="true">
-                    <span style={{ width: `${Math.min(100, (h.remaining / h.course.lessonsPerMonth) * 100)}%` }} />
-                  </div>
-                )}
-                {h.carried > 0 && (
-                  <p className="small muted hero-foot">
-                    うち先月からの分 {h.carried}回（{fmtMonthShort(h.month)}末まで使えます）
-                  </p>
-                )}
-                {h.nextMonth.remaining > 0 && (
-                  <p className="small muted hero-foot">
-                    {fmtMonthShort(h.nextMonth.month)}分: あと{h.nextMonth.remaining}回予約できます
-                  </p>
-                )}
-              </section>
-              {h.blocker ? (
-                <>
-                  <Warning title={h.blocker} />
-                  <Button block disabled>
-                    予約する
-                  </Button>
-                </>
-              ) : (
-                <Link className="btn btn-primary btn-block" to="/book">
-                  予約する
-                </Link>
-              )}
-              <div className="panel">
-                <section className="panel-body" aria-labelledby="next-title">
-                  <h2 className="card-title" id="next-title">
-                    次の予約
-                  </h2>
-                  {h.nextReservation ? (
-                    <Link className="list-row next-lesson" to="/reservations">
-                      <DateTile at={h.nextReservation.startsAt} />
-                      <span className="list-row-main">
-                        <span className="list-title">
-                          {fmtDate(h.nextReservation.startsAt)} {fmtTimeRange(h.nextReservation.startsAt, h.nextReservation.endsAt)}
-                        </span>
-                        <span className="list-meta">
-                          {h.nextReservation.teacherName}・{h.nextReservation.lessonTypeName}
-                          {h.nextReservation.online && <span className="badge" style={{ marginLeft: 8 }}>オンライン</span>}
-                          {h.nextReservation.status === 'pending' && <span className="badge" style={{ marginLeft: 8 }}>仮予約</span>}
-                        </span>
-                      </span>
-                      <IconChevronRight className="muted" />
-                    </Link>
+              </Warning>
+            )}
+            {unconfirmed && (
+              <Notice>
+                {waitingPayment
+                  ? 'お支払いを確認しています。確認できると回数が付きます。この画面のままお待ちください。'
+                  : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。もう一度お支払いいただく必要はありません。'}
+                {h.paymentLinkAvailable && 'コンビニ払いの場合は、店頭でお支払いいただいたあとに回数が付きます。'}
+              </Notice>
+            )}
+            {!active ? (
+              // 支払いの確認を待つ間は、入会手続きへのリンクを出さない（二重のお支払いを防ぐ）
+              checkout !== 'done' && (
+                <section className="stack page-narrow">
+                  <h2>あと少しで予約できます</h2>
+                  <p>入会手続きで最初の月のお支払いが済むと、レッスンを予約できます。</p>
+                  <Link className="btn btn-primary btn-block" to="/enroll">
+                    入会手続きへ進む
+                  </Link>
+                </section>
+              )
+            ) : (
+              <div className="home-cols">
+                <div className="stack">
+                  <LessonSheet key={h.student.id} h={h} />
+                  {blocker ? (
+                    <>
+                      {h.blocker ? <Warning title={h.blocker} /> : <p>{blocker}</p>}
+                      <Button block disabled>
+                        予約する
+                      </Button>
+                    </>
                   ) : (
-                    <p className="secondary">予約はまだありません</p>
+                    <Link className="btn btn-primary btn-block" to="/book">
+                      予約する
+                    </Link>
                   )}
-                </section>
-                <section className="panel-body panel-divider" aria-labelledby="pay-title">
-                  <h2 className="card-title" id="pay-title">
-                    お支払い状況（{fmtMonthShort(h.month)}）
-                  </h2>
-                  <div className="spread">
-                    <p>
-                      <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge badge-strong' : 'badge badge-dot'}>{PAYMENT_LABEL[h.payment]}</span>
-                    </p>
-                    {h.paymentLinkAvailable ? (
-                      <Button variant={h.payment === 'failed' ? 'primary' : 'secondary'} onClick={() => void monthlyPay.run()} pending={monthlyPay.pending} pendingLabel="開いています…">
-                        お支払い画面を開く
-                      </Button>
-                    ) : h.cardPaymentDue && !h.needsCard ? (
-                      <Button variant={h.payment === 'failed' ? 'primary' : 'secondary'} onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
-                        <IconCard size={18} />
-                        今月分をカードで払う
-                      </Button>
-                    ) : (h.payment === 'failed' || h.autopay) && !h.needsCard && (
-                      <Button variant={h.payment === 'failed' ? 'primary' : 'quiet'} onClick={() => void portal.run()} pending={portal.pending}>
-                        <IconCard size={18} />
-                        カードを変更する
-                      </Button>
-                    )}
+                  {h.student.scheduledStatus && h.student.scheduledStatusAt && (
+                    <Notice>
+                      {fmtDate(h.student.scheduledStatusAt)}から{h.student.scheduledStatus === 'suspended' ? '休会' : '退会'}となります。
+                    </Notice>
+                  )}
+                </div>
+                <div className="stack-lg">
+                  <div className="rows">
+                    <Row id="next-title" title="次の予約">
+                      {h.nextReservation ? (
+                        <>
+                          <p className="rows-value num">
+                            <Link to="/reservations">
+                              <span className="nowrap">{fmtDate(h.nextReservation.startsAt)}</span>
+                              <span className="nowrap">{fmtTimeRange(h.nextReservation.startsAt, h.nextReservation.endsAt)}</span>
+                            </Link>
+                          </p>
+                          <p className="rows-sub">
+                            {h.nextReservation.teacherName}・{h.nextReservation.lessonTypeName}
+                          </p>
+                          {h.nextReservation.status === 'pending' && (
+                            <p className="rows-sub">
+                              <span className="badge-strong">仮予約</span> 教室の確認後に確定します
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p>予約はまだありません</p>
+                      )}
+                    </Row>
+                    <Row id="pay-title" title="お支払い">
+                      <p className="rows-value">
+                        <span className="nowrap">{month}分</span>{' '}
+                        <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge-strong' : undefined}>{PAYMENT_LABEL[h.payment]}</span>
+                      </p>
+                      {h.autopay && <p className="rows-sub">毎月1日にカードから引き落とし</p>}
+                      {h.paymentLinkAvailable ? (
+                        <Button variant="secondary" onClick={() => void monthlyPay.run()} pending={monthlyPay.pending} pendingLabel="開いています…">
+                          お支払い画面を開く
+                        </Button>
+                      ) : h.cardPaymentDue && !h.needsCard ? (
+                        <Button variant="secondary" onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
+                          今月分をカードで払う
+                        </Button>
+                      ) : h.payment === 'failed' && !h.needsCard ? (
+                        <Button variant="secondary" onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
+                          カードを変更する
+                        </Button>
+                      ) : (
+                        h.autopay &&
+                        !h.needsCard && (
+                          <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
+                            {portal.pending ? '開いています…' : 'カードを変更する'}
+                          </button>
+                        )
+                      )}
+                    </Row>
                   </div>
-                  {h.autopay && <p className="small muted">毎月1日に自動でお支払いします</p>}
-                </section>
+                  <HomeTeachers studentId={current.id} />
+                  {/* ホーム画面への追加の案内は、入会して在籍中になってから（PW-03、MB-06） */}
+                  {h.student.status === 'active' && <AddToHomeGuide />}
+                  {h.student.status === 'active' && <p className="small muted">退会・休会をご希望の方は、教室にご連絡ください。</p>}
+                </div>
               </div>
-              <HomeTeachers studentId={current.id} />
-              {h.student.scheduledStatus && h.student.scheduledStatusAt && (
-                <Notice>
-                  {fmtDate(h.student.scheduledStatusAt)}から{h.student.scheduledStatus === 'suspended' ? '休会' : '退会'}となります。
-                </Notice>
-              )}
-            </>
-          )}
-          {/* ホーム画面への追加の案内は、入会して在籍中になってから（PW-03、MB-06） */}
-          {h.student.status === 'active' && <AddToHomeGuide />}
-          <p className="small muted center">解約・休会は教室にご連絡ください。</p>
-        </div>
-      )}
+            )}
+          </div>
+        );
+      }}
     </Loadable>
   );
 }
@@ -278,23 +356,22 @@ function HomeTeachers({ studentId }: { studentId: string }) {
   if (state.kind === 'error') return null;
   if (!data) {
     return (
-      <section className="stack-sm" aria-hidden="true" style={{ visibility: state.kind === 'idle' ? 'hidden' : 'visible' }}>
-        <p className="section-label">担当の講師</p>
-        <div className="skeleton" style={{ height: 88 }} />
-      </section>
+      <div aria-hidden="true" style={{ visibility: state.kind === 'idle' ? 'hidden' : 'visible' }}>
+        <div className="skeleton" style={{ height: 124 }} />
+      </div>
     );
   }
   if (data.length === 0) return null;
   return (
-    <section className="stack-sm" aria-labelledby="home-teachers">
-      <h2 className="section-label" id="home-teachers">
+    <section aria-labelledby="home-teachers">
+      <h2 className="section-title" id="home-teachers">
         担当の講師
       </h2>
       {data.map((t) => (
-        <TeacherCard key={t.teacherId} teacher={t} compact>
-          <Link to="/teachers" className="small">
-            {t.name}先生へのレビューを書く
-          </Link>
+        <TeacherCard key={t.teacherId} teacher={t} heading="h3">
+          <p>
+            <Link to="/teachers">講師のページでレビューを書く</Link>
+          </p>
         </TeacherCard>
       ))}
     </section>

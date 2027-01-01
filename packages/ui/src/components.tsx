@@ -48,54 +48,72 @@ export function Button({ variant = 'primary', block, pending, pendingLabel = '�
 
 // --- 入力欄（UI-16、UI-17、UI-19） ------------------------------------------
 
-type FieldShell = { label: string; hint?: string; error?: string | undefined };
+type FieldShell = {
+  label: string;
+  /** 欄の下に出す補足 */
+  hint?: ReactNode;
+  error?: string | undefined;
+  /** 書かなくてもよい欄に「任意」と付ける */
+  optional?: boolean;
+  /** 欄の右に置く単位（「回」「時間前まで」など） */
+  unit?: string;
+};
 
-function Shell({ id, label, hint, error, children }: FieldShell & { id: string; children: ReactNode }) {
+function Shell({ id, label, hint, error, optional, unit, children }: FieldShell & { id: string; children: ReactNode }) {
   return (
     <div className="field">
       <label className="field-label" htmlFor={id}>
         {label}
+        {optional && <span className="field-optional">任意</span>}
       </label>
+      {unit ? (
+        <span className="input-unit">
+          {children}
+          <span>{unit}</span>
+        </span>
+      ) : (
+        children
+      )}
+      {error && (
+        <span className="field-error" id={`${id}-error`} role="alert">
+          <IconAlert size={18} />
+          {error}
+        </span>
+      )}
       {hint && (
         <span className="field-hint" id={`${id}-hint`}>
           {hint}
-        </span>
-      )}
-      {children}
-      {error && (
-        <span className="field-error" id={`${id}-error`} role="alert">
-          {error}
         </span>
       )}
     </div>
   );
 }
 
-const described = (id: string, hint?: string, error?: string) =>
+const described = (id: string, hint?: ReactNode, error?: string) =>
   [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
 
-export function TextField({ label, hint, error, ...rest }: FieldShell & InputHTMLAttributes<HTMLInputElement>) {
+export function TextField({ label, hint, error, optional, unit, ...rest }: FieldShell & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
   return (
-    <Shell id={id} label={label} hint={hint} error={error}>
-      <input id={id} className="input" aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest} />
+    <Shell id={id} label={label} hint={hint} error={error} optional={optional} unit={unit}>
+      <input id={id} className={unit ? 'input input-short' : 'input'} aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest} />
     </Shell>
   );
 }
 
-export function TextArea({ label, hint, error, ...rest }: FieldShell & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function TextArea({ label, hint, error, optional, unit, ...rest }: FieldShell & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const id = useId();
   return (
-    <Shell id={id} label={label} hint={hint} error={error}>
+    <Shell id={id} label={label} hint={hint} error={error} optional={optional} unit={unit}>
       <textarea id={id} className="textarea" aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest} />
     </Shell>
   );
 }
 
-export function Select({ label, hint, error, children, ...rest }: FieldShell & SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ label, hint, error, optional, unit, children, ...rest }: FieldShell & SelectHTMLAttributes<HTMLSelectElement>) {
   const id = useId();
   return (
-    <Shell id={id} label={label} hint={hint} error={error}>
+    <Shell id={id} label={label} hint={hint} error={error} optional={optional} unit={unit}>
       <select id={id} className="select" aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest}>
         {children}
       </select>
@@ -103,7 +121,7 @@ export function Select({ label, hint, error, children, ...rest }: FieldShell & S
   );
 }
 
-export function Checkbox({ label, ...rest }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+export function Checkbox({ label, ...rest }: { label: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="checkbox">
       <input type="checkbox" {...rest} />
@@ -159,9 +177,8 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
         <IconAlert />
       </span>
       <div className="notice-body stack-sm">
-        <p>
-          <strong>{message === '読み込めませんでした' ? message : `読み込めませんでした（${message}）`}</strong>
-        </p>
+        <p>読み込めませんでした</p>
+        {message !== '読み込めませんでした' && <p>{message}</p>}
         <div>
           <Button variant="secondary" onClick={onRetry}>
             再読み込み
@@ -173,13 +190,10 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 }
 
 /** 0件のときは空白にせず、理由と次の操作を出す（UI-12） */
-export function Empty({ message, text, action, icon }: { message: string; text?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
+export function Empty({ message, text, action }: { message: string; text?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
-      <span className="empty-icon" aria-hidden="true">
-        {icon ?? <IconInbox />}
-      </span>
-      <p className="empty-title">{message}</p>
+      <p>{message}</p>
       {text && <p className="empty-text">{text}</p>}
       {action}
     </div>
@@ -270,20 +284,27 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      scroll.current?.scrollTo(0, 0);
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (
     <dialog ref={ref} className="dialog" aria-labelledby={titleId} onCancel={(e) => (e.preventDefault(), !pending && onCancel())}>
       <div className="dialog-body">
-        <h2 id={titleId}>{title}</h2>
-        {children}
+        {/* 中身が長いときは、ここだけを送る。下のボタンはいつも見える */}
+        <div className="dialog-scroll" ref={scroll}>
+          <h2 id={titleId}>{title}</h2>
+          {children}
+        </div>
         <div className="dialog-actions">
-          <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          <Button variant="quiet" onClick={onCancel} disabled={pending}>
             {cancelLabel}
           </Button>
           <Button onClick={onConfirm} pending={pending} disabled={confirmDisabled}>
@@ -379,22 +400,30 @@ export function Panel({
   );
 }
 
-/** 2〜4個から1つを選ぶ切り替え */
+/** いくつかから1つを選ぶ切り替え。3つ以上や名前の長いもの（講師・お子さま）は many で折り返す */
 export function Segmented<T extends string>({
   label,
   value,
   options,
   onChange,
+  full,
+  many,
+  disabled,
 }: {
   label: string;
   value: T;
-  options: readonly (readonly [T, string])[];
+  options: readonly (readonly [T, string, string?])[];
   onChange: (v: T) => void;
+  /** 横幅いっぱいに広げる */
+  full?: boolean;
+  many?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <div className="segmented" role="group" aria-label={label}>
-      {options.map(([k, text]) => (
-        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>
+    <div className={['segmented', full ? 'full' : '', many ? 'many' : ''].join(' ').trim()} role="group" aria-label={label}>
+      {options.map(([k, text, image]) => (
+        <button key={k} type="button" aria-pressed={value === k} disabled={disabled} onClick={() => onChange(k)}>
+          {image && <img src={image} alt="" />}
           {text}
         </button>
       ))}
@@ -402,29 +431,25 @@ export function Segmented<T extends string>({
   );
 }
 
-/** 数字を大きく見せる枠（ダッシュボード） */
-export function Stat({ label, value, unit, hint }: { label: string; value: ReactNode; unit?: string; hint?: ReactNode }) {
+/** 左に見出しのマス、右に値を置く1行（.rows の中で使う） */
+export function Row({ id, title, children }: { id: string; title: ReactNode; children: ReactNode }) {
   return (
-    <>
-      <p className="stat-label">{label}</p>
-      <p className="stat-value num">
-        {value}
-        {unit && <small>{unit}</small>}
-      </p>
-      {hint && <p className="small muted">{hint}</p>}
-    </>
+    <section aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <div>{children}</div>
+    </section>
   );
 }
 
-/** カレンダーの1日の形の日付（読み上げは隣の文字で伝える） */
-export function DateTile({ at }: { at: Date | string }) {
+/** 一覧の左に置く日付のマス。今年でなければ年も出す */
+export function DayCell({ at, as: As = 'p' }: { at: Date | string; as?: 'p' | 'h2' | 'h3' }) {
   const p = dateParts(at);
   return (
-    <span className="date-tile" aria-hidden="true">
-      <span className="date-tile-month">{p.month}月</span>
-      <span className="date-tile-day">{p.day}</span>
-      <span className="date-tile-weekday">{p.weekday}</span>
-    </span>
+    <As className="day-cell">
+      {p.otherYear && <span className="num">{p.year}年<br /></span>}
+      {p.month}月<strong>{p.day}</strong>
+      {p.weekday}
+    </As>
   );
 }
 

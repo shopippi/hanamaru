@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, ConfirmDialog, IconPlus, TextArea, fieldErrors, fmtDateTime, useAction, useToast } from '@hanamaru/ui';
+import { Button, ConfirmDialog, TextArea, fieldErrors, fmtDateTime, useAction, useToast } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 講師へのレビュー（RV-01〜03）。何件でも書け、自分のレビューは小さくまとめて出し、押すと全文を開く
@@ -50,7 +50,7 @@ function Editor({
       <p className="counter num" aria-live="polite">
         {text.trim().length} / {maxLength}文字
       </p>
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
+      <div className="row end">
         <Button variant="quiet" onClick={onCancel} disabled={pending}>
           やめる
         </Button>
@@ -70,7 +70,7 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
   const save = useAction(async (body: string) => {
     try {
       await api.patch(`/students/${studentId}/reviews/${review.id}`, { body });
-      toast('レビューを直しました');
+      toast('レビューを更新しました');
       setEditing(false);
       onChanged();
     } catch (e) {
@@ -80,18 +80,18 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
   const remove = useAction(async () => {
     try {
       await api.del(`/students/${studentId}/reviews/${review.id}`);
-      toast('レビューを消しました');
+      toast('レビューを削除しました');
       setConfirming(false);
       onChanged();
     } catch (e) {
       setConfirming(false);
-      toast(e instanceof Error ? e.message : '消せませんでした', 'error');
+      toast(e instanceof Error ? e.message : '削除できませんでした', 'error');
     }
   });
   if (editing) {
     return (
       <li className="review-item">
-        <div className="panel-body">
+        <div>
           <Editor
             initial={review.body}
             maxLength={maxLength}
@@ -111,7 +111,7 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
         <summary>
           <span className="review-meta">
             <span className="num">{fmtDateTime(review.createdAt)}</span>
-            {review.edited && <span className="badge badge-muted">編集済み</span>}
+            {review.edited && '編集済み'}
           </span>
           <span className="review-preview">{review.body}</span>
           <span className="review-more">
@@ -121,27 +121,27 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
         </summary>
         <p className="review-full">{review.body}</p>
         <div className="review-actions">
-          <Button variant="quiet" onClick={() => setEditing(true)}>
+          <button type="button" className="link-btn" onClick={() => setEditing(true)}>
             編集
-          </Button>
-          <Button variant="quiet" onClick={() => setConfirming(true)}>
+          </button>
+          <button type="button" className="link-btn" onClick={() => setConfirming(true)}>
             削除
-          </Button>
+          </button>
         </div>
       </details>
       <ConfirmDialog
         open={confirming}
-        title="このレビューを消しますか"
-        confirmLabel="消す"
-        cancelLabel="消さない"
+        title="このレビューを削除しますか"
+        confirmLabel="削除する"
+        cancelLabel="削除しない"
         pending={remove.pending}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void remove.run()}
       >
-        <p className="review-full" style={{ padding: 0 }}>
+        <p className="review-full">
           {review.body}
         </p>
-        <p className="small muted">消したレビューは元に戻せません。</p>
+        <p className="small muted">削除したレビューは元に戻せません。</p>
       </ConfirmDialog>
     </li>
   );
@@ -178,10 +178,9 @@ export function TeacherReviews({
   return (
     <section className="stack-sm" aria-label={`${teacherName}へのレビュー`}>
       <div className="spread">
-        <h3 className="card-title">レビュー</h3>
+        <h3>レビュー</h3>
         {!writing && (
           <Button variant="secondary" onClick={() => setWriting(true)}>
-            <IconPlus size={18} />
             レビューを書く
           </Button>
         )}
@@ -199,15 +198,15 @@ export function TeacherReviews({
       )}
       {mine.length > 0 ? (
         <>
-          <p className="small muted">あなたのレビュー（{mine.length}件）。先生だけが読めます。</p>
-          <ul className="review-list">
+          <p className="small muted">書いたレビュー（{mine.length}件）。読めるのは先生だけです。</p>
+          <ul className="list">
             {mine.map((r) => (
               <ReviewItem key={r.id} review={r} studentId={studentId} maxLength={data.maxLength} onChanged={onChanged} />
             ))}
           </ul>
         </>
       ) : (
-        !writing && <p className="small muted">レッスンの感想を先生に届けられます。書いたレビューは先生だけが読めます。</p>
+        !writing && <p className="small muted">レッスンの感想を先生に届けられます。読めるのは先生だけです。</p>
       )}
     </section>
   );

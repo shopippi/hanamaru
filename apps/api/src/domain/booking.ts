@@ -11,7 +11,7 @@ import {
   teachers,
   trialRequests,
 } from '../db/schema.js';
-import { addDays, dateOf, DAY_MS, HOUR_MS, jst, monthOf, startOfMonth, weekdayOf, type DateStr, type Month } from '../lib/time.js';
+import { addDays, addMonths, dateOf, DAY_MS, HOUR_MS, jst, monthOf, startOfMonth, weekdayOf, type DateStr, type Month } from '../lib/time.js';
 import {
   adminRecipients,
   assertAdmin,
@@ -87,6 +87,27 @@ export async function studentBlocker(db: Db, student: Student, now: Date, settin
   return null;
 }
 
+/** 休会・退会が決まっている生徒の、その日以降。この日からは予約できない */
+const stopsAt = (s: Student): Date | null =>
+  s.scheduledStatusAt && (s.scheduledStatus === 'suspended' || s.scheduledStatus === 'withdrawn') ? s.scheduledStatusAt : null;
+
+const usedUp = (month: Month, now: Date) => (month === monthOf(now) ? '今月の回数を使い切りました' : `${monthLabel(month)}の回数を使い切りました`);
+
+/**
+ * 予約を公開している月ごとの残り回数と、回数がなくて予約できない理由（RS-02）。
+ * 画面はこれを見て、使い切った月の枠を押せなくする。すべての月が 0 回なら、予約ボタンごと押せなくする（creditBlocker）
+ */
+export async function bookableMonths(db: Db, student: Student, now: Date, settings: Settings) {
+  const last = monthOf(new Date(now.getTime() + settings.publishWeeks * 7 * DAY_MS));
+  const months: { month: Month; remaining: number; blocker: string | null }[] = [];
+  for (let m = monthOf(now); m <= last; m = addMonths(m, 1)) {
+    const remaining = Math.max(0, await availableCredits(db, student, m, now));
+    months.push({ month: m, remaining, blocker: remaining > 0 ? null : usedUp(m, now) });
+  }
+  const open = months.some((m) => m.remaining > 0);
+  return { months, creditBlocker: open ? null : usedUp(months[0]!.month, now) };
+}
+
 /** 生徒が startsAt の枠を予約できない理由。予約できるなら null */
 export async function studentBookingBlocker(
   db: Db,
@@ -97,14 +118,10 @@ export async function studentBookingBlocker(
 ): Promise<string | null> {
   const blocker = await studentBlocker(db, student, now, settings);
   if (blocker) return blocker;
-  if (
-    student.scheduledStatus &&
-    student.scheduledStatusAt &&
-    (student.scheduledStatus === 'suspended' || student.scheduledStatus === 'withdrawn') &&
-    startsAt >= student.scheduledStatusAt
-  ) {
+  const stop = stopsAt(student);
+  if (stop && startsAt >= stop) {
     const label = student.scheduledStatus === 'suspended' ? '休会' : '退会';
-    return `${monthLabel(monthOf(student.scheduledStatusAt))}から${label}のため、この日は予約できません`;
+    return `${monthLabel(monthOf(stop))}から${label}のため、この日は予約できません`;
   }
   if (startsAt.getTime() - now.getTime() < settings.reserveDeadlineHours * HOUR_MS) {
     return `予約の締切（レッスンの${settings.reserveDeadlineHours}時間前）を過ぎています`;
@@ -114,7 +131,7 @@ export async function studentBookingBlocker(
   }
   const month = monthOf(startsAt);
   if ((await availableCredits(db, student, month, now)) <= 0) {
-    return month === monthOf(now) ? '今月の回数を使い切りました' : `${monthLabel(month)}の回数を使い切りました`;
+    return usedUp(month, now);
   }
   return null;
 }
@@ -377,6 +394,9 @@ export async function cancelAsStudent(ctx: Ctx, actor: Actor, reservationId: str
   return result;
 }
 
+/** 変更の締切（RS-04） */
+const changeDeadlineOf = (settings: Settings, startsAt: Date) => new Date(startsAt.getTime() - settings.changeDeadlineHours * HOUR_MS);
+
 /** 生徒の日時変更。変更の締切より前だけ受け付け、回数は新しい予約へ移す（RS-04） */
 export async function changeAsStudent(
   ctx: Ctx,
@@ -388,7 +408,7 @@ export async function changeAsStudent(
   const now = ctx.now();
   if (r.status === 'cancelled') throw conflict('この予約はすでに取り消されています');
   const settings = await getSettings(ctx.db);
-  if (now.getTime() > r.startsAt.getTime() - settings.changeDeadlineHours * HOUR_MS) {
+  if (now > changeDeadlineOf(settings, r.startsAt)) {
     throw ruleViolation(`変更の締切（レッスンの${settings.changeDeadlineHours}時間前）を過ぎています`);
   }
   const student = await loadStudent(ctx.db, r.studentId!);
@@ -424,7 +444,20 @@ export async function slotsForStudent(
   const end = to > dateOf(latest) ? dateOf(latest) : to;
   if (start > end) return [];
   const slots = await listSlots(ctx.db, { teacherIds: [teacherId], from: start, to: end, forTrial: false });
-  return slots.filter((s) => s.booked < s.capacity && s.startsAt >= earliest && s.startsAt <= latest);
+  const stop = stopsAt(student);
+  return slots.filter((s) => s.booked < s.capacity && s.startsAt >= earliest && s.startsAt <= latest && !(stop && s.startsAt >= stop));
+}
+
+/**
+ * 出席票に付ける印。受講は「終わった、取り消していない、欠席でない」予約。
+ * 締切後のキャンセルと欠席は回数を使ったまま（RS-05）なので、印を残す。回数を戻した取り消しは印なし
+ */
+export type LessonMark = 'booked' | 'pending' | 'now' | 'attended' | 'absent' | 'late_cancel';
+function lessonMark(r: Pick<Reservation, 'status' | 'cancelKind' | 'attendance' | 'startsAt' | 'endsAt'>, now: Date): LessonMark | null {
+  if (r.status === 'cancelled') return r.cancelKind === 'student_late' ? 'late_cancel' : null;
+  if (r.startsAt > now) return r.status === 'pending' ? 'pending' : 'booked';
+  if (r.attendance === 'no_show') return 'absent';
+  return r.endsAt > now ? 'now' : 'attended';
 }
 
 /** 生徒の予約一覧（レッスン記録は含めない: SR-05） */
@@ -432,7 +465,7 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
   const student = await studentForActor(ctx.db, actor, studentId);
   const conds = [eq(reservations.studentId, student.id)];
   if (opts.from) conds.push(gte(reservations.endsAt, opts.from));
-  return ctx.db
+  const rows = await ctx.db
     .select({
       id: reservations.id,
       teacherId: reservations.teacherId,
@@ -450,6 +483,20 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
     .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
     .where(and(...conds))
     .orderBy(asc(reservations.startsAt));
+  const now = ctx.now();
+  const settings = await getSettings(ctx.db);
+  return rows.map((r) => {
+    const upcoming = r.status !== 'cancelled' && r.startsAt > now;
+    const changeDeadline = changeDeadlineOf(settings, r.startsAt);
+    return {
+      ...r,
+      mark: lessonMark(r, now),
+      /** 生徒が自分で日時を変えられる・取り消せるか。画面はこれを見てボタンを出す */
+      canChange: upcoming && now <= changeDeadline,
+      canCancel: upcoming,
+      changeDeadline,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

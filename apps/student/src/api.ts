@@ -35,7 +35,20 @@ export interface Home {
   paymentLinkAvailable: boolean;
   course: { name: string; lessonsPerMonth: number } | null;
   blocker: string | null;
+  /** 回数を使い切っていて予約できない理由（RS-02）。日時の変更は止めない */
+  creditBlocker: string | null;
+  /** 予約を公開している月ごとの残り回数 */
+  months: { month: string; remaining: number; blocker: string | null }[];
+  /** 予約を公開している最後の日（'YYYY-MM-DD'） */
+  publishUntil: string;
+  /** 今月の、回数を使ったレッスン（出席票のマス） */
+  lessons: { id: string; startsAt: string; mark: LessonMark }[];
+  /** キャンセルの締切の言い方（「レッスンの前日20時まで」など） */
+  cancelDeadline: string;
 }
+
+/** 出席票の印。受講になったら花丸を付ける */
+export type LessonMark = 'booked' | 'pending' | 'now' | 'attended' | 'absent' | 'late_cancel';
 
 export interface TeacherProfile {
   teacherId: string;
@@ -64,6 +77,10 @@ export interface Reservation {
   status: 'pending' | 'confirmed' | 'cancelled';
   cancelKind: string | null;
   attendance: string;
+  mark: LessonMark | null;
+  canChange: boolean;
+  canCancel: boolean;
+  changeDeadline: string;
 }
 
 export interface LessonType {

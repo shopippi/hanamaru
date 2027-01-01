@@ -90,3 +90,8 @@ export function useOnline(): boolean {
   }, []);
   return online;
 }
+
+/** 入力に誤りがあるとき、最初の誤りの欄へ移る（長い画面で、どこが誤りか探さなくてよいように） */
+export function focusFirstError(): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()));
+}

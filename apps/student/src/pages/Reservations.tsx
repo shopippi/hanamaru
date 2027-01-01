@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ConfirmDialog,
-  DateTile,
+  DayCell,
   Empty,
-  IconCalendar,
   Loadable,
+  LogoMark,
   Skeleton,
   Warning,
   fmtDate,
@@ -29,26 +29,65 @@ interface Preview {
 }
 
 const CANCEL_LABEL: Record<string, string> = {
-  student: 'キャンセル済み',
-  student_late: 'キャンセル済み（締切後）',
+  student: 'キャンセル',
+  student_late: 'キャンセル（締切後）',
   teacher: '講師の都合で中止',
   school: '休講',
-  admin: '教室で取消',
-  rejected: '予約できませんでした',
-  unpaid: 'お支払い未確認のため取消',
-  rescheduled: '日時を変更',
+  admin: '教室でキャンセル',
+  rejected: '承認されませんでした',
+  unpaid: '未払いのためキャンセル',
+  rescheduled: '日時変更済み',
 };
+
+/** これまでの予約を一度に出す数。多いときは「もっと見る」で足す */
+const PAGE = 20;
 
 function ListSkeleton() {
   return (
-    <div className="stack">
-      {[0, 1].map((i) => (
-        <div key={i} className="card">
-          <Skeleton lines={2} />
-          <div className="skeleton" style={{ height: 44, marginTop: 12 }} />
+    <div className="days" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="day">
+          <div className="day-cell" style={{ minHeight: 92 }} />
+          <div className="day-body">
+            <Skeleton lines={2} />
+          </div>
         </div>
       ))}
     </div>
+  );
+}
+
+function PastList({ past }: { past: Reservation[] }) {
+  const [count, setCount] = useState(PAGE);
+  return (
+    <details className="history">
+      <summary>これまでの予約（{past.length}件）</summary>
+      <ul className="list">
+        {past.slice(0, count).map((r) => (
+          <li key={r.id} className="list-row">
+            <span className="list-row-main">
+              <span className="num">{fmtDateTime(r.startsAt)}</span>
+              <span className="list-meta">
+                {r.teacherName}・{r.lessonTypeName}
+              </span>
+            </span>
+            {r.mark === 'attended' ? (
+              <span className="history-done">
+                <LogoMark className="history-mark" />
+                受講
+              </span>
+            ) : (
+              <span className="small muted">{r.status === 'cancelled' ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席'}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {past.length > count && (
+        <button type="button" className="link-btn" onClick={() => setCount((n) => n + PAGE)}>
+          もっと見る
+        </button>
+      )}
+    </details>
   );
 }
 
@@ -63,7 +102,7 @@ export function Reservations() {
     try {
       setPreview(await api.get<Preview>(`/reservations/${id}/cancel-preview`));
     } catch (e) {
-      toast(e instanceof Error ? e.message : '開けませんでした', 'error');
+      toast(e instanceof Error ? e.message : 'キャンセルの内容を確認できませんでした。もう一度お試しください', 'error');
     }
   });
   const cancel = useAction(async (id: string) => {
@@ -75,93 +114,76 @@ export function Reservations() {
     } catch (e) {
       setPreview(null);
       toast(e instanceof Error ? e.message : 'キャンセルできませんでした', 'error');
+      reload();
     }
   });
 
-  const now = Date.now();
   return (
-    <div className="stack">
+    <div className="stack page-narrow">
       <h1>予約一覧</h1>
       <Loadable state={state} reload={reload} skeleton={<ListSkeleton />}>
         {(list) => {
-          const upcoming = list.filter((r) => r.status !== 'cancelled' && new Date(r.endsAt).getTime() >= now);
+          const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now');
           const past = list.filter((r) => !upcoming.includes(r)).reverse();
           return (
             <div className="stack-lg">
               {upcoming.length === 0 ? (
+                // 入会前・休会中に予約のボタンを出すかは、予約の画面に任せる（理由はそこで出る）
                 <Empty
-                  icon={<IconCalendar />}
                   message="予約はまだありません"
-                  text="空いている日時から、レッスンを予約できます。"
                   action={
-                    <Link className="btn btn-primary" to="/book">
-                      予約する
-                    </Link>
+                    current.status === 'enrolling' ? (
+                      <Link className="btn btn-secondary" to="/enroll">
+                        入会手続きへ進む
+                      </Link>
+                    ) : (
+                      current.status === 'active' && (
+                        <Link className="btn btn-primary" to="/book">
+                          予約する
+                        </Link>
+                      )
+                    )
                   }
                 />
               ) : (
-                <section className="stack" aria-labelledby="upcoming-title">
-                  <h2 className="section-label" id="upcoming-title">
-                    これからの予約<span className="num">（{upcoming.length}件）</span>
-                  </h2>
-                  <ul className="stack reservation-list">
-                    {upcoming.map((r) => (
-                      <li key={r.id} className="card reservation">
-                        <div className="list-row">
-                          <DateTile at={r.startsAt} />
-                          <div className="list-row-main">
-                            <p className="reservation-time num">
-                              {fmtDate(r.startsAt)} {fmtTimeRange(r.startsAt, r.endsAt)}
-                            </p>
-                            <p className="list-meta">
-                              {r.teacherName}・{r.lessonTypeName}
-                              {r.online && <span className="badge" style={{ marginLeft: 8 }}>オンライン</span>}
-                            </p>
+                <ul className="days">
+                  {upcoming.map((r) => (
+                    <li key={r.id} className="day">
+                      <DayCell at={r.startsAt} />
+                      <div className="day-body">
+                        <p className="reservation-time num">
+                          {fmtTimeRange(r.startsAt, r.endsAt)} {r.mark === 'pending' && <span className="badge-strong">仮予約</span>}
+                          {r.mark === 'now' && <span className="badge-strong">レッスン中</span>}
+                        </p>
+                        <p className="list-meta">
+                          {r.teacherName}・{r.lessonTypeName}
+                        </p>
+                        {r.canCancel && (
+                          <div className="reservation-actions">
+                            {r.canChange ? (
+                              <Link className="link-btn" to={`/book?change=${r.id}`} aria-disabled={!online || undefined} onClick={(e) => !online && e.preventDefault()}>
+                                日時を変更
+                              </Link>
+                            ) : (
+                              <span className="link-btn is-closed">日時の変更は締め切りました</span>
+                            )}
+                            <button
+                              type="button"
+                              className="link-btn"
+                              disabled={!online || openCancel.pending}
+                              onClick={() => void openCancel.run(r.id)}
+                              aria-label={`${fmtDate(r.startsAt)}の予約をキャンセル`}
+                            >
+                              キャンセル
+                            </button>
                           </div>
-                          {r.status === 'pending' && <span className="badge badge-strong">仮予約</span>}
-                        </div>
-                        <div className="reservation-actions">
-                          <Link
-                            className="btn btn-secondary"
-                            to={`/book?change=${r.id}`}
-                            aria-disabled={!online || undefined}
-                            onClick={(e) => !online && e.preventDefault()}
-                          >
-                            日時を変更
-                          </Link>
-                          <button
-                            type="button"
-                            className="btn btn-ghost"
-                            disabled={!online || openCancel.pending}
-                            onClick={() => void openCancel.run(r.id)}
-                            aria-label={`${fmtDate(r.startsAt)}の予約をキャンセル`}
-                          >
-                            キャンセル
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
-              {past.length > 0 && (
-                <details className="panel history">
-                  <summary>これまでの予約（{past.length}件）</summary>
-                  <ul className="list">
-                    {past.map((r) => (
-                      <li key={r.id} className="list-row">
-                        <span className="list-row-main">
-                          <span className="num">{fmtDateTime(r.startsAt)}</span>
-                          <span className="list-meta">{r.teacherName}</span>
-                        </span>
-                        <span className={r.status === 'cancelled' ? 'badge badge-muted' : 'badge'}>
-                          {r.status === 'cancelled' ? CANCEL_LABEL[r.cancelKind ?? ''] ?? '取消' : r.attendance === 'no_show' ? '欠席' : '受講'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
+              {past.length > 0 && <PastList past={past} />}
             </div>
           );
         }}
@@ -185,15 +207,13 @@ export function Reservations() {
               </div>
               <div>
                 <dt>締切</dt>
-                <dd className="num">{fmtDateTime(preview.deadline)}</dd>
+                <dd className="num regular">{fmtDateTime(preview.deadline)}</dd>
               </div>
             </dl>
             {preview.refund ? (
-              <p>締切（{fmtDateTime(preview.deadline)}）より前なので、使った回数を1回お戻しします。</p>
+              <p>締切前なので、回数を1回お戻しします。</p>
             ) : (
-              <Warning title="締切を過ぎているため、回数は戻りません">
-                キャンセルの締切は{fmtDateTime(preview.deadline)}でした。キャンセルしても、予約で使った回数はお戻しできません。
-              </Warning>
+              <Warning title="締切を過ぎているため、回数は戻りません">この予約で使った1回は、キャンセルしても戻りません。</Warning>
             )}
           </div>
         )}

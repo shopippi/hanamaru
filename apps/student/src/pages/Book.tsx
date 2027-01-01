@@ -1,51 +1,122 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Button,
   ConfirmDialog,
   Empty,
-  IconCalendar,
-  Segmented,
+  IconChevronLeft,
+  IconChevronRight,
   Loadable,
-  Skeleton,
+  Segmented,
   Warning,
   addDaysKey,
   dateKey,
-  dateParts,
   fmtDate,
   fmtDateKey,
+  fmtMonthShort,
   fmtTime,
   fmtTimeRange,
+  monthKey,
   useAction,
   useLoad,
   useOnline,
   useToast,
+  weekdayOfKey,
+  WEEKDAY_LABELS,
 } from '@hanamaru/ui';
-import { api, type Home, type LessonType, type Slot, type TeacherProfile } from '../api.js';
+import { api, type Home, type LessonType, type Reservation, type Slot, type TeacherProfile } from '../api.js';
 import { useStudent } from '../student-context.js';
 
-// 予約（4.1）: 担当講師の切り替え（TC-02）、空き枠、予約の確認。1画面に1つの操作（MB-02）
+// 予約（4.1）: 担当講師の切り替え（TC-02）、1週間の時間割、予約の確認。1画面に1つの操作（MB-02）。
+// 予約できるかの判定は API が行い、ここでは受け取った理由を出すだけにする（2章の6）
 
-const RANGE_DAYS = 28;
+/** その日を含む週の月曜日 */
+const mondayOf = (key: string) => addDaysKey(key, -((weekdayOfKey(key) + 6) % 7));
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 function BookSkeleton() {
   return (
-    <div className="stack">
-      <div className="date-strip" aria-hidden="true">
-        {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="skeleton" style={{ flex: 'none', width: 60, height: 78 }} />
-        ))}
+    <div className="stack" aria-hidden="true">
+      <div className="skeleton" style={{ height: 48 }} />
+      <div className="week-nav">
+        <div className="skeleton" style={{ height: 24, width: '10rem', margin: '10px auto' }} />
       </div>
-      <div className="slot-grid">
-        {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="skeleton" style={{ height: 52 }} />
-        ))}
-      </div>
+      <div className="skeleton" style={{ height: 50 + 48 * 6 }} />
+    </div>
+  );
+}
+
+/** 1週間の時間割。縦が時刻、横が曜日。空いている枠だけが押せるまるになる */
+function Timetable({
+  days,
+  byDay,
+  typeName,
+  monthBlocker,
+  online,
+  onPick,
+}: {
+  days: string[];
+  byDay: Map<string, Slot[]>;
+  typeName: (id: string) => string;
+  monthBlocker: (day: string) => string | null;
+  online: boolean;
+  onPick: (slots: Slot[]) => void;
+}) {
+  const times = [...new Set(days.flatMap((d) => (byDay.get(d) ?? []).map((s) => fmtTime(s.startsAt))))].sort();
+  return (
+    <div className="timetable-wrap">
+      <table className="timetable">
+        <caption className="visually-hidden">空いている時間</caption>
+        <thead>
+          <tr>
+            <td />
+            {days.map((d) => (
+              <th key={d} scope="col" className={byDay.has(d) ? undefined : 'off'}>
+                <strong>{Number(d.slice(8))}</strong>
+                {WEEKDAY_LABELS[weekdayOfKey(d)]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {times.map((t, i) => (
+            // 1時間より長く間が空くところ（午前と夕方など）に、濃い線を引く
+            <tr key={t} className={i > 0 && minutes(t) - minutes(times[i - 1]!) > 60 ? 'gap' : undefined}>
+              <th scope="row">{t}</th>
+              {days.map((d) => {
+                const slots = (byDay.get(d) ?? []).filter((s) => fmtTime(s.startsAt) === t);
+                if (slots.length === 0) {
+                  return (
+                    <td key={d} className="none">
+                      <span aria-hidden="true">–</span>
+                      <span className="visually-hidden">空きなし</span>
+                    </td>
+                  );
+                }
+                const first = slots[0]!;
+                const blocked = monthBlocker(d);
+                return (
+                  <td key={d}>
+                    <button
+                      type="button"
+                      className="slot"
+                      aria-label={`${fmtDate(first.startsAt)}${fmtTimeRange(first.startsAt, first.endsAt)} ${slots.map((s) => typeName(s.lessonTypeId)).join('、')}${blocked ? `（${blocked}）` : ''}`}
+                      disabled={!online || !!blocked}
+                      onClick={() => onPick(slots)}
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
 export function Book() {
-  const { current } = useStudent();
+  const { current, students } = useStudent();
   const [params] = useSearchParams();
   const changeId = params.get('change');
   const navigate = useNavigate();
@@ -59,32 +130,38 @@ export function Book() {
         api.get<TeacherProfile[]>(`/students/${current.id}/teachers`),
         api.get<LessonType[]>('/lesson-types'),
         api.get<Home>(`/students/${current.id}/home`),
+        changeId ? api.get<Reservation[]>(`/students/${current.id}/reservations`) : Promise.resolve([]),
       ]),
-    [current.id],
+    [current.id, changeId],
   );
-  const [teacherId, setTeacherId] = useState<string | null>(null);
+  const home = base.data?.[2];
+  const original = base.data?.[3].find((r) => r.id === changeId);
   const teachers = base.data?.[0] ?? [];
-  const activeTeacher = teacherId ?? teachers[0]?.teacherId ?? null;
+  const [teacherId, setTeacherId] = useState<string | null>(null);
+  // 変更のときは、いまの予約の講師から始める
+  const activeTeacher = teacherId ?? teachers.find((t) => t.teacherId === original?.teacherId)?.teacherId ?? teachers[0]?.teacherId ?? null;
 
   const today = dateKey(new Date());
   const slotsLoad = useLoad(
-    () =>
-      activeTeacher
-        ? api.get<Slot[]>(`/students/${current.id}/slots?teacherId=${activeTeacher}&from=${today}&to=${addDaysKey(today, RANGE_DAYS)}`)
-        : Promise.resolve([]),
-    [current.id, activeTeacher],
+    () => (activeTeacher && home ? api.get<Slot[]>(`/students/${current.id}/slots?teacherId=${activeTeacher}&from=${today}&to=${home.publishUntil}`) : Promise.resolve([])),
+    [current.id, activeTeacher, home?.publishUntil],
   );
 
-  const [day, setDay] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Slot | null>(null);
+  /** 見ている週の月曜日。決めていなければ、空きのある最初の週 */
+  const [week, setWeek] = useState<string | null>(null);
+  /** 押したマスの枠（同じ時刻に複数のレッスンがあれば、確認の画面で選ぶ） */
+  const [picked, setPicked] = useState<Slot[]>([]);
+  const [typeId, setTypeId] = useState<string | null>(null);
+  const pick = picked.find((s) => s.lessonTypeId === typeId) ?? picked[0] ?? null;
 
   // 対面とオンライン（RS-09）。両方の枠がある講師では、先に受け方を選ぶ
   const onlineTypes = useMemo(() => new Set((base.data?.[1] ?? []).filter((t) => t.online).map((t) => t.id)), [base.data]);
   const allSlots = slotsLoad.data ?? [];
   const hasOnline = allSlots.some((s) => onlineTypes.has(s.lessonTypeId));
   const hasInPerson = allSlots.some((s) => !onlineTypes.has(s.lessonTypeId));
-  const [modeChoice, setMode] = useState<'inPerson' | 'online'>('inPerson');
-  const mode = hasOnline && !hasInPerson ? 'online' : !hasOnline ? 'inPerson' : modeChoice;
+  const [modeChoice, setMode] = useState<'inPerson' | 'online' | null>(null);
+  const preferred = modeChoice ?? (original?.online ? 'online' : 'inPerson');
+  const mode = hasOnline && !hasInPerson ? 'online' : !hasOnline ? 'inPerson' : preferred;
 
   const byDay = useMemo(() => {
     const m = new Map<string, Slot[]>();
@@ -96,21 +173,34 @@ export function Book() {
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slotsLoad.data, mode, onlineTypes]);
-  const days = [...byDay.keys()];
-  const activeDay = day && byDay.has(day) ? day : (days[0] ?? null);
+
+  const openWeeks = [...new Set([...byDay.keys()].map(mondayOf))].sort();
+  const firstWeek = mondayOf(today);
+  const lastWeek = mondayOf(home?.publishUntil ?? today);
+  const activeWeek = week ?? openWeeks[0] ?? firstWeek;
+  const days = Array.from({ length: 7 }, (_, i) => addDaysKey(activeWeek, i));
+  const nextOpen = openWeeks.find((w) => w > activeWeek);
+
+  // 変更では、いまの予約の回数が戻ってから新しい日を予約する。だから、同じ月への変更は残り0回でもできる
+  const originalMonth = original ? monthKey(original.startsAt) : null;
+  const monthOfDay = (day: string) => home?.months.find((m) => m.month === day.slice(0, 7));
+  const monthBlocker = (day: string) => (day.slice(0, 7) === originalMonth ? null : (monthOfDay(day)?.blocker ?? null));
+  const blockedNotes = [...new Set(days.filter((d) => byDay.has(d)).map(monthBlocker))].filter((x): x is string => !!x);
 
   const book = useAction(async (slot: Slot) => {
     try {
       // サーバーで確定してから「予約しました」と出す（UI-14）
+      const input = { teacherId: slot.teacherId, lessonTypeId: slot.lessonTypeId, startsAt: slot.startsAt };
       const res = changeId
-        ? await api.post<{ status: string }>(`/reservations/${changeId}/change`, slot)
-        : await api.post<{ status: string }>(`/students/${current.id}/reservations`, slot);
-      toast(changeId ? '日時を変更しました' : res.status === 'pending' ? '仮予約しました。教室の確認後に確定します' : '予約しました');
+        ? await api.post<{ status: string }>(`/reservations/${changeId}/change`, input)
+        : await api.post<{ status: string }>(`/students/${current.id}/reservations`, input);
+      toast(res.status === 'pending' ? '仮予約しました。教室の確認後に確定します' : changeId ? '日時を変更しました' : '予約しました');
       navigate('/reservations');
     } catch (e) {
-      setPicked(null);
+      setPicked([]);
       toast(e instanceof Error ? e.message : '予約できませんでした', 'error');
       slotsLoad.reload();
+      base.reload();
     }
   });
 
@@ -118,138 +208,179 @@ export function Book() {
     <div className="stack">
       <h1>{changeId ? '日時を変更する' : '予約する'}</h1>
       <Loadable state={base.state} reload={base.reload} skeleton={<BookSkeleton />}>
-        {([profiles, types, home]) => {
+        {([profiles, types, h]) => {
           const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '';
-          if (home.blocker) return <Warning title={home.blocker} />;
-          if (profiles.length === 0) return <Empty message="担当の講師がまだ決まっていません。教室にお問い合わせください。" />;
+          const stop = h.blocker ?? (changeId ? null : h.creditBlocker);
+          if (stop) return <Warning title={stop} />;
+          if (changeId && !original?.canChange) {
+            return (
+              <Empty
+                message={original ? '日時の変更は締め切りました' : 'この予約は見つかりませんでした'}
+                action={
+                  <Link className="btn btn-secondary" to="/reservations">
+                    予約一覧へ戻る
+                  </Link>
+                }
+              />
+            );
+          }
+          if (profiles.length === 0) return <Empty message="担当の講師がまだ決まっていません" text="決まりしだい、教室からご連絡します。" />;
+          const pickMonth = pick ? monthOfDay(dateKey(pick.startsAt)) : undefined;
           return (
             <div className="stack">
-              {profiles.length > 1 && (
-                <div className="child-switcher" role="group" aria-label="講師を選ぶ">
-                  {profiles.map((p) => (
-                    <button
-                      key={p.teacherId}
-                      type="button"
-                      className="child-chip"
-                      aria-pressed={p.teacherId === activeTeacher}
-                      onClick={() => {
-                        setTeacherId(p.teacherId);
-                        setDay(null);
-                      }}
-                    >
-                      <span className="avatar" aria-hidden="true">
-                        {(p.name.trim().split(/\s+/).pop() ?? p.name).slice(0, 1)}
-                      </span>
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
+              {original && (
+                <dl className="summary">
+                  <div>
+                    <dt>今の予約</dt>
+                    <dd className="num">
+                      <span className="nowrap">{fmtDate(original.startsAt)}</span>
+                      <span className="nowrap">{fmtTimeRange(original.startsAt, original.endsAt)}</span>
+                    </dd>
+                  </div>
+                </dl>
               )}
-              <Loadable state={slotsLoad.state} reload={slotsLoad.reload} skeleton={<BookSkeleton />}>
-                {() =>
-                  days.length === 0 ? (
-                    <Empty
-                      icon={<IconCalendar />}
-                      message="予約できる枠がありません"
-                      text="日を改めてご確認いただくか、教室にお問い合わせください。"
-                    />
-                  ) : (
-                    <div className="stack-lg">
+              <div className="book-choices">
+              {profiles.length > 1 && activeTeacher && (
+                <Segmented
+                  label="講師を選ぶ"
+                  full
+                  many={profiles.length > 2}
+                  value={activeTeacher}
+                  options={profiles.map((p) => [p.teacherId, p.name, p.photo ?? undefined] as const)}
+                  onChange={(v) => {
+                    setTeacherId(v);
+                    setWeek(null);
+                  }}
+                />
+              )}
                       {hasOnline && hasInPerson && (
-                        <div>
-                          <p className="field-label" id="mode-label">
-                            受け方
-                          </p>
+                        <div className="stack-sm">
                           <Segmented
                             label="受け方"
+                            full
                             value={mode}
                             options={[['inPerson', '対面（教室）'], ['online', 'オンライン']] as const}
                             onChange={(v) => {
                               setMode(v);
-                              setDay(null);
+                              setWeek(null);
                             }}
                           />
-                          {mode === 'online' && <p className="small secondary" style={{ marginTop: 6 }}>参加用のURLは、講師からご連絡します。</p>}
+                          {mode === 'online' && <p className="small muted">参加用のURLは、講師からご連絡します。</p>}
                         </div>
                       )}
-                      <div>
-                        <p className="field-label" id="day-label">
-                          日にち
-                        </p>
-                        <div key={mode} className="date-strip" role="group" aria-labelledby="day-label">
-                          {days.map((d) => {
-                            const p = dateParts(`${d}T12:00:00+09:00`);
-                            const n = byDay.get(d)!.length;
-                            return (
-                              <button
-                                key={d}
-                                type="button"
-                                className="date-chip"
-                                aria-pressed={d === activeDay}
-                                aria-label={`${fmtDateKey(d)}（空き${n}枠）`}
-                                onClick={() => setDay(d)}
-                              >
-                                <span className="date-chip-weekday">
-                                  {p.month}/{p.weekday}
-                                </span>
-                                <span className="date-chip-day">{p.day}</span>
-                                <span className="date-chip-count">{n}枠</span>
-                              </button>
-                            );
-                          })}
+              </div>
+              <Loadable state={slotsLoad.state} reload={slotsLoad.reload} skeleton={<BookSkeleton />}>
+                {() =>
+                  allSlots.length === 0 ? (
+                    <Empty message="予約できる空きがありません" text="日を改めてご確認いただくか、教室にご連絡ください。" />
+                  ) : (
+                    <div className="stack">
+                      <section aria-labelledby="week-title">
+                        <div className="week-nav">
+                          <button type="button" className="btn btn-icon" aria-label="前の週" disabled={activeWeek <= firstWeek} onClick={() => setWeek(addDaysKey(activeWeek, -7))}>
+                            <IconChevronLeft />
+                          </button>
+                          <h2 className="week-nav-label" id="week-title" aria-live="polite">
+                            {fmtDateKey(days[0]!).replace(/（.*/, '')}〜{days[6]!.slice(0, 7) === days[0]!.slice(0, 7) ? `${Number(days[6]!.slice(8))}日` : fmtDateKey(days[6]!).replace(/（.*/, '')}
+                          </h2>
+                          <button type="button" className="btn btn-icon" aria-label="次の週" disabled={activeWeek >= lastWeek} onClick={() => setWeek(addDaysKey(activeWeek, 7))}>
+                            <IconChevronRight />
+                          </button>
                         </div>
-                      </div>
-                      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-                        <legend className="field-label">{activeDay && fmtDateKey(activeDay)}の空き時間</legend>
-                        <div className="slot-grid">
-                          {(byDay.get(activeDay!) ?? []).map((s) => (
-                            <button
-                              key={s.startsAt + s.lessonTypeId}
-                              type="button"
-                              className="choice"
-                              aria-label={`${fmtDate(s.startsAt)} ${fmtTimeRange(s.startsAt, s.endsAt)} ${typeName(s.lessonTypeId)}`}
-                              disabled={!online}
-                              onClick={() => setPicked(s)}
-                            >
-                              {fmtTime(s.startsAt)}
-                            </button>
-                          ))}
-                        </div>
-                      </fieldset>
-                      <p className="small muted">予約すると、レッスン日の月の回数を1回使います。</p>
+                        {days.some((d) => byDay.has(d)) ? (
+                          <>
+                            <Timetable
+                              days={days}
+                              byDay={byDay}
+                              typeName={typeName}
+                              monthBlocker={monthBlocker}
+                              online={online}
+                              onPick={(slots) => {
+                                setPicked(slots);
+                                setTypeId(null);
+                              }}
+                            />
+                            <p className="table-key small muted">
+                              <span className="maru-key" aria-hidden="true" />
+                              空いている時間
+                            </p>
+                          </>
+                        ) : (
+                          <Empty
+                            message="この週に空きはありません"
+                            action={
+                              nextOpen && (
+                                <Button variant="secondary" onClick={() => setWeek(nextOpen)}>
+                                  空いている週へ
+                                </Button>
+                              )
+                            }
+                          />
+                        )}
+                        {blockedNotes.map((b) => (
+                          <p key={b}>{b}</p>
+                        ))}
+                      </section>
                     </div>
                   )
                 }
               </Loadable>
               <ConfirmDialog
-                open={!!picked}
+                open={!!pick}
                 title={changeId ? 'この日時に変更しますか' : 'この内容で予約しますか'}
                 confirmLabel={changeId ? '変更する' : '予約する'}
                 pending={book.pending}
                 confirmDisabled={!online}
-                onCancel={() => setPicked(null)}
-                onConfirm={() => picked && void book.run(picked)}
+                onCancel={() => setPicked([])}
+                onConfirm={() => pick && void book.run(pick)}
               >
-                {picked && (
-                  <dl className="summary">
-                    <div>
-                      <dt>日時</dt>
-                      <dd>
-                        {fmtDate(picked.startsAt)} {fmtTimeRange(picked.startsAt, picked.endsAt)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>講師</dt>
-                      <dd>{profiles.find((p) => p.teacherId === picked.teacherId)?.name}</dd>
-                    </div>
-                    <div>
-                      <dt>レッスン</dt>
-                      <dd>
-                        {typeName(picked.lessonTypeId)}
-                        {onlineTypes.has(picked.lessonTypeId) && <span className="badge" style={{ marginLeft: 8 }}>オンライン</span>}
-                      </dd>
-                    </div>
-                  </dl>
+                {pick && (
+                  <div className="stack">
+                    {picked.length > 1 && (
+                      <Segmented label="レッスンを選ぶ" full many value={pick.lessonTypeId} options={picked.map((s) => [s.lessonTypeId, typeName(s.lessonTypeId)] as const)} onChange={setTypeId} />
+                    )}
+                    <dl className="summary">
+                      {students.length > 1 && (
+                        <div>
+                          <dt>生徒</dt>
+                          <dd>{current.name}</dd>
+                        </div>
+                      )}
+                      {original && (
+                        <div>
+                          <dt>変更前</dt>
+                          <dd className="num regular">
+                            <span className="nowrap">{fmtDate(original.startsAt)}</span>
+                            <span className="nowrap">{fmtTimeRange(original.startsAt, original.endsAt)}</span>
+                          </dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>{original ? '変更後' : '日時'}</dt>
+                        <dd className="num">
+                          <span className="nowrap">{fmtDate(pick.startsAt)}</span>
+                          <span className="nowrap">{fmtTimeRange(pick.startsAt, pick.endsAt)}</span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>講師</dt>
+                        <dd>{profiles.find((p) => p.teacherId === pick.teacherId)?.name}</dd>
+                      </div>
+                      <div>
+                        <dt>レッスン</dt>
+                        <dd>{typeName(pick.lessonTypeId)}</dd>
+                      </div>
+                      {!original && pickMonth && (
+                        <div>
+                          <dt>{fmtMonthShort(pickMonth.month)}の残り</dt>
+                          <dd className="num">
+                            {pickMonth.remaining}回 → {pickMonth.remaining - 1}回
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                    <p className="small muted">{h.cancelDeadline}のキャンセルなら、回数が戻ります。</p>
+                  </div>
                 )}
               </ConfirmDialog>
             </div>

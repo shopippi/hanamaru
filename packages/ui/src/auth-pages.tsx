@@ -34,21 +34,47 @@ export function Turnstile({ siteKey, onToken }: { siteKey: string | undefined; o
   return siteKey ? <div ref={ref} /> : null;
 }
 
-/** ログインなどの1枚の画面。中央の枠に、教室のマークと見出しを置く */
-export function AuthFrame({ title, description, children, links }: { title: string; description?: ReactNode; children: ReactNode; links?: ReactNode }) {
+/** 講師・管理の画面に付ける小さな札 */
+export const PortalTag = ({ children }: { children: string }) => <span className="portal-tag">{children}</span>;
+
+/**
+ * ログインなどの1枚の画面。枠で囲まず、左上の花丸と教室名から始める。
+ * big は生徒のログインで、花丸を大きく出す（パソコンでは左半分に置く）
+ */
+export function AuthFrame({
+  title,
+  description,
+  children,
+  links,
+  big,
+  portal,
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  links?: ReactNode;
+  big?: boolean;
+  portal?: string;
+}) {
   return (
-    <main className="auth">
-      <a className="auth-brand" href="/">
-        <LogoMark size={30} />
-        はなまる音楽教室
-      </a>
-      <div className="auth-card">
-        <h1>{title}</h1>
+    <div className={big ? 'auth with-side' : 'auth'}>
+      {big && (
+        <div className="auth-side" aria-hidden="true">
+          <LogoMark />
+        </div>
+      )}
+      <main className="auth-main">
+        <a className={big ? 'auth-brand' : 'auth-brand small-mark'} href="/">
+          <LogoMark />
+          はなまる音楽教室
+          {portal && <PortalTag>{portal}</PortalTag>}
+        </a>
+        <h1 className={big || portal ? undefined : 'page'}>{title}</h1>
         {description && <p className="auth-description">{description}</p>}
         <div className="stack-lg">{children}</div>
-      </div>
-      {links && <div className="auth-links">{links}</div>}
-    </main>
+        {links && <div className="auth-links">{links}</div>}
+      </main>
+    </div>
   );
 }
 
@@ -57,11 +83,14 @@ export function LoginPage({
   title,
   onLoggedIn,
   footer,
+  portal,
 }: {
   api: Api;
   title: string;
   onLoggedIn: (result: { mfa: 'none' | 'verify' | 'setup' }) => void;
   footer?: ReactNode;
+  /** 講師・管理の画面の札。生徒の画面では付けない */
+  portal?: string;
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,6 +114,8 @@ export function LoginPage({
   return (
     <AuthFrame
       title={title}
+      big={!portal}
+      portal={portal}
       links={
         <>
           <a href="/reset-password">パスワードを忘れた方</a>

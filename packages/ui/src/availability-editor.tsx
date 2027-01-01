@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Button, ConfirmDialog, Empty, Loadable, Notice, Panel, Segmented, Skeleton, Warning, useToast } from './components.js';
-import { IconClock, IconPlus } from './icons.js';
+import { Button, ConfirmDialog, Empty, Loadable, Panel, Segmented, Skeleton, Warning, useToast } from './components.js';
+import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
 import { useAction, useLoad } from './hooks.js';
 import { CalLine, compactRange, hourRange, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
-// 「カレンダー」で日ごとに決め、「毎週の型」で毎週同じ時間を決める。日ごとに決めた日は毎週の型を使わない
+// 「カレンダー」で日ごとに決め、「毎週の基本」で毎週同じ時間を決める。日ごとに決めた日は毎週の基本を使わない
 
 export interface AvRule {
   weekday: number;
@@ -49,7 +49,7 @@ export interface AvDayWindow {
 }
 export interface AvCalendarDay {
   date: string;
-  /** その日を日ごとに決めたか（毎週の型を使わない） */
+  /** その日を日ごとに決めたか（毎週の基本を使わない） */
   overridden: boolean;
   windows: AvDayWindow[];
   blocks: { startTime: string | null; endTime: string | null }[];
@@ -63,7 +63,7 @@ export interface AvCalendar {
   today: string;
   days: AvCalendarDay[];
 }
-/** windows=null で毎週の型に戻す */
+/** windows=null で毎週の基本に戻す */
 export interface AvDayInput {
   date: string;
   windows: AvDayWindow[] | null;
@@ -97,7 +97,7 @@ export function AvailabilityEditor({
   const [tab, setTab] = useState<'calendar' | 'weekly'>('calendar');
   return (
     <div className="stack-lg">
-      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の型']] as const} onChange={setTab} />
+      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={setTab} />
       {tab === 'calendar' ? (
         <CalendarEditor loadCalendar={loadCalendar} saveDay={saveDay} lessonTypes={lessonTypes} allowTrial={allowTrial} />
       ) : (
@@ -149,7 +149,7 @@ function WeeklyEditor({
         return (
           <div className="stack-lg">
             <Panel
-              title="曜日ごとの空き時間（毎週の型）"
+              title="毎週の基本の空き時間"
               flush
               footer={
                 <>
@@ -167,14 +167,14 @@ function WeeklyEditor({
                 </>
               }
             >
-              {current.length === 0 && <Empty icon={<IconClock />} message="空き時間がありません" text="「時間帯を足す」から追加してください。" />}
+              {current.length === 0 && <Empty message="空き時間はまだありません" />}
               {current.map((r, i) => (
                 <div key={i} className="rule-row">
                   <div className="row">
                     <label className="visually-hidden" htmlFor={`wd-${i}`}>
                       曜日
                     </label>
-                    <select id={`wd-${i}`} className="select" style={{ width: 'auto' }} value={r.weekday} onChange={(e) => update(i, { weekday: Number(e.target.value) })}>
+                    <select id={`wd-${i}`} className="select inline" value={r.weekday} onChange={(e) => update(i, { weekday: Number(e.target.value) })}>
                       {WEEKDAY_LABELS.map((w, n) => (
                         <option key={n} value={n}>
                           {w}曜日
@@ -184,18 +184,18 @@ function WeeklyEditor({
                     <label className="visually-hidden" htmlFor={`st-${i}`}>
                       開始
                     </label>
-                    <input id={`st-${i}`} type="time" step={900} className="input" style={{ width: 'auto' }} value={r.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
+                    <input id={`st-${i}`} type="time" step={900} className="input inline" value={r.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
                     <span>〜</span>
                     <label className="visually-hidden" htmlFor={`et-${i}`}>
                       終了
                     </label>
-                    <input id={`et-${i}`} type="time" step={900} className="input" style={{ width: 'auto' }} value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+                    <input id={`et-${i}`} type="time" step={900} className="input inline" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
                   </div>
                   <div className="row">
                     <label className="visually-hidden" htmlFor={`lt-${i}`}>
                       レッスン種別
                     </label>
-                    <select id={`lt-${i}`} className="select" style={{ width: 'auto' }} value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
+                    <select id={`lt-${i}`} className="select inline" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
                       {types.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name}
@@ -216,7 +216,7 @@ function WeeklyEditor({
                 </div>
               ))}
             </Panel>
-            <Notice>毎週の型は、カレンダーで日ごとに決めていない日に使います。教室の受付時間の外は予約を受け付けません。</Notice>
+            <p className="small muted">カレンダーで日ごとに決めた日は、そちらの時間を使います。</p>
             <ConfirmDialog
               open={!!pendingChange}
               title="予約が入っている時間帯があります"
@@ -228,10 +228,10 @@ function WeeklyEditor({
             >
               {pendingChange && (
                 <Warning title={`${pendingChange.affected.length}件の予約が取り消されます`}>
-                  <ul className="list" style={{ margin: '8px 0' }}>
+                  <ul className="list">
                     {pendingChange.affected.map((a) => (
                       <li key={a.reservationId}>
-                        <strong>{a.studentName}</strong>　{fmtDateTime(a.startsAt)}
+                        <strong>{a.studentName}</strong>　<span className="nowrap">{fmtDateTime(a.startsAt)}</span>
                       </li>
                     ))}
                   </ul>
@@ -350,6 +350,7 @@ function CalendarEditor({
           return [t, x.overridden ? 'この日だけの設定' : '', x.reservations ? `予約${x.reservations}件` : ''].filter(Boolean).join(' ');
         };
         return (
+          <div className="cal-area">
           <div className="cal-layout">
             <div>
               <MonthCalendar
@@ -367,7 +368,6 @@ function CalendarEditor({
                   const x = byDate.get(d);
                   if (!x) return null;
                   if (x.school.length === 0) return <CalLine full="教室休み" short="休" />;
-                  const more = x.windows.length > 1 ? ` +${x.windows.length - 1}` : '';
                   return (
                     <>
                       {x.windows.length === 0 ? (
@@ -375,26 +375,27 @@ function CalendarEditor({
                       ) : (
                         <CalLine
                           strong
-                          full={compactRange(x.windows[0]!.startTime, x.windows[0]!.endTime) + more}
-                          short={hourRange(x.windows[0]!.startTime, x.windows[0]!.endTime) + (more ? '+' : '')}
+                          full={compactRange(x.windows[0]!.startTime, x.windows[0]!.endTime)}
+                          short={hourRange(x.windows[0]!.startTime, x.windows[0]!.endTime)}
                         />
                       )}
-                      {x.overridden && <CalLine full="日ごと" short="日" />}
-                      {x.reservations > 0 && <CalLine full={`予約${x.reservations}`} short={`予${x.reservations}`} />}
+                      {x.windows.length > 1 && <CalLine full={`ほか${x.windows.length - 1}つ`} short={`他${x.windows.length - 1}`} />}
+                      {x.overridden && <CalLine full="この日だけ" short="変更" />}
+                      {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
                     </>
                   );
                 }}
               />
               <p className="cal-legend">
-                <span>太字: その日の空き時間</span>
-                <span>日ごと（日）: その日だけ決めた日</span>
-                <span>薄い日（休）: 教室が休み</span>
-                <span>予約（予）: 入っている予約</span>
+                <span>時刻: 空き時間（15–20 は15時から20時）</span>
+                <span>変更: この日だけ時間を変えた日</span>
+                <span>件: 入っている予約</span>
+                <span>休: 教室が休み</span>
               </p>
             </div>
-            <Panel title={day ? fmtDateKey(day.date) : '日付を選んでください'}>
+            <Panel title={day ? fmtDateKey(day.date) : '日ごとの空き時間'}>
               {!day ? (
-                <p className="secondary small">カレンダーの日付を押すと、その日の空き時間を決められます。決めていない日は「毎週の型」を使います。</p>
+                <p>カレンダーの日付を押すと、その日だけの空き時間を決められます。</p>
               ) : (
                 <div className="stack">
                   {day.school.length === 0 ? (
@@ -403,9 +404,9 @@ function CalendarEditor({
                     <p className="small secondary">教室の受付: {day.school.map((w) => `${w.startTime}〜${w.endTime}`).join('、')}</p>
                   )}
                   {day.closures.length > 0 && <p className="small secondary">休講: {day.closures.map((c) => (c.startTime ? `${c.startTime}〜${c.endTime}` : '終日')).join('、')}</p>}
-                  <p className="small">
-                    {day.overridden ? <span className="badge badge-strong">この日だけの設定</span> : <span className="badge">毎週の型</span>}
-                    {day.reservations > 0 && <span className="badge badge-muted" style={{ marginLeft: 6 }}>予約{day.reservations}件</span>}
+                  <p>
+                    {day.overridden ? 'この日だけの時間を使っています' : '「毎週の基本」の時間を使っています'}
+                    {day.reservations > 0 && `（予約${day.reservations}件）`}
                   </p>
                   <DayWindowRows windows={draft} onChange={setDraft} types={types} allowTrial={allowTrial} />
                   {draft.length === 0 && <p className="small secondary">時間帯がないまま保存すると、この日は空いていない日になります。</p>}
@@ -414,13 +415,13 @@ function CalendarEditor({
                       この日の空き時間を保存
                     </Button>
                     {draft.length > 0 && (
-                      <Button variant="secondary" block onClick={() => void submit.run({ date: day.date, windows: [] }, false)} disabled={submit.pending}>
+                      <Button variant="secondary" className="wide" onClick={() => void submit.run({ date: day.date, windows: [] }, false)} disabled={submit.pending}>
                         この日は休みにする
                       </Button>
                     )}
                     {day.overridden && (
-                      <Button variant="quiet" block onClick={() => void submit.run({ date: day.date, windows: null }, false)} disabled={submit.pending}>
-                        毎週の型に戻す
+                      <Button variant="quiet" className="wide" onClick={() => void submit.run({ date: day.date, windows: null }, false)} disabled={submit.pending}>
+                        毎週の基本に戻す
                       </Button>
                     )}
                   </div>
@@ -438,10 +439,10 @@ function CalendarEditor({
             >
               {pending && (
                 <Warning title={`${pending.affected.length}件の予約が取り消されます`}>
-                  <ul className="list" style={{ margin: '8px 0' }}>
+                  <ul className="list">
                     {pending.affected.map((a) => (
                       <li key={a.reservationId}>
-                        <strong>{a.studentName}</strong>　{fmtDateTime(a.startsAt)}
+                        <strong>{a.studentName}</strong>　<span className="nowrap">{fmtDateTime(a.startsAt)}</span>
                       </li>
                     ))}
                   </ul>
@@ -449,6 +450,7 @@ function CalendarEditor({
                 </Warning>
               )}
             </ConfirmDialog>
+          </div>
           </div>
         );
       }}

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { fieldErrors } from './api.js';
 import { Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
 import { useAction, useLoad } from './hooks.js';
-import { IconUpload } from './icons.js';
+import { IconTeacher, IconUpload } from './icons.js';
 
 // 講師のプロフィールの編集（TC-06、TC-07）。管理画面と講師の画面で同じ部品を使う（UI-06）
 
@@ -24,7 +24,7 @@ export interface PhotoUpload {
   dataBase64: string;
 }
 
-/** 写真の一辺（px）。生徒の画面では丸く出す。高解像度の画面でもきれいに見える大きさ */
+/** 写真の一辺（px）。生徒の画面では四角のまま出す。高解像度の画面でもきれいに見える大きさ */
 const PHOTO_SIZE = 1080;
 const PHOTO_QUALITY = 0.9;
 
@@ -227,12 +227,12 @@ function ProfileForm({
           {photo ? (
             <img className="profile-photo profile-photo-lg" src={photo} alt={`${initial.name}の写真`} width={96} height={96} />
           ) : (
-            <span className="avatar avatar-xl" aria-hidden="true">
-              {(initial.name.trim().split(/\s+/).pop() ?? initial.name).slice(0, 1)}
+            <span className="profile-photo profile-photo-lg photo-empty" aria-hidden="true">
+              <IconTeacher size={36} />
             </span>
           )}
           <div className="stack-sm">
-            <p className="small secondary">写真は真ん中を正方形に切り抜いて、生徒の画面に丸く表示します。</p>
+            <p className="small secondary">写真は、真ん中を正方形に切り抜いて表示します。</p>
             <div className="row">
               <label className="btn btn-secondary" htmlFor={fileId} aria-disabled={upload.pending || undefined}>
                 <IconUpload size={18} />
@@ -277,8 +277,8 @@ function ProfileForm({
           error={errors.instruments}
           onChange={(e) => setInstruments(e.target.value)}
         />
-        <TextArea label="ひとこと" hint="生徒の画面で、名前の下に大きく表示します" value={message} error={errors.message} onChange={(e) => setMessage(e.target.value)} />
-        <TextArea label="経歴" value={career} error={errors.career} onChange={(e) => setCareer(e.target.value)} rows={6} />
+        <TextArea label="ひとこと" optional hint="プロフィールを開くと、いちばん上に出ます" value={message} error={errors.message} onChange={(e) => setMessage(e.target.value)} />
+        <TextArea label="経歴" optional value={career} error={errors.career} onChange={(e) => setCareer(e.target.value)} rows={6} />
         {Object.keys(errors).length > 0 && <Warning title="入力に誤りがあります" />}
       </div>
       <ConfirmDialog
@@ -290,7 +290,7 @@ function ProfileForm({
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void remove.run()}
       >
-        <p>生徒の画面では、写真の代わりに名前の1文字目を表示します。</p>
+        <p>生徒の画面では、写真のない形で名前だけを表示します。</p>
       </ConfirmDialog>
     </Panel>
   );

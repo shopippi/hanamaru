@@ -61,13 +61,13 @@ export function MonthCalendar({
   return (
     <div className="cal">
       <div className="cal-head">
-        <button type="button" className="btn btn-secondary btn-icon" aria-label="前の月" onClick={() => onMonth(shiftMonthKey(month, -1))}>
+        <button type="button" className="btn btn-icon" aria-label="前の月" onClick={() => onMonth(shiftMonthKey(month, -1))}>
           <IconChevronLeft />
         </button>
         <h2 className="cal-title" aria-live="polite">
           {fmtMonth(month)}
         </h2>
-        <button type="button" className="btn btn-secondary btn-icon" aria-label="次の月" onClick={() => onMonth(shiftMonthKey(month, 1))}>
+        <button type="button" className="btn btn-icon" aria-label="次の月" onClick={() => onMonth(shiftMonthKey(month, 1))}>
           <IconChevronRight />
         </button>
       </div>

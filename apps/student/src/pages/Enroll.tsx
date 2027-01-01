@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Button, Checkbox, Loadable, Notice, Skeleton, Warning, fmtYen, useAction, useLoad, useOnline, useToast } from '@hanamaru/ui';
+import { Button, Checkbox, Empty, Loadable, Notice, Skeleton, fmtYen, useAction, useLoad, useOnline, useToast } from '@hanamaru/ui';
 import { TERMS_URL, api } from '../api.js';
-import { InAppBrowserNotice } from '../notices.js';
 import { useStudent } from '../student-context.js';
 
 // 入会手続き・支払い（PY-01〜04）。お支払いは Stripe の画面で行い、カード情報はこちらを通らない（2章の7）
@@ -10,7 +9,7 @@ interface Options {
   status: string;
   packages: { id: string; name: string; lessonCount: number; admissionFee: number; lessonsPrice: number; total: number }[];
   course: { name: string; lessonsPerMonth: number; amount: number | null } | null;
-  methods: { method: 'card' | 'konbini' | 'paypay'; label: string; recommended: boolean }[];
+  methods: { method: 'card' | 'konbini' | 'paypay'; label: string; note: string; recommended: boolean }[];
   terms: { cancelDeadlineHours: number; cancelDeadline: string; carryover: boolean };
 }
 
@@ -31,71 +30,77 @@ export function Enroll() {
       // 決済画面（Stripe）へ。支払い後は自動でこのアプリに戻る（PW-06）
       location.assign(url);
     } catch (e) {
-      toast(e instanceof Error ? e.message : '手続きを始められませんでした', 'error');
+      toast(e instanceof Error ? e.message : '手続きを始められませんでした。もう一度お試しください', 'error');
     }
   });
 
   return (
-    <div className="stack">
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <div className="page-header-text">
-          <h1>入会手続き</h1>
-          <p>入会セットとお支払い方法を選んでください。お支払いが済むと予約できます。</p>
-        </div>
-      </div>
-      <InAppBrowserNotice />
+    <div className="stack page-narrow">
+      <h1>入会手続き</h1>
       {cancelled && <Notice>お支払いは完了していません。もう一度お手続きください。</Notice>}
       <Loadable state={state} reload={reload} skeleton={<Skeleton block />}>
         {(o) => {
           if (o.status !== 'enrolling') return <Notice>入会手続きは済んでいます。</Notice>;
-          if (!o.course) return <Warning title="月額コースが決まっていません">教室がコースを設定すると、入会手続きができます。教室にお問い合わせください。</Warning>;
-          const selected = o.packages.find((p) => p.id === (packageId ?? o.packages[0]?.id));
+          if (!o.course || o.packages.length === 0) return <Empty message="入会手続きの準備ができていません" text="教室でコースを決めると、ここから手続きができます。教室にご連絡ください。" />;
+          // はじめは、申し込んだ月額コースと同じ回数のものを選んでおく
+          const course = o.course;
+          const selected = o.packages.find((p) => p.id === packageId) ?? o.packages.find((p) => p.lessonCount === course.lessonsPerMonth) ?? o.packages[0]!;
+          const chosen = o.methods.find((m) => m.method === method) ?? o.methods[0]!;
           return (
             <form
               className="stack-lg"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (selected) void pay.run(selected.id);
+                void pay.run(selected.id);
               }}
             >
-              <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="field-label">入会セットを選ぶ</legend>
-                {o.packages.map((p) => (
-                  <label key={p.id} className="choice">
-                    <input type="radio" name="package" value={p.id} checked={selected?.id === p.id} onChange={() => setPackageId(p.id)} />
-                    <span className="list-row-main">
-                      <span className="list-title">{p.name}</span>
-                      <span className="list-meta">
-                        {p.admissionFee > 0 ? `入会金 ${fmtYen(p.admissionFee)}＋` : ''}レッスン{p.lessonCount}回 {fmtYen(p.lessonsPrice)}
+              <fieldset>
+                <legend className="field-label">最初の月の回数</legend>
+                <div className="choices">
+                  {o.packages.map((p) => (
+                    <label key={p.id} className="choice">
+                      <input type="radio" name="package" value={p.id} checked={selected.id === p.id} onChange={() => setPackageId(p.id)} />
+                      <span className="grow">
+                        <span className="list-title">{p.name}</span>
+                        {p.admissionFee > 0 && (
+                          <span className="list-meta">
+                            入会金{fmtYen(p.admissionFee)}とレッスン{p.lessonCount}回{fmtYen(p.lessonsPrice)}
+                          </span>
+                        )}
                       </span>
-                    </span>
-                    <span className="choice-price num">
-                      {fmtYen(p.total)}
-                      <small>税込</small>
-                    </span>
-                  </label>
-                ))}
+                      <span className="choice-price num">{fmtYen(p.total)}</span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
-              <Notice>
-                翌月からは「{o.course.name}」（月{o.course.lessonsPerMonth}回{o.course.amount !== null ? `・${fmtYen(o.course.amount)}（税込）` : ''}）を毎月1日にお支払いいただきます。日割りはありません。
-              </Notice>
-              <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+              <fieldset className="stack-sm">
                 <legend className="field-label">お支払い方法</legend>
-                {o.methods.map((m) => (
-                  <label key={m.method} className="choice">
-                    <input type="radio" name="method" value={m.method} checked={method === m.method} onChange={() => setMethod(m.method)} />
-                    <span>
-                      {m.recommended && <span className="badge badge-solid" style={{ marginRight: 8 }}>おすすめ</span>}
-                      {m.label}
-                    </span>
-                  </label>
-                ))}
-                <p className="small secondary">現金でのお支払いをご希望の場合は、教室にご相談ください。</p>
+                {/* 選べる方法が1つだけなら、選ばせずに書くだけにする */}
+                {o.methods.length === 1 ? (
+                  <div>
+                    <p className="strong">{chosen.label}</p>
+                    <p className="small muted">{chosen.note}</p>
+                  </div>
+                ) : (
+                  <div className="choices">
+                    {o.methods.map((m) => (
+                      <label key={m.method} className="choice">
+                        <input type="radio" name="method" value={m.method} checked={method === m.method} onChange={() => setMethod(m.method)} />
+                        <span className="grow">
+                          <span className="list-title">
+                            {m.label}
+                            {m.recommended && '（おすすめ）'}
+                          </span>
+                          <span className="list-meta">{m.note}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <p className="small muted">現金でのお支払いをご希望の方は、教室にご相談ください。</p>
               </fieldset>
               <section className="stack-sm" aria-labelledby="terms-title">
-                <h2 className="field-label" id="terms-title">
-                  契約の内容
-                </h2>
+                <h2 id="terms-title">契約の内容</h2>
                 <dl className="summary prose">
                   <div>
                     <dt>期間</dt>
@@ -104,8 +109,7 @@ export function Enroll() {
                   <div>
                     <dt>月謝</dt>
                     <dd>
-                      {o.course.name}
-                      {o.course.amount !== null ? `・${fmtYen(o.course.amount)}（税込）` : ''}。翌月から毎月1日にお支払いいただきます。日割りはありません
+                      翌月から毎月1日に{course.amount !== null ? <span className="nowrap">{fmtYen(course.amount)}（税込）</span> : '月謝'}をお支払いいただきます（{course.name}、月{course.lessonsPerMonth}回）。日割りはありません
                     </dd>
                   </div>
                   <div>
@@ -132,19 +136,17 @@ export function Enroll() {
                   </p>
                 )}
               </section>
-              {selected && (
-                <div className="stack-sm">
-                  <p className="spread enroll-total">
-                    <span className="secondary">お支払い金額（税込）</span>
-                    <strong className="num">{fmtYen(selected.total)}</strong>
-                  </p>
-                  <Button type="submit" block pending={pay.pending} disabled={!online || !agreed} pendingLabel="お支払い画面へ移動しています…">
-                    申し込む
-                  </Button>
-                  <p className="small muted center">次の画面でカードの情報を入れて、お支払いを済ませます。</p>
-                </div>
-              )}
-              <p className="small muted">領収書は決済サービス（Stripe）からメールでお送りします。解約・休会は教室にご連絡ください。</p>
+              <div className="stack-sm">
+                <p className="pay-total">
+                  <span>今回のお支払い（税込）</span>
+                  <strong className="num">{fmtYen(selected.total)}</strong>
+                </p>
+                <Button type="submit" block pending={pay.pending} disabled={!online || !agreed} pendingLabel="お支払い画面へ移動しています…">
+                  申し込む
+                </Button>
+                {!agreed && <p className="small muted">契約の内容に同意すると押せます。</p>}
+                <p className="small muted">次の画面でお支払いが済むと、入会手続きは完了です。領収書はメールでお送りします。</p>
+              </div>
             </form>
           );
         }}

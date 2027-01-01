@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
-import { LoginPage, ResetRequestPage, SetPasswordPage, ToastProvider } from '@hanamaru/ui';
+import { LoginPage, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize, useLoad } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from './api.js';
 import { Layout } from './layout.js';
 import { Book } from './pages/Book.js';
@@ -16,15 +16,23 @@ import { Trial } from './pages/Trial.js';
 function Login() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  // 新規登録を受け付けていない間は、行き止まりになるリンクを出さない（ST-02、ST-03）
+  const registration = useLoad(() => api.get<{ enabled: boolean }>('/registration').catch(() => ({ enabled: false })), []);
   return (
     <LoginPage
       api={api}
       title="生徒ログイン"
       onLoggedIn={() => navigate(params.get('next') ?? '/', { replace: true })}
       footer={
-        <div className="auth-links-more">
-          <a href="/register">はじめての方（新規登録）</a>
-          <a href="/trial">体験レッスンのお申込</a>
+        <div className="auth-more">
+          {registration.data?.enabled && (
+            <a className="btn btn-secondary" href="/register">
+              新規登録
+            </a>
+          )}
+          <a className="btn btn-secondary" href="/trial">
+            体験を申し込む
+          </a>
         </div>
       }
     />
@@ -54,6 +62,7 @@ function App() {
   );
 }
 
+followDeviceTextSize();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

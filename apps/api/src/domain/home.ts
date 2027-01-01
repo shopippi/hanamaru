@@ -1,12 +1,12 @@
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import { courses, lessonTypes, payments, reservations, students, teachers } from '../db/schema.js';
-import { addMonths, monthOf } from '../lib/time.js';
+import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js';
 import { studentForActor } from './access.js';
-import { studentBlocker } from './booking.js';
+import { bookableMonths, reservationsOfStudent, studentBlocker } from './booking.js';
 import type { Actor, Ctx } from './context.js';
 import { needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
 import { availableCredits, carriedRemaining, hasAutopay } from './credits.js';
-import { getSettings } from './settings.js';
+import { cancelDeadlineLabel, getSettings } from './settings.js';
 
 // 生徒のトップ（MB-01）: 今月の残り回数、次の予約、お支払い状況を1画面で
 
@@ -78,6 +78,12 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   }
   const [course] = s.courseId ? await ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : [];
 
+  // 出席票のマス: 今月のレッスンのうち、回数を使ったもの（受講・予約・欠席など）
+  const lessons = (await reservationsOfStudent(ctx, actor, s.id, { from: startOfMonth(month) }))
+    .filter((r) => r.mark !== null && monthOf(r.startsAt) === month)
+    .map((r) => ({ id: r.id, startsAt: r.startsAt, mark: r.mark! }));
+  const { months, creditBlocker } = await bookableMonths(ctx.db, s, now, settings);
+
   return {
     student: { id: s.id, name: s.name, status: s.status, scheduledStatus: s.scheduledStatus, scheduledStatusAt: s.scheduledStatusAt },
     month,
@@ -97,5 +103,14 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     course: course ? { name: course.name, lessonsPerMonth: course.lessonsPerMonth } : null,
     /** 予約できない理由（RS-02）。予約ボタンを押せなくして表示する */
     blocker: await studentBlocker(ctx.db, s, now, settings),
+    /** 回数を使い切っていて予約できない理由（RS-02）。日時の変更では回数を使わないので、変更は止めない */
+    creditBlocker,
+    /** 予約を公開している月ごとの残り回数 */
+    months,
+    /** 予約を公開している最後の日（RS-03） */
+    publishUntil: dateOf(new Date(now.getTime() + settings.publishWeeks * 7 * DAY_MS)),
+    lessons,
+    /** キャンセルの締切の言い方（予約の確認画面に出す） */
+    cancelDeadline: cancelDeadlineLabel(settings),
   };
 }

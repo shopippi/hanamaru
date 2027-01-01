@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { StaticCaptcha } from './http/captcha.js';
 import { createApp } from './http/index.js';
 import { hashPassword, totpCode } from './lib/crypto.js';
+import { addDemoData } from './dev-demo.js';
 import { addDays, dateOf, monthOf, weekdayOf } from './lib/time.js';
 
 // 開発・画面確認用のサーバー。本番では使わない。
@@ -256,6 +257,11 @@ dev.post('/mail-failure', async (c) => {
   const { failing } = (await c.req.json()) as { failing: boolean };
   mailFailing = !!failing;
   return c.json({ failing: mailFailing });
+});
+// 画面の点検用に、1か月通っている教室の見本データを足す（通しテストでは使わない）
+dev.post('/demo', async (c) => {
+  await addDemoData(ctx);
+  return c.json({ ok: true });
 });
 dev.post('/jobs', async (c) => c.json(await runJobs(ctx)));
 // 時計を進める（月末・月初の処理の確認用）。{ "at": "2026-11-01T00:10:00+09:00" }。null で元に戻す
