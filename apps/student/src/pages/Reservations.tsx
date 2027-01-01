@@ -39,11 +39,17 @@ const CANCEL_LABEL: Record<string, string> = {
 };
 
 /** 変更とキャンセルの締切。過ぎる前に知らせる（RS-04） */
-function limitText(r: Reservation): string {
+function Limits({ r }: { r: Reservation }) {
   const refundable = new Date(r.cancelDeadline) > new Date();
-  const cancel = `${fmtDateTime(r.cancelDeadline)}までのキャンセルは、回数が戻ります`;
-  if (r.canChange) return `変更は${fmtDateTime(r.changeDeadline)}まで${refundable ? `。${cancel}` : ''}`;
-  return refundable ? cancel : 'キャンセルしても、回数は戻りません';
+  return (
+    <div className="reservation-limit">
+      <p>
+        変更: {r.canChange ? <span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span> : '締め切りました'}
+        {!r.canChange && refundable && '。日時を変えたいときは、キャンセルしてから予約し直してください'}
+      </p>
+      <p>キャンセル: {refundable ? <><span className="nowrap">{fmtDateTime(r.cancelDeadline)}まで</span>は回数が戻ります</> : '締切を過ぎたため、回数は戻りません'}</p>
+    </div>
+  );
 }
 
 /** これまでの予約を一度に出す数。多いときは「もっと見る」で足す */
@@ -122,7 +128,14 @@ export function Reservations() {
 
   return (
     <div className="stack">
-      <h1>予約一覧</h1>
+      <div className="spread">
+        <h1>予約一覧</h1>
+        {state.kind === 'ready' && current.status === 'active' && state.data.some((r) => r.mark === 'booked' || r.mark === 'pending') && (
+          <Link className="btn btn-secondary" to="/book">
+            続けて予約する
+          </Link>
+        )}
+      </div>
       <Loadable state={state} reload={reload} skeleton={<ListSkeleton />}>
         {(list) => {
           const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now');
@@ -162,12 +175,10 @@ export function Reservations() {
                         </p>
                         {r.canCancel && (
                           <div className="reservation-actions">
-                            {r.canChange ? (
+                            {r.canChange && (
                               <Link className="link-btn" to={`/book?change=${r.id}`} aria-disabled={!online || undefined} onClick={(e) => !online && e.preventDefault()}>
-                                日時を変更
+                                日時を変更する
                               </Link>
-                            ) : (
-                              <span className="link-btn is-closed">日時の変更は締め切りました</span>
                             )}
                             <button
                               type="button"
@@ -176,11 +187,11 @@ export function Reservations() {
                               onClick={() => void openCancel.run(r.id)}
                               aria-label={`${fmtDate(r.startsAt)}の予約をキャンセル`}
                             >
-                              キャンセル
+                              キャンセルする
                             </button>
                           </div>
                         )}
-                        {r.canCancel && <p className="reservation-limit">{limitText(r)}</p>}
+                        {r.canCancel && <Limits r={r} />}
                       </div>
                     </li>
                   ))}

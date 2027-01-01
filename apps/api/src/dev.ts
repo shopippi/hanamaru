@@ -111,6 +111,12 @@ async function seed(db: Db, ctx: Ctx) {
   const [trial] = await db.insert(schema.lessonTypes).values({ name: '体験レッスン 30分', kind: 'private', durationMinutes: 30, capacity: 1 }).returning();
   const [room1] = await db.insert(schema.rooms).values({ name: 'レッスン室1' }).returning();
 
+  // 教室の連絡先（見本）
+  await db.insert(schema.settings).values([
+    { key: 'contactPhone', value: '000-0000-0000' },
+    { key: 'contactEmail', value: 'contact@example.test' },
+  ]);
+
   const mkTeacher = async (slug: string, name: string, email: string) => {
     const a = await mkAccount('teacher', email, name);
     return (await db.insert(schema.teachers).values({ accountId: a.id, name, profileSlug: slug }).returning())[0]!;
@@ -141,10 +147,10 @@ async function seed(db: Db, ctx: Ctx) {
     { n: 5, amount: 25000 },
   ];
   const courseOf = new Map<number, Awaited<ReturnType<typeof createCourse>>>();
-  for (const p of plans) courseOf.set(p.n, await createCourse(ctx, admin, { name: `1h×月${p.n}回コース`, lessonsPerMonth: p.n, amount: p.amount }));
+  for (const p of plans) courseOf.set(p.n, await createCourse(ctx, admin, { name: `60分×月${p.n}回コース`, lessonsPerMonth: p.n, amount: p.amount }));
   // 入会のときは最初の月の月謝だけを払う
   for (const [i, { n, amount }] of plans.entries()) {
-    await savePackage(ctx, admin, null, { name: `1h×月${n}回（最初の月）`, admissionFee: 0, lessonCount: n, lessonsPrice: amount, sortOrder: i + 1 });
+    await savePackage(ctx, admin, null, { name: `60分×月${n}回（最初の月）`, admissionFee: 0, lessonCount: n, lessonsPrice: amount, sortOrder: i + 1 });
   }
   const course = courseOf.get(4)!;
 

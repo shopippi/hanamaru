@@ -267,6 +267,26 @@ test('UI-17 メール・電話は適したキーボードと自動入力に対�
   await expect(page.getByLabel('電話番号')).toHaveAttribute('autocomplete', 'tel');
 });
 
+test('UI-11 ない場所を開いたら、白い画面ではなく、見つからないことと戻り先を出す', async ({ page }) => {
+  await login(page, STUDENT, 'parent@example.test');
+  await page.goto(`${STUDENT}/no-such-page`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('見つかりません');
+  await expect(page).toHaveTitle(/^.*見つかりません.*｜はなまる音楽教室/);
+  await page.getByRole('main').getByRole('link').first().click();
+  await expect(page).toHaveURL(`${STUDENT}/`);
+});
+
+test('UI-04 キーボードだけで、はじめの「本文へ進む」から本文に移れる', async ({ page }) => {
+  await login(page, STUDENT, 'parent@example.test');
+  await page.goto(`${STUDENT}/reservations`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const skip = page.locator('.skip-link');
+  await skip.focus();
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main')).toBeFocused();
+});
+
 test('UI-18 日付は「10月20日（火）」、時刻は「15:00」の形', async ({ page }) => {
   await login(page, STUDENT, 'parent@example.test');
   await page.goto(`${STUDENT}/book`);

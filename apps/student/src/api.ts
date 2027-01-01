@@ -24,6 +24,8 @@ export interface Home {
   /** opensOn: まだ公開していないとき、予約の受付が始まる日 */
   nextMonth: { month: string; remaining: number; opensOn: string | null };
   nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean } | null;
+  /** 直近に予約したレッスン。予約の画面で、はじめに選んでおく */
+  usual: { teacherId: string; lessonTypeName: string } | null;
   /** 残り回数のうち、先月から繰り越した分（今月末まで。PY-07） */
   carried: number;
   /** 先月から繰り越して、今月に足した回数 */
@@ -31,6 +33,10 @@ export interface Home {
   /** 使わなかった分が翌月末まで使える（PY-07） */
   carriesOver: boolean;
   payment: 'paid' | 'confirming' | 'unpaid' | 'failed' | 'none';
+  /** 今月分の金額（税込） */
+  paymentAmount: number | null;
+  /** 次にカードから引き落とす日（'YYYY-MM-DD'） */
+  nextChargeOn: string | null;
   autopay: boolean;
   /** カード払いなのにカードが未登録。登録をお願いする（PY-03） */
   needsCard: boolean;
@@ -53,6 +59,8 @@ export interface Home {
   paymentDueBy: string | null;
   /** 教室が確認してから確定する（承認制） */
   approvalRequired: boolean;
+  /** 予約の締切（レッスンの何時間前か） */
+  reserveDeadlineHours: number;
   /** キャンセルの締切の言い方（「レッスンの前日20時まで」など） */
   cancelDeadline: string;
 }

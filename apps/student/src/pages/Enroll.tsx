@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Checkbox, Empty, Loadable, Notice, Skeleton, fmtMonthShort, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useOnline, useToast } from '@hanamaru/ui';
 import { TERMS_URL, api } from '../api.js';
+import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
 
 // 入会手続き・支払い（PY-01〜04）。お支払いは Stripe の画面で行い、カード情報はこちらを通らない（2章の7）
@@ -10,7 +11,7 @@ interface Options {
   packages: { id: string; name: string; lessonCount: number; admissionFee: number; lessonsPrice: number; total: number }[];
   course: { name: string; lessonsPerMonth: number; amount: number | null } | null;
   methods: { method: 'card' | 'konbini' | 'paypay'; label: string; note: string; recommended: boolean }[];
-  terms: { cancelDeadlineHours: number; cancelDeadline: string; carryover: boolean };
+  terms: { changeDeadlineHours: number; cancelDeadlineHours: number; cancelDeadline: string; carryover: boolean };
 }
 
 export function Enroll() {
@@ -41,7 +42,7 @@ export function Enroll() {
       <Loadable state={state} reload={reload} skeleton={<Skeleton block />}>
         {(o) => {
           if (o.status !== 'enrolling') return <Notice>入会手続きは済んでいます。</Notice>;
-          if (!o.course || o.packages.length === 0) return <Empty message="入会手続きの準備ができていません" text="教室でコースを決めると、ここから手続きができます。教室にご連絡ください。" />;
+          if (!o.course || o.packages.length === 0) return <Empty message="入会手続きの準備ができていません" text="教室でコースを決めると、ここから手続きができます。教室にご連絡ください。" action={<Contact />} />;
           // はじめは、申し込んだ月額コースと同じ回数のものを選んでおく
           const course = o.course;
           const month = fmtMonthShort(monthKey(new Date()));
@@ -60,15 +61,19 @@ export function Enroll() {
               <fieldset>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
-                  ここで選ぶのは{month}分だけです。{nextMonth}からは{course.name}
-                  {course.amount !== null && <span className="nowrap">（毎月{fmtYen(course.amount)}）</span>}になります。
+                  {month}末までに通う回数を選んでください。
+                  {o.terms.carryover && `余った回数は${nextMonth}末まで使えます。`}
+                  {nextMonth}からは{course.name}
+                  {course.amount !== null && <span className="nowrap">（毎月{fmtYen(course.amount)}）</span>}です。
                 </p>
                 <div className="choices">
                   {o.packages.map((p) => (
                     <label key={p.id} className="choice">
                       <input type="radio" name="package" value={p.id} checked={selected.id === p.id} onChange={() => setPackageId(p.id)} />
                       <span className="grow">
-                        <span className="list-title">{p.name}</span>
+                        <span className="list-title">
+                          {month}に{p.lessonCount}回
+                        </span>
                         {p.admissionFee > 0 && (
                           <span className="list-meta">
                             入会金{fmtYen(p.admissionFee)}とレッスン{p.lessonCount}回{fmtYen(p.lessonsPrice)}
@@ -111,26 +116,34 @@ export function Enroll() {
                 <dl className="summary prose">
                   <div>
                     <dt>期間</dt>
-                    <dd>退会のお申し出まで、毎月続きます</dd>
+                    <dd>退会のお申し出をいただくまで、毎月続きます。</dd>
                   </div>
                   <div>
                     <dt>月謝</dt>
                     <dd>
-                      {nextMonth}1日から毎月1日に{course.amount !== null ? <span className="nowrap">{fmtYen(course.amount)}（税込）</span> : '月謝'}をお支払いいただきます（{course.name}、月{course.lessonsPerMonth}回）。日割りはありません
+                      {course.name}
+                      {course.amount !== null && <span className="nowrap">（{fmtYen(course.amount)}・税込）</span>}
+                      です。{nextMonth}1日から、毎月1日にお支払いいただきます。日割りはありません。
                     </dd>
                   </div>
                   <div>
                     <dt>退会・休会</dt>
-                    <dd>教室にご連絡ください。お申し出の翌月1日から止まります。お支払い済みの月は月末まで予約でき、返金はありません</dd>
+                    <dd>教室にお申し出ください。お申し出の月の末日まで通え、翌月から月謝はかかりません。お支払い済みの月謝は返金しません。</dd>
                   </div>
+                  {o.terms.changeDeadlineHours > 0 && (
+                    <div>
+                      <dt>日時の変更</dt>
+                      <dd>レッスンの{o.terms.changeDeadlineHours}時間前まで、変更できます。</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>キャンセル</dt>
-                    <dd>{o.terms.cancelDeadline}のキャンセルは回数をお戻しします。それより後のキャンセルと無断欠席は、回数を使います</dd>
+                    <dd>{o.terms.cancelDeadline}のキャンセルは、回数をお戻しします。それより後のキャンセルと欠席は、1回分として数えます。</dd>
                   </div>
                   {o.terms.carryover && (
                     <div>
                       <dt>余った回数</dt>
-                      <dd>使わなかった回数は、翌月1日に翌月分へ足します。翌月末まで使えます</dd>
+                      <dd>使わなかった回数は、翌月末まで使えます。</dd>
                     </div>
                   )}
                 </dl>

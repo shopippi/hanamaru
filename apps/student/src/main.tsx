@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
-import { LoginPage, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize, useLoad } from '@hanamaru/ui';
+import { LoginPage, NotFound, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize, useLoad } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from './api.js';
 import { Layout } from './layout.js';
 import { Book } from './pages/Book.js';
@@ -42,6 +42,7 @@ function Login() {
 function App() {
   return (
     <BrowserRouter>
+      <PageEffects site="はなまる音楽教室" />
       <ToastProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -55,6 +56,7 @@ function App() {
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/teachers" element={<Teachers />} />
             <Route path="/enroll" element={<Enroll />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
       </ToastProvider>

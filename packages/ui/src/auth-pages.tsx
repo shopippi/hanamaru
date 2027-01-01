@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, fieldErrors, type Api } from './api.js';
 import { Button, Notice, TextField, Warning } from './components.js';
-import { Wordmark } from './icons.js';
+import { InitialMark, Wordmark } from './icons.js';
 
 // ログイン・パスワード再設定・招待（3.1、ST-01）。3つのポータルで共通の画面
 
@@ -58,6 +58,7 @@ export function AuthFrame({
 }) {
   const brand = (
     <a className="auth-brand" href="/">
+      {split && <InitialMark />}
       <Wordmark />
       {portal && <PortalTag>{portal}</PortalTag>}
     </a>
@@ -65,7 +66,7 @@ export function AuthFrame({
   return (
     <div className={split ? 'auth split' : 'auth'}>
       {split && brand}
-      <main className="auth-main">
+      <main className="auth-main" id="main" tabIndex={-1}>
         {!split && brand}
         <h1 className="page">{title}</h1>
         {description && <p className="auth-description">{description}</p>}

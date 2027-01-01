@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
-import { LoginPage, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
+import { LoginPage, NotFound, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
 import { api } from './api.js';
 import { Layout } from './layout.js';
 import { Availability } from './pages/Availability.js';
@@ -26,6 +26,7 @@ followDeviceTextSize();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
+      <PageEffects site="はなまる音楽教室 講師" />
       <ToastProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -42,6 +43,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/students/:id" element={<StudentPage />} />
             <Route path="/availability" element={<Availability />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
       </ToastProvider>

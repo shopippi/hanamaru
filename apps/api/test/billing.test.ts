@@ -330,7 +330,7 @@ describe('PY-15 入金履歴の CSV', () => {
     await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-10' });
     const csv = await paymentsCsv(f.ctx, f.admin, jst('2026-10-01'), jst('2026-11-01'));
     expect(csv.startsWith('﻿入金日時,生徒,種類,対象月,方法,金額（税込）\r\n')).toBe(true);
-    expect(csv).toContain('10月20日（火） 10:00,太郎,月謝,2026-10,現金,14300');
+    expect(csv).toContain('10月20日（火）10:00,太郎,月謝,2026-10,現金,14300');
     expect(await paymentsCsv(f.ctx, f.admin, jst('2026-11-01'), jst('2026-12-01'))).not.toContain('太郎');
   });
 });

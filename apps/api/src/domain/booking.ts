@@ -82,7 +82,10 @@ export async function studentBlocker(db: Db, student: Student, now: Date, settin
       break;
   }
   if (await hasUnpaidPastGrace(db, student.id, now, settings.graceDays)) {
-    return 'お支払いが確認できていないため予約できません。教室にご連絡ください';
+    // カードの引き落としが失敗した人は、自分でカードを変えられる
+    return hasAutopay(student)
+      ? 'お支払いが確認できていないため予約できません。ホームの「カードを変更する」でカードを確かめて、教室にご連絡ください'
+      : 'お支払いが確認できていないため予約できません。教室にご連絡ください';
   }
   return null;
 }
@@ -294,11 +297,17 @@ async function cancelInTx(
   return { refunded: true };
 }
 
-async function cancelNotices(db: Db, r: Reservation, kind: CancelKind, refunded: boolean, toAdmins: boolean): Promise<Notice[]> {
+async function cancelNotices(db: Db, r: Reservation, kind: CancelKind, refunded: boolean, toAdmins: boolean, leaving?: '休会' | '退会'): Promise<Notice[]> {
   const d = await describe(db, r);
   const notices: Notice[] = [];
-  const reason = CANCEL_REASON_LABEL[kind] ?? kind;
-  const message = messages.reservationCancelled(d, reason, refunded);
+  const reason = leaving ? `${leaving}のため` : (CANCEL_REASON_LABEL[kind] ?? kind);
+  // 未払いの月・休会や退会のあとの月は、まだ付いていない回数の予約なので「1回お戻ししました」とは書かない
+  const credits = leaving
+    ? null
+    : kind === 'unpaid'
+      ? 'お支払いを確認できると、あらためて予約できます。'
+      : `回数: ${refunded ? '1回お戻ししました' : '締切後のため戻りません'}`;
+  const message = messages.reservationCancelled(d, reason, credits);
   if (d.student) notices.push({ type: 'reservation_cancelled', to: await recipientOfStudent(db, d.student), message });
   // 体験レッスンの申込者にも知らせる（NT-01）
   if (r.trialRequestId) {
@@ -320,11 +329,12 @@ export async function cancelForCause(
   kind: 'teacher' | 'school' | 'unpaid' | 'admin',
   actor: Actor,
   now: Date,
+  leaving?: '休会' | '退会',
 ): Promise<Notice[]> {
   const notices: Notice[] = [];
   for (const r of list) {
     const { refunded } = await cancelInTx(db, r, kind, true, actor, now);
-    notices.push(...(await cancelNotices(db, r, kind, refunded, kind !== 'unpaid')));
+    notices.push(...(await cancelNotices(db, r, kind, refunded, kind !== 'unpaid', leaving)));
   }
   return notices;
 }

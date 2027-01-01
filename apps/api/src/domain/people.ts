@@ -292,7 +292,7 @@ export async function changeStudentStatus(
             ),
           )
       : [];
-    const notices = await cancelForCause(tx, later, 'admin', actor, ctx.now());
+    const notices = await cancelForCause(tx, later, 'admin', actor, ctx.now(), status === 'withdrawn' ? '退会' : '休会');
     await audit(tx, actor, 'student.status', 'student', studentId, {
       from: s.status,
       to: status,
@@ -374,15 +374,18 @@ export async function setNote(ctx: Ctx, actor: Actor, studentId: string, kind: '
 
 // --- 一覧・詳細 ---------------------------------------------------------------------
 
+const STATUS_ORDER: StudentStatus[] = ['active', 'enrolling', 'trial', 'suspended', 'withdrawn'];
+
 export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: StudentStatus; pendingApproval?: boolean } = {}) {
   assertAdmin(actor);
   const conds = [];
   if (filter.status) conds.push(eq(students.status, filter.status));
   if (filter.pendingApproval) conds.push(eq(students.approved, false));
-  return ctx.db
+  const rows = await ctx.db
     .select({
       id: students.id,
       name: students.name,
+      courseId: students.courseId,
       guardianName: students.guardianName,
       status: students.status,
       approved: students.approved,
@@ -393,8 +396,9 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
     })
     .from(students)
     .innerJoin(accounts, eq(accounts.id, students.accountId))
-    .where(conds.length ? and(...conds) : undefined)
-    .orderBy(asc(students.name));
+    .where(conds.length ? and(...conds) : undefined);
+  // 通っている人を先に、その中は五十音に近い順に並べる（DB の文字コード順では、名前を探しにくい）
+  return rows.sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.name.localeCompare(b.name, 'ja'));
 }
 
 /** 管理者の生徒詳細（4.1）: 基本情報、状態、備考、担当、レッスン記録、回数の履歴、入金記録 */
@@ -522,6 +526,7 @@ export async function lessonsOfTeacher(ctx: Ctx, actor: Actor, from: Date, to: D
       startsAt: reservations.startsAt,
       endsAt: reservations.endsAt,
       status: reservations.status,
+      attendance: reservations.attendance,
       hasRecord: sql<boolean>`exists (select 1 from ${lessonRecords} where ${lessonRecords.reservationId} = ${reservations.id})`,
     })
     .from(reservations)

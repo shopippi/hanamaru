@@ -241,7 +241,7 @@ export async function systemStatus(ctx: Ctx, actor: Actor) {
     lastFailedAt: w?.lastFailedAt ?? null,
     lastError: (w?.consecutiveFailures ?? 0) > 0 ? (w?.lastError ?? null) : null,
     consecutiveFailures: w?.consecutiveFailures ?? 0,
-    state: ((w?.consecutiveFailures ?? 0) > 0 ? 'attention' : 'ok') as State,
+    state: ((w?.consecutiveFailures ?? 0) > 0 ? 'attention' : w?.lastSucceededAt ? 'ok' : 'unset') as State,
   };
 
   const failedRows = await ctx.db

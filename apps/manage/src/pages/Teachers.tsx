@@ -71,24 +71,20 @@ export function Teachers() {
         title="講師"
         actions={
           <Button variant={adding ? 'secondary' : 'primary'} onClick={() => setAdding(!adding)} aria-expanded={adding}>
-            講師を登録
+            講師を登録する
           </Button>
         }
       />
       <div className="stack-lg">
         {adding && (
           <Panel
-            title="講師を登録"
+            title="講師を登録する"
             footer={
-              <>
-                <Button onClick={() => void add.run()} pending={add.pending}>
-                  登録して招待メールを送る
-                </Button>
-                <Button variant="quiet" onClick={() => setAdding(false)}>
-                  やめる
-                </Button>
-              </>
+              <Button onClick={() => void add.run()} pending={add.pending}>
+                登録して招待メールを送る
+              </Button>
             }
+            onClose={() => setAdding(false)}
           >
             <div className="stack">
               {error && <Warning title={error} />}
@@ -103,7 +99,7 @@ export function Teachers() {
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={5} />}>
           {(list) =>
             list.length === 0 ? (
-              <Empty message="講師はまだいません" text="「講師を登録」から追加すると、招待メールが届きます。" />
+              <Empty message="講師はまだいません" text="「講師を登録する」から追加すると、招待メールが届きます。" />
             ) : (
               <ul className="list ruled">
                 {list.map((t) => (

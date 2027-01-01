@@ -1,25 +1,17 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { a11yIssues } from './a11y.js';
 import { MANAGE, STAFF, STUDENT, login, loginAdmin, settleAnimations } from './helpers.js';
 
 // アクセシビリティの自動検査（UI-05・UI-19、WCAG 2.1 AA）。
 // axe で主な画面を調べ、重い（serious）・とても重い（critical）違反があれば失敗にする。
 // 目で見る確認や、画面の読み上げでの操作の確認の代わりにはならない（docs/verification.md）。
 
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
-
-/** 理由があって検査から外すもの。必ず理由を書く */
-const DISABLED_RULES: string[] = [];
-
 async function violations(page: Page, name: string) {
   // 読み込み中の表示（スケルトン）が消えてから調べる
   await page.locator('[aria-busy="true"]').first().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
   // 開く動き（フェード・スライド）の途中だと色の重なりを正しく測れないため、動きが終わるのを待つ
   await settleAnimations(page);
-  const result = await new AxeBuilder({ page }).withTags(TAGS).disableRules(DISABLED_RULES).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${name}: ${v.id}（${v.impact}）${v.help} — ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' / ')}`);
+  return (await a11yIssues(page)).map((v) => `${name}: ${v}`);
 }
 
 test('UI-19 / UI-05 ログインなどの画面に、重いアクセシビリティの違反がない', async ({ page }) => {

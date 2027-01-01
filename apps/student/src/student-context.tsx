@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useSearchParams } from 'react-router-dom';
 import { Empty, Loadable, Segmented, Skeleton, useLoad } from '@hanamaru/ui';
 import { api, type StudentSummary } from './api.js';
+import { Contact } from './contact.js';
 
 // 保護者アカウントの子どもの切り替え（ST-04）。予約・回数・支払いは子どもごとに分かれる
 
@@ -46,7 +47,7 @@ export function StudentProvider({ children }: { children: ReactNode }) {
   return (
     <Loadable state={state} reload={reload} skeleton={<Skeleton block />}>
       {(students) => {
-        if (students.length === 0) return <Empty message="生徒の登録がありません。教室にご連絡ください。" />;
+        if (students.length === 0) return <Empty message="生徒の登録がありません。教室にご連絡ください。" action={<Contact />} />;
         const linked = usedLink ? undefined : students.find((s) => s.id === asked);
         const current = linked ?? students.find((s) => s.id === selected) ?? students[0]!;
         return <StudentContext.Provider value={{ students, current, select }}>

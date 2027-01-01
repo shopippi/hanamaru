@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button, ConfirmDialog, Empty, Loadable, Panel, Segmented, Skeleton, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
-import { useAction, useLoad } from './hooks.js';
+import { useAction, useLoad, useUnsaved } from './hooks.js';
 import { CalLine, compactRange, hourRange, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
@@ -97,13 +97,16 @@ export function AvailabilityEditor({
   allowTrial?: boolean;
 }) {
   const [tab, setTab] = useState<'calendar' | 'weekly'>('calendar');
+  // 一度開いた「毎週の基本」は、切り替えても作り直さない（書きかけを消さない）
+  const [opened, setOpened] = useState(false);
   return (
     <div className="stack-lg">
-      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={setTab} />
-      {tab === 'calendar' ? (
-        <CalendarEditor loadCalendar={loadCalendar} saveDay={saveDay} lessonTypes={lessonTypes} allowTrial={allowTrial} />
-      ) : (
-        <WeeklyEditor load={load} save={save} lessonTypes={lessonTypes} allowTrial={allowTrial} />
+      <Segmented label="設定のしかた" value={tab} options={[['calendar', 'カレンダー'], ['weekly', '毎週の基本']] as const} onChange={(v) => (setTab(v), setOpened(opened || v === 'weekly'))} />
+      {tab === 'calendar' && <CalendarEditor loadCalendar={loadCalendar} saveDay={saveDay} lessonTypes={lessonTypes} allowTrial={allowTrial} />}
+      {opened && (
+        <div hidden={tab !== 'weekly'}>
+          <WeeklyEditor load={load} save={save} lessonTypes={lessonTypes} allowTrial={allowTrial} />
+        </div>
       )}
     </div>
   );
@@ -123,6 +126,7 @@ function WeeklyEditor({
   const toast = useToast();
   const { state, reload } = useLoad(load, []);
   const [rules, setRules] = useState<AvRule[] | null>(null);
+  useUnsaved(rules !== null);
   const [pendingChange, setPendingChange] = useState<{ change: AvChange; affected: AvResult['affected'] } | null>(null);
   const types = lessonTypes.filter((t) => t.active);
 
@@ -135,7 +139,7 @@ function WeeklyEditor({
         return;
       }
       setPendingChange(null);
-      toast(res.affected.length ? `変更しました。${res.affected.length}件の予約を講師都合で取り消しました` : '変更しました');
+      toast(res.affected.length ? `変更しました。${res.affected.length}件の予約を、講師の都合で取り消しました` : '変更しました');
       setRules(null);
       reload();
     } catch (e) {
@@ -154,19 +158,14 @@ function WeeklyEditor({
               title="毎週の基本の空き時間"
               flush
               footer={
-                <>
-                  <Button
-                    variant="secondary"
-                    disabled={types.length === 0}
-                    onClick={() => setRules([...current, { weekday: 1, startTime: '15:00', endTime: '18:00', lessonTypeId: types[0]?.id ?? '', roomId: null, forTrial: false }])}
-                  >
-                    <IconPlus size={18} />
-                    時間帯を足す
-                  </Button>
-                  <Button onClick={() => void submit.run({ rules: current }, false)} pending={submit.pending} disabled={rules === null}>
-                    保存する
-                  </Button>
-                </>
+                <Button
+                  variant="secondary"
+                  disabled={types.length === 0}
+                  onClick={() => setRules([...current, { weekday: 1, startTime: '15:00', endTime: '18:00', lessonTypeId: types[0]?.id ?? '', roomId: null, forTrial: false }])}
+                >
+                  <IconPlus size={18} />
+                  時間帯を足す
+                </Button>
               }
             >
               {current.length === 0 && <Empty message="空き時間はまだありません" />}
@@ -217,6 +216,19 @@ function WeeklyEditor({
               ))}
             </Panel>
             <p className="small muted">カレンダーで日ごとに決めた日は、そちらの時間を使います。</p>
+            <div className={rules ? 'save-bar changed' : 'save-bar'}>
+              <span role="status">{rules ? '保存していない変更があります' : '変更はありません'}</span>
+              <div className="row">
+                <Button onClick={() => void submit.run({ rules: current }, false)} pending={submit.pending} disabled={rules === null}>
+                  保存する
+                </Button>
+                {rules && (
+                  <Button variant="quiet" onClick={() => setRules(null)}>
+                    元に戻す
+                  </Button>
+                )}
+              </div>
+            </div>
             <ConfirmDialog
               open={!!pendingChange}
               title="予約が入っている時間帯があります"
@@ -235,7 +247,7 @@ function WeeklyEditor({
                       </li>
                     ))}
                   </ul>
-                  <p>変更すると「講師都合のキャンセル」となり、回数を生徒に戻し、生徒と教室にメールでお知らせします。</p>
+                  <p>回数を生徒に戻し、生徒と教室にメールでお知らせします。</p>
                 </Warning>
               )}
             </ConfirmDialog>
@@ -315,7 +327,8 @@ function CalendarEditor({
   const toast = useToast();
   const types = lessonTypes.filter((t) => t.active);
   const [month, setMonth] = useState(() => monthKey(new Date()));
-  const { state, reload } = useLoad(() => loadCalendar(month), [month]);
+  const { state, reload } = useLoad(() => loadCalendar(month), [month], { hold: true });
+  const busy = state.kind === 'ready' && !!state.stale;
   const [picked, setPicked] = useState<string | null>(null);
   const [draft, setDraft] = useState<AvDayWindow[]>([]);
   const [pending, setPending] = useState<{ input: AvDayInput; affected: AvResult['affected'] } | null>(null);
@@ -330,7 +343,7 @@ function CalendarEditor({
       setPending(null);
       toast(
         res.affected.length
-          ? `${fmtDateKey(input.date)}を変更しました。${res.affected.length}件の予約を講師都合で取り消しました`
+          ? `${fmtDateKey(input.date)}を変更しました。${res.affected.length}件の予約を、講師の都合で取り消しました`
           : `${fmtDateKey(input.date)}の空き時間を変更しました`,
       );
       reload();
@@ -359,6 +372,7 @@ function CalendarEditor({
                 month={month}
                 onMonth={(m) => (setMonth(m), setPicked(null))}
                 today={cal.today}
+                busy={busy}
                 isSelected={(d) => d === picked}
                 isMuted={(d) => (byDate.get(d)?.school.length ?? 0) === 0}
                 describeDay={describe}
@@ -374,7 +388,7 @@ function CalendarEditor({
                   const open = closed ? x.windows.filter((w) => types.find((t) => t.id === w.lessonTypeId)?.online) : x.windows;
                   return (
                     <>
-                      {closed && <CalLine full="教室休み" short="休" />}
+                      {closed && <CalLine full="教室休み" short="休み" />}
                       {closed && open.length === 0 ? null : open.length === 0 ? (
                         <CalLine full="空きなし" short="なし" />
                       ) : (
@@ -384,20 +398,20 @@ function CalendarEditor({
                           short={hourRange(open[0]!.startTime, open[0]!.endTime)}
                         />
                       )}
-                      {open.length > 1 && <CalLine full={`ほか${open.length - 1}つ`} short={`他${open.length - 1}`} />}
+                      {open.length > 1 && <CalLine full={`ほか${open.length - 1}つ`} short={`ほか${open.length - 1}`} />}
                       {x.overridden && <CalLine full="この日だけ" short="変更" />}
-                      {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
+                      {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`予約${x.reservations}`} />}
                     </>
                   );
                 }}
               />
               {/* この月に出ている略し方だけを説明する */}
               <p className="cal-legend">
-                {cal.days.some((x) => x.windows.length > 0) && <span>時刻: 空き時間（15–20 は15時から20時）</span>}
-                {cal.days.some((x) => x.windows.length > 1) && <span>他1: ほかに1つの時間帯</span>}
+                {cal.days.some((x) => x.windows.length > 0) && <span>時刻: 空き時間</span>}
+                {cal.days.some((x) => x.windows.length > 1) && <span>ほか1: ほかに1つの時間帯</span>}
                 {cal.days.some((x) => x.overridden) && <span>変更: この日だけ時間を変えた日</span>}
-                {cal.days.some((x) => x.reservations > 0) && <span>件: 入っている予約</span>}
-                {cal.days.some((x) => x.school.length === 0) && <span>休: 教室が休み</span>}
+                {cal.days.some((x) => x.reservations > 0) && <span>予約: 入っている件数</span>}
+                {cal.days.some((x) => x.school.length === 0) && <span>休み: 教室が休み</span>}
               </p>
             </div>
             <Panel title={day ? fmtDateKey(day.date) : '日ごとの空き時間'}>
@@ -453,7 +467,7 @@ function CalendarEditor({
                       </li>
                     ))}
                   </ul>
-                  <p>変更すると「講師都合のキャンセル」となり、回数を生徒に戻し、生徒と教室にメールでお知らせします。</p>
+                  <p>回数を生徒に戻し、生徒と教室にメールでお知らせします。</p>
                 </Warning>
               )}
             </ConfirmDialog>

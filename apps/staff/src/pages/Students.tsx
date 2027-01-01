@@ -12,6 +12,7 @@ import {
   useAction,
   useLoad,
   useToast,
+  useUnsaved,
 } from '@hanamaru/ui';
 import { api, type StudentDetail } from '../api.js';
 
@@ -59,6 +60,7 @@ function Detail({ s }: { s: StudentDetail }) {
   const toast = useToast();
   const [note, setNote] = useState(s.teacherNote);
   const [saved, setSaved] = useState(s.teacherNote);
+  useUnsaved(note !== saved);
   const save = useAction(async () => {
     try {
       await api.put(`/students/${s.id}/teacher-note`, { text: note });

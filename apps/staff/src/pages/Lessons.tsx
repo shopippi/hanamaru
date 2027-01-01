@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { DayCell, IconChevronLeft, IconChevronRight, Loadable, Skeleton, addDaysKey, dateKey, fmtDateKey, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
@@ -23,15 +24,19 @@ function WeekSkeleton() {
   );
 }
 
+/** 終わったのに、まだ記録がないレッスン */
+const needsRecord = (l: Lesson, now: Date) => !!l.studentId && l.status !== 'pending' && !l.hasRecord && l.attendance !== 'no_show' && new Date(l.endsAt) <= now;
+
 /** 記録への入り口。終わってまだ書いていないレッスンだけを、目立つボタンにする */
 function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   const now = new Date();
-  const waiting = !lesson.hasRecord && new Date(lesson.endsAt) <= now;
+  // 欠席のレッスンは、書かなくてよい（書くことはできる）
+  const waiting = needsRecord(lesson, now);
   // まだ始まっていないレッスンには出さない
   if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
   return (
     <Link className={waiting ? 'btn btn-secondary' : 'link-btn'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
-      {lesson.hasRecord ? '記録を直す' : '記録を書く'}
+      {lesson.hasRecord ? '記録を見る・直す' : '記録を書く'}
       <span className="visually-hidden">（{lesson.studentName}）</span>
     </Link>
   );
@@ -46,7 +51,14 @@ export function Lessons() {
   const week = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? mondayOf(asked) : thisWeek;
   const setWeek = (w: string) => setParams(w === thisWeek ? {} : { week: w }, { replace: true });
   const to = addDaysKey(week, 6);
-  const { state, reload } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week]);
+  const { state, reload, data } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week]);
+  // 今週の、記録が済んだ過ぎた日は畳む（今日から見えるように）
+  const [showPast, setShowPast] = useState(false);
+  const now = new Date();
+  const folded =
+    week === thisWeek && !showPast && data
+      ? Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).filter((d) => d < today && !data.some((l) => dateKey(l.startsAt) === d && needsRecord(l, now)))
+      : [];
 
   return (
     <div className="stack">
@@ -63,10 +75,25 @@ export function Lessons() {
             <IconChevronRight />
           </button>
         </div>
+        {week !== thisWeek && (
+          <p className="week-note center">
+            <button type="button" className="link-btn" onClick={() => setWeek(thisWeek)}>
+              今週へ戻る
+            </button>
+          </p>
+        )}
         <Loadable state={state} reload={reload} skeleton={<WeekSkeleton />}>
           {(lessons) => (
+            <>
+            {folded.length > 0 && (
+              <p className="week-note">
+                <button type="button" className="link-btn quiet" onClick={() => setShowPast(true)}>
+                  終わった日を見る（{folded.length}日）
+                </button>
+              </p>
+            )}
             <ul className="days">
-              {Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).map((day) => {
+              {Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).filter((d) => !folded.includes(d)).map((day) => {
                 const ls = lessons.filter((l) => dateKey(l.startsAt) === day);
                 return (
                   <li key={day} className={['day', day === today ? 'today' : '', ls.length === 0 ? 'none' : ''].join(' ').trim()}>
@@ -85,7 +112,10 @@ export function Lessons() {
                                   {l.status === 'pending' && ' '}
                                   {l.status === 'pending' && <span className="badge-strong">仮予約</span>}
                                 </span>
-                                <span className="list-meta">{l.lessonTypeName}</span>
+                                <span className="list-meta">
+                                  {l.lessonTypeName}
+                                  {l.attendance === 'no_show' && '・欠席'}
+                                </span>
                               </span>
                               {l.studentId && l.status !== 'pending' && (
                                 <span className="res-actions">
@@ -101,16 +131,10 @@ export function Lessons() {
                 );
               })}
             </ul>
+            </>
           )}
         </Loadable>
       </div>
-      {week !== thisWeek && (
-        <p>
-          <button type="button" className="link-btn" onClick={() => setWeek(thisWeek)}>
-            今週へ戻る
-          </button>
-        </p>
-      )}
     </div>
   );
 }

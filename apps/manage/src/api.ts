@@ -12,6 +12,7 @@ export type StudentStatus = 'trial' | 'enrolling' | 'active' | 'suspended' | 'wi
 export interface StudentRow {
   id: string;
   name: string;
+  courseId: string | null;
   guardianName: string | null;
   status: StudentStatus;
   approved: boolean;
@@ -96,7 +97,7 @@ export interface Slot {
 export const whoOf = (r: ReservationRow) => r.studentName ?? `体験: ${r.trialName ?? ''}`;
 
 /** いま選べる支払い方法（設定で止めているものは出さない: PY-04）。選んでいる値が止めた方法でも、表示は残す */
-const BILLING_LABELS = { card: 'カード（自動課金）', konbini: 'コンビニ', paypay: 'PayPay', cash: '現金' } as const;
+const BILLING_LABELS = { card: 'カード（自動引き落とし）', konbini: 'コンビニ', paypay: 'PayPay', cash: '現金' } as const;
 export function useBillingOptions(current?: string): { value: string; label: string }[] {
   const { data } = useLoad(() => api.get<{ konbiniEnabled: boolean; paypayEnabled: boolean }>('/settings'), []);
   const enabled = new Set(['card', 'cash', ...(data?.konbiniEnabled ? ['konbini'] : []), ...(data?.paypayEnabled ? ['paypay'] : [])]);

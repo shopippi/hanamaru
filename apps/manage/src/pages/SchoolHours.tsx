@@ -49,9 +49,12 @@ const DEFAULT_WINDOW: Window = { startTime: '10:00', endTime: '21:00' };
 export function SchoolHours() {
   const toast = useToast();
   const [month, setMonth] = useState(() => monthKey(new Date()));
-  const { state, reload } = useLoad(() => api.get<Calendar>(`/school-hours?month=${month}`), [month]);
+  const { state, reload } = useLoad(() => api.get<Calendar>(`/school-hours?month=${month}`), [month], { hold: true });
   const [selected, setSelected] = useState<string[]>([]);
-  const [windows, setWindows] = useState<Window[]>([DEFAULT_WINDOW]);
+  const [windows, setWindowsRaw] = useState<Window[]>([DEFAULT_WINDOW]);
+  // 時間を手で直したあとは、日を足しても上書きしない
+  const [edited, setEdited] = useState(false);
+  const setWindows = (w: Window[]) => (setEdited(true), setWindowsRaw(w));
   const [pending, setPending] = useState<{ body: { dates: string[]; windows: Window[] }; affected: Result['affected'] } | null>(null);
 
   const apply = useAction(async (body: { dates: string[]; windows: Window[] }, confirm: boolean) => {
@@ -63,8 +66,9 @@ export function SchoolHours() {
       }
       setPending(null);
       const what = body.windows.length ? '受付時間を設定しました' : '休みにしました';
-      toast(res.affected.length ? `${body.dates.length}日の${what}。${res.affected.length}件の予約を教室都合で取り消しました` : `${body.dates.length}日の${what}`);
+      toast(res.affected.length ? `${body.dates.length}日の${what}。${res.affected.length}件の予約を、教室の都合で取り消しました` : `${body.dates.length}日の${what}`);
       setSelected([]);
+      setEdited(false);
       reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
@@ -80,19 +84,21 @@ export function SchoolHours() {
         {(cal) => {
           const byDate = new Map(cal.days.map((d) => [d.date, d]));
           const future = datesOfMonth(month).filter((d) => d >= cal.today);
-          const toggle = (d: string) => {
-            const next = selected.includes(d) ? selected.filter((x) => x !== d) : [...selected, d].sort();
+          const hoursOf = (d: string) => (byDate.get(d)?.windows ?? []).map((w) => `${w.startTime}〜${w.endTime}`).join('、');
+          /** 選んだ日の受付時間がそろっていれば、それを編集の初めの値にする */
+          const choose = (next: string[]) => {
             setSelected(next);
-            // 1日だけ選んだときは、その日の今の時間帯を編集の初期値にする
-            if (next.length === 1) {
-              const w = byDate.get(next[0]!)?.windows ?? [];
-              setWindows(w.length ? w : [DEFAULT_WINDOW]);
-            }
+            if (next.length === 0) setEdited(false);
+            if (next.length === 0 || edited) return;
+            const w = new Set(next.map(hoursOf)).size === 1 ? (byDate.get(next[0]!)?.windows ?? []) : [];
+            setWindowsRaw(w.length ? w.map(({ startTime, endTime }) => ({ startTime, endTime })) : [DEFAULT_WINDOW]);
           };
+          const mixed = new Set(selected.map(hoursOf)).size > 1;
+          const toggle = (d: string) => choose(selected.includes(d) ? selected.filter((x) => x !== d) : [...selected, d].sort());
           const selectWeekday = (wd: number) => {
             const ds = future.filter((d) => weekdayOfKey(d) === wd);
             const all = ds.every((d) => selected.includes(d));
-            setSelected(all ? selected.filter((d) => !ds.includes(d)) : [...new Set([...selected, ...ds])].sort());
+            choose(all ? selected.filter((d) => !ds.includes(d)) : [...new Set([...selected, ...ds])].sort());
           };
           const affectedCount = selected.reduce((n, d) => n + (byDate.get(d)?.reservations ?? 0), 0);
           return (
@@ -103,6 +109,7 @@ export function SchoolHours() {
                   month={month}
                   onMonth={(m) => (setMonth(m), setSelected([]))}
                   today={cal.today}
+                  busy={state.kind === 'ready' && !!state.stale}
                   isSelected={(d) => selected.includes(d)}
                   isMuted={(d) => (byDate.get(d)?.windows.length ?? 0) === 0}
                   onPick={toggle}
@@ -118,21 +125,19 @@ export function SchoolHours() {
                     return (
                       <>
                         {x.windows.length === 0 ? (
-                          <CalLine full="休み" short="休" />
+                          <CalLine full="休み" short="休み" />
                         ) : (
                           x.windows.map((w) => <CalLine key={w.startTime} strong full={compactRange(w.startTime, w.endTime)} short={hourRange(w.startTime, w.endTime)} />)
                         )}
-                        {x.closures.length > 0 && <CalLine full="休講" short="講" />}
-                        {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
+                        {x.closures.length > 0 && <CalLine full="休講" short="休講" />}
+                        {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`予約${x.reservations}`} />}
                       </>
                     );
                   }}
                 />
                 <p className="cal-legend">
-                  <span>時刻: 受付時間（10–20 は10時から20時）</span>
-                  {cal.days.some((x) => x.reservations > 0) && <span>件: 入っている予約</span>}
-                  {cal.days.some((x) => x.windows.length === 0) && <span>休: 受け付けない日</span>}
-                  {cal.days.some((x) => x.closures.length > 0) && <span>講: 休講</span>}
+                  <span>時刻: 受付時間</span>
+                  {cal.days.some((x) => x.reservations > 0) && <span>予約: 入っている件数</span>}
                 </p>
                 <div className="stack-sm">
                   <p className="field-label">曜日でまとめて選ぶ</p>
@@ -143,8 +148,8 @@ export function SchoolHours() {
                       </button>
                     ))}
                     {selected.length > 0 && (
-                      <button type="button" className="link-btn" onClick={() => setSelected([])}>
-                        選択を解除
+                      <button type="button" className="link-btn" onClick={() => choose([])}>
+                        選択を解除する
                       </button>
                     )}
                   </div>
@@ -159,6 +164,7 @@ export function SchoolHours() {
                     {affectedCount > 0 && <p>選んだ日には予約が{affectedCount}件あります。受付時間の外になる対面の予約は、確かめてから取り消します。</p>}
                     <div className="stack-sm">
                       <p className="field-label">受け付ける時間</p>
+                      {mixed && <p className="small muted">選んだ日の今の時間はそろっていません。「この時間で受け付ける」を押すと、すべて下の時間になります。</p>}
                       {windows.map((w, i) => (
                         <div key={i} className="window-row">
                           <span className="time-pair">

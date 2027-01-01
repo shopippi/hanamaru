@@ -76,7 +76,7 @@ export function SystemPage() {
     setBusyId(id);
     try {
       await api.post(`/system/notifications/${id}/${kind}`, {});
-      toast(kind === 'resend' ? '通知を送り直しました' : 'この通知は送らないことにしました');
+      toast(kind === 'resend' ? '通知を送り直しました' : '確認済みにしました');
       reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : '処理できませんでした', 'error');
@@ -111,7 +111,7 @@ export function SystemPage() {
               <p className="all-clear">
                 <IconCheck size={18} />
                 <span>
-                  すべて正常に動いています <span className="muted nowrap">{fmtDateTime(s.checkedAt)}</span>
+                  要確認の項目はありません <span className="muted nowrap">{fmtDateTime(s.checkedAt)}</span>
                 </span>
               </p>
             )}
@@ -140,11 +140,11 @@ export function SystemPage() {
                       <span className="row">
                         {n.canResend && (
                           <Button variant="secondary" onClick={() => void act.run(n.id, 'resend')} pending={busyId === n.id} pendingLabel="送っています…" disabled={act.pending && busyId !== n.id}>
-                            再送
+                            再送する
                           </Button>
                         )}
                         <Button variant="quiet" onClick={() => setDismissing(n)} disabled={act.pending}>
-                          送らない
+                          確認済みにする
                         </Button>
                       </span>
                     </li>
@@ -153,13 +153,13 @@ export function SystemPage() {
               )}
             </Panel>
 
-            <Panel title="動いているもの" flush>
+            <Panel title="各機能の状態" flush>
               <dl className="facts wide">
                 <div>
                   <dt>Stripe の通知</dt>
                   <dd>
-                    <StateText state={s.stripeWebhook.state} />
-                    <span className="list-meta">{s.stripeWebhook.lastReceivedAt ? `最後の受信 ${fmtDateTime(s.stripeWebhook.lastReceivedAt)}` : 'まだ受信していません'}</span>
+                    {s.stripeWebhook.state === 'unset' ? '未受信' : <StateText state={s.stripeWebhook.state} />}
+                    <span className="list-meta">{s.stripeWebhook.lastReceivedAt ? `最後の受信 ${fmtDateTime(s.stripeWebhook.lastReceivedAt)}` : 'Stripe をつなぐと、ここに受信の時刻が出ます'}</span>
                     {s.stripeWebhook.consecutiveFailures > 0 && (
                       <span className="small break">
                         {s.stripeWebhook.consecutiveFailures}回続けて失敗（{at(s.stripeWebhook.lastFailedAt)}）: {s.stripeWebhook.lastError}。Stripe が自動で送り直します。続くときは開発者に連絡してください。
@@ -219,8 +219,8 @@ export function SystemPage() {
       </Loadable>
       <ConfirmDialog
         open={!!dismissing}
-        title="このメールを送らないことにしますか"
-        confirmLabel="送らない"
+        title="このメールを確認済みにしますか"
+        confirmLabel="確認済みにする"
         cancelLabel="戻る"
         pending={act.pending}
         onCancel={() => setDismissing(null)}
@@ -230,7 +230,7 @@ export function SystemPage() {
           void act.run(n.id, 'dismiss');
         }}
       >
-        <p>「{dismissing?.subject}」を一覧から外します。{dismissing?.recipient} には届きません。</p>
+        <p>「{dismissing?.subject}」を一覧から外し、もう送り直しません。{dismissing?.recipient} には届いていないので、必要なら直接お伝えください。</p>
       </ConfirmDialog>
     </div>
   );

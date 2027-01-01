@@ -43,17 +43,17 @@ export function Students() {
         actions={
           <>
             <Button variant="secondary" onClick={() => setMode(mode === 'csv' ? 'list' : 'csv')} aria-expanded={mode === 'csv'}>
-              CSVで登録
+              CSVで登録する
             </Button>
             <Button variant={mode === 'list' ? 'primary' : 'secondary'} onClick={() => setMode(mode === 'new' ? 'list' : 'new')} aria-expanded={mode === 'new'}>
-              生徒を登録
+              生徒を登録する
             </Button>
           </>
         }
       />
       <div className="stack-lg">
-        {mode === 'new' && <NewStudent onDone={() => (setMode('list'), reload())} />}
-        {mode === 'csv' && <CsvImport onDone={() => (setMode('list'), reload())} />}
+        {mode === 'new' && <NewStudent onDone={() => (setMode('list'), reload())} onCancel={() => setMode('list')} />}
+        {mode === 'csv' && <CsvImport onDone={() => (setMode('list'), reload())} onCancel={() => setMode('list')} />}
         <div className="tabs" role="group" aria-label="状態で絞り込む">
           {[['', 'すべて'], ...Object.entries(STUDENT_STATUS_LABEL)].map(([k, label]) => (
             <button key={k} type="button" aria-pressed={!pending && status === k} onClick={() => setParams(k ? { status: k } : {})}>
@@ -115,7 +115,7 @@ export function Students() {
   );
 }
 
-function NewStudent({ onDone }: { onDone: () => void }) {
+function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const navigate = useNavigate();
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<Course[]>('/courses')]), []);
@@ -147,7 +147,8 @@ function NewStudent({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     const local: Record<string, string> = {};
     if (!form.name.trim()) local.name = '生徒の名前を入力してください';
-    if (!form.accountEmail.includes('@')) local.accountEmail = 'メールアドレスの形式が正しくありません';
+    if (!form.accountEmail.trim()) local.accountEmail = 'メールアドレスを入力してください';
+    else if (!form.accountEmail.includes('@')) local.accountEmail = 'メールアドレスの形式が正しくありません';
     setErrors(local);
     focusFirstError();
     if (!Object.keys(local).length) void save.run();
@@ -155,7 +156,10 @@ function NewStudent({ onDone }: { onDone: () => void }) {
   return (
     <form className="panel" onSubmit={submit} noValidate>
       <div className="panel-header">
-        <h2>生徒を登録</h2>
+        <h2>生徒を登録する</h2>
+        <button type="button" className="link-btn" onClick={onCancel}>
+          閉じる
+        </button>
       </div>
       <div className="panel-body stack">
       <p>登録すると、ログインメールに招待が届きます。きょうだいは、同じログインメールで登録してください。</p>
@@ -213,20 +217,21 @@ function NewStudent({ onDone }: { onDone: () => void }) {
         <Button type="submit" pending={save.pending}>
           登録して招待メールを送る
         </Button>
-        <Button variant="quiet" onClick={onDone}>
-          やめる
-        </Button>
       </div>
     </form>
   );
 }
 
-function CsvImport({ onDone }: { onDone: () => void }) {
+function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const [csv, setCsv] = useState('');
   const [confirming, setConfirming] = useState(false);
   // 見出しの行を除いた、空でない行の数
-  const count = Math.max(0, csv.split(/\r?\n/).filter((l) => l.replace(/,/g, '').trim()).length - 1);
+  const lines = csv.split(/\r?\n/).filter((l) => l.replace(/,/g, '').trim());
+  const count = Math.max(0, lines.length - 1);
+  // 確かめる画面に、はじめの数人の名前を出す（違うファイルに気づけるように）
+  const nameAt = (lines[0] ?? '').split(',').findIndex((h) => h.replace(/["\uFEFF]/g, '').trim() === '生徒名');
+  const names = nameAt < 0 ? [] : lines.slice(1, 4).map((l) => (l.split(',')[nameAt] ?? '').replace(/"/g, '').trim()).filter(Boolean);
   const [result, setResult] = useState<{ created: number; errors: { line: number; message: string }[] } | null>(null);
   const run = useAction(async () => {
     try {
@@ -245,14 +250,17 @@ function CsvImport({ onDone }: { onDone: () => void }) {
   return (
     <div className="panel">
       <div className="panel-header">
-        <h2>CSVで一括登録</h2>
+        <h2>CSVで登録する</h2>
+        <button type="button" className="link-btn" onClick={onCancel}>
+          閉じる
+        </button>
       </div>
       <div className="panel-body stack">
       <p className="small secondary">
         1行目の見出し: <code>ログインメール,保護者名,生徒名,電話番号,生徒のメール,住所</code>
       </p>
       <p className="small secondary">
-        続けて <code>月額コース,担当講師</code> の列を置くと、コースと担当講師もまとめて入ります（名前で書きます。担当講師が複数なら「、」で区切ります）。「生徒のメール」を入れた生徒へのお知らせは、そのアドレスだけに届きます。同じログインメールの行は、同じ家庭の兄弟として登録します。
+        続けて <code>月額コース,担当講師</code> の列を置くと、コースと担当講師もまとめて入ります（名前で書きます。担当講師が複数なら「、」で区切ります）。「生徒のメール」を入れた生徒へのお知らせは、そのアドレスだけに届きます。同じログインメールの行は、同じ家庭のきょうだいとして登録します。
       </p>
       <label className="btn btn-secondary">
         <IconUpload size={18} />
@@ -285,11 +293,14 @@ function CsvImport({ onDone }: { onDone: () => void }) {
         <Button onClick={() => setConfirming(true)} pending={run.pending} disabled={count === 0}>
           {count > 0 ? `${count}人を登録する` : '登録する'}
         </Button>
-        <Button variant="quiet" onClick={onDone}>
-          やめる
-        </Button>
       </div>
       <ConfirmDialog open={confirming} title={`${count}人を登録しますか`} confirmLabel="登録して招待メールを送る" cancelLabel="戻る" pending={run.pending} onCancel={() => setConfirming(false)} onConfirm={() => void run.run()}>
+        {names.length > 0 && (
+          <p className="strong">
+            {names.join('、')}
+            {count > names.length && ` ほか${count - names.length}人`}
+          </p>
+        )}
         <ul className="effects">
           <li>全員が「入会手続き中」・カード払いで登録されます。</li>
           <li>登録するとすぐに、それぞれのログインメールへ招待を送ります。</li>

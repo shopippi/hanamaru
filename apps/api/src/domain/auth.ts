@@ -22,7 +22,7 @@ export type Session = typeof sessions.$inferSelect;
 
 /** メールとパスワードのどちらが違うかを特定させない共通のメッセージ（AU-02） */
 export const LOGIN_FAILED = 'メールアドレスまたはパスワードが正しくありません';
-const LOCKED = 'ログインに続けて失敗したため、一時的にログインできません。しばらくしてからお試しください';
+const locked = async (db: Db) => unauthorized(`続けて失敗したため、一時的にログインできません。${(await getSettings(db)).lockMinutes}分ほどたってからお試しください`);
 
 const unauthorized = (message: string) => new DomainError('unauthorized', message);
 
@@ -70,7 +70,7 @@ export async function login(ctx: Ctx, portal: Role, email: string, password: str
   const passwordOk = await verifyPassword(password, account.passwordHash);
   // ロック中は、パスワードが正しいときだけ「一時的にログインできません」と出す。
   // 間違ったパスワードには通常の失敗と同じ文言を返し、アカウントがあるかどうかを知らせない（AU-02、AU-05）
-  if (account.lockedUntil && account.lockedUntil > now) throw unauthorized(passwordOk ? LOCKED : LOGIN_FAILED);
+  if (account.lockedUntil && account.lockedUntil > now) throw passwordOk ? await locked(ctx.db) : unauthorized(LOGIN_FAILED);
   if (!passwordOk) {
     await countFailure(ctx, account.id, 'password');
     throw unauthorized(LOGIN_FAILED);
@@ -159,12 +159,12 @@ export async function verifyMfa(ctx: Ctx, auth: Authenticated, code: string): Pr
   const now = ctx.now();
   const [account] = await ctx.db.select().from(accounts).where(eq(accounts.id, auth.account.id));
   if (!account?.totpSecret) throw invalid('先に認証アプリを登録してください');
-  if (account.lockedUntil && account.lockedUntil > now) throw unauthorized(LOCKED);
+  if (account.lockedUntil && account.lockedUntil > now) throw await locked(ctx.db);
   const step = totpStep(account.totpSecret, code, now);
   if (step === null || (account.totpLastStep !== null && step <= account.totpLastStep)) {
     if (await countFailure(ctx, account.id, 'totp')) {
       await ctx.db.delete(sessions).where(and(eq(sessions.accountId, account.id), eq(sessions.mfaPending, true)));
-      throw unauthorized(LOCKED);
+      throw await locked(ctx.db);
     }
     throw unauthorized('確認コードが正しくありません');
   }

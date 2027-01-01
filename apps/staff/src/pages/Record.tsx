@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useLoad, useToast } from '@hanamaru/ui';
+import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
 import { api, type Lesson, type StudentDetail } from '../api.js';
 
 // レッスン記録の入力（SR-04）。その回の内容と、どこまで進んだか
@@ -47,6 +47,7 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  useUnsaved(!pending && (content !== (existing?.content ?? '') || progress !== (existing?.progress ?? '')));
   const last = student.lessonRecords.filter((r) => r.reservationId !== reservationId).at(-1);
 
   const submit = async (e: FormEvent) => {

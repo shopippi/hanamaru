@@ -9,14 +9,13 @@ import { listSlots, type Slot } from './availability.js';
 import { cancelTrialReservations, sendNotices } from './booking.js';
 import { actorId, SYSTEM, type Actor, type Ctx } from './context.js';
 import { conflict, invalid, notFound, ruleViolation } from './errors.js';
-import type { Message } from './notify.js';
+import { SIGNATURE, type Message } from './notify.js';
 import { getSettings } from './settings.js';
 
 // 体験レッスン（3.7）
 // TR-01: フォームで申込を受け、管理者が枠を押さえて連絡する
 // TR-02: 体験専用の枠を一般に公開する（設定でON/OFF）。通常の枠は生徒にしか見せない
 
-const SIGNATURE = '\n\n--\nはなまる音楽教室';
 
 export const trialInput = z.object({
   name: z.string().trim().min(1, 'お名前を入力してください').max(100),

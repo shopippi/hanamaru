@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -7,11 +7,12 @@ import {
   Row,
   Skeleton,
   Warning,
+  dateKey,
   fmtDate,
   fmtDateKey,
   fmtMonthShort,
-  fmtDateTime,
   fmtTimeRange,
+  fmtYen,
   useAction,
   useLoad,
   useToast,
@@ -19,6 +20,7 @@ import {
 import { api, type Home as HomeData, type LessonMark, type TeacherProfile } from '../api.js';
 import { AddToHomeGuide } from '../notices.js';
 import { TeacherCard } from '../teacher-card.js';
+import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
 
 // 生徒のトップ。今月の残り回数・次の予約・お支払い状況を、1画面で分かるように出す（MB-01）
@@ -52,17 +54,45 @@ function HomeSkeleton() {
 // --- 今月のレッスン ---------------------------------------------------------------
 
 const MARK_TEXT: Record<LessonMark, string> = {
-  booked: '予約済み',
+  booked: '予約',
   pending: '仮予約',
-  now: 'レッスン中',
+  now: '受講中',
   attended: '受講',
   absent: '欠席',
-  late_cancel: '取り消し（締切後）',
+  late_cancel: 'キャンセル',
 };
+
+/** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
+function Ticket({ h }: { h: HomeData }) {
+  const total = h.lessons.length + h.remaining;
+  if (total === 0) return null;
+  return (
+    <ul className="ticket" aria-label={`${fmtMonthShort(h.month)}のレッスン`} style={{ '--n': Math.min(5, Math.max(4, total)) } as CSSProperties}>
+      {h.lessons.map((l) => {
+        const upcoming = l.mark === 'booked' || l.mark === 'pending' || l.mark === 'now';
+        const [date, weekday] = fmtDate(l.startsAt).split('（');
+        return (
+          <li key={l.id} className={upcoming ? 'booked' : 'used'}>
+            <span>
+              <strong aria-label={date}>{Number(dateKey(l.startsAt).slice(8))}</strong>
+              <span className="wd">{weekday?.replace('）', '')}</span>
+            </span>
+            <span>{MARK_TEXT[l.mark]}</span>
+          </li>
+        );
+      })}
+      {Array.from({ length: h.remaining }, (_, i) => (
+        <li key={i} aria-hidden="true" />
+      ))}
+    </ul>
+  );
+}
 
 /** 今月あと何回予約できるか。この画面でいちばん大事なことなので、濃紺の面に置く */
 function CreditPanel({ h }: { h: HomeData }) {
   const next = fmtMonthShort(h.nextMonth.month);
+  const nextOpen = h.nextMonth.remaining > 0 && !h.nextMonth.opensOn;
+  const usedUp = h.remaining === 0 && h.lessons.length > 0;
   return (
     <section className="credit" aria-labelledby="credit-title">
       <div className="credit-head">
@@ -82,58 +112,50 @@ function CreditPanel({ h }: { h: HomeData }) {
         </span>
         {h.remaining > 0 && !h.blocker && <small>予約できます</small>}
       </p>
+      <Ticket h={h} />
       {(h.carried > 0 || h.carriesOver) && (
         <p className="credit-note">
           {h.carried > 0 && (
             <span>
-              {h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、{fmtMonthShort(h.month)}末まで
+              {h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、{fmtMonthShort(h.month)}末まで使えます
             </span>
           )}
           {h.carriesOver && (
             <span>
-              {h.carried > 0 ? 'ほかの' : ''}使わなかった分は、{next}1日に{next}分へ足します
+              {h.carried > 0 ? 'ほかの' : ''}使わなかった分は、{next}末まで使えます
             </span>
           )}
         </p>
       )}
-      {!h.blocker && h.creditBlocker && <p className="credit-text">{h.creditBlocker}</p>}
+      {/* 今月分がなくても、来月分が予約できるなら、そこへ進める。まだなら、いつ・何をすれば予約できるかを書く */}
+      {!h.blocker && usedUp && <p className="credit-text">{fmtMonthShort(h.month)}分は使い切りました{!nextOpen && nextText(h, next)}</p>}
+      {!h.blocker && !usedUp && h.creditBlocker && <p className="credit-text">{h.creditBlocker}</p>}
       {h.blocker || h.creditBlocker ? (
-        <Button block disabled>
-          予約する
-        </Button>
+        !usedUp && (
+          <Button block disabled>
+            予約する
+          </Button>
+        )
       ) : (
         <Link className="btn btn-primary btn-block" to="/book">
-          予約する
+          {h.remaining === 0 && nextOpen ? `${next}分を予約する` : '予約する'}
         </Link>
       )}
-      {h.nextMonth.remaining > 0 && !h.blocker && (
+      {h.nextMonth.remaining > 0 && !h.blocker && h.remaining > 0 && (
         <p className="credit-next">
           <span>{next}分</span>
-          <span>{h.nextMonth.opensOn ? `${h.nextMonth.remaining}回（予約の受付は${fmtDateKey(h.nextMonth.opensOn)}から）` : `あと${h.nextMonth.remaining}回予約できます`}</span>
+          <span>{h.nextMonth.opensOn ? `${h.nextMonth.remaining}回（${fmtDateKey(h.nextMonth.opensOn)}から予約できます）` : `${h.nextMonth.remaining}回予約できます`}</span>
         </p>
       )}
     </section>
   );
 }
 
-/** 今月の、回数を使ったレッスン */
-function LessonRecord({ h }: { h: HomeData }) {
-  if (h.lessons.length === 0) return null;
-  return (
-    <section aria-labelledby="record-title">
-      <h2 className="section-title" id="record-title">
-        {fmtMonthShort(h.month)}の記録
-      </h2>
-      <ul className="record">
-        {h.lessons.map((l) => (
-          <li key={l.id} className={l.mark === 'booked' || l.mark === 'pending' || l.mark === 'now' ? 'booked' : undefined}>
-            <span className="num">{fmtDateTime(l.startsAt)}</span>
-            <span>{MARK_TEXT[l.mark]}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+/** 使い切ったあと、来月分をいつ予約できるか */
+function nextText(h: HomeData, next: string): string {
+  if (h.nextMonth.remaining > 0 && h.nextMonth.opensOn) return `。${next}分は${fmtDateKey(h.nextMonth.opensOn)}から予約できます`;
+  if (h.student.scheduledStatus) return '';
+  return `。${next}分は、${next}のお支払いの確認後に予約できます`;
 }
 
 // --- 画面 ---------------------------------------------------------------------
@@ -199,7 +221,7 @@ export function Home() {
         const month = fmtMonthShort(h.month);
         return (
           <div className="stack">
-            <h1 className="visually-hidden">{h.student.name}さんのホーム</h1>
+            <h1 className="visually-hidden">ホーム</h1>
             {cardDone &&
               (h.needsCard ? (
                 <Notice>{waitingCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。'}</Notice>
@@ -250,7 +272,11 @@ export function Home() {
             ) : (
               <div className="home-cols">
                 <div className="stack-lg">
-                  {h.blocker && <Warning title={h.blocker} />}
+                  {h.blocker && (
+                    <Warning title={h.blocker}>
+                      <Contact />
+                    </Warning>
+                  )}
                   <CreditPanel key={h.student.id} h={h} />
                   {h.student.scheduledStatus && h.student.scheduledStatusAt && (
                     <Notice>
@@ -262,14 +288,15 @@ export function Home() {
                       {h.nextReservation ? (
                         <>
                           <p className="rows-value num">
-                            <Link to="/reservations">
-                              <span className="nowrap">{fmtDate(h.nextReservation.startsAt)}</span>
-                              <span className="nowrap">{fmtTimeRange(h.nextReservation.startsAt, h.nextReservation.endsAt)}</span>
-                            </Link>
+                            <span className="nowrap">{fmtDate(h.nextReservation.startsAt)}</span>
+                            <span className="nowrap">{fmtTimeRange(h.nextReservation.startsAt, h.nextReservation.endsAt)}</span>
                           </p>
                           <p className="rows-sub">
                             {h.nextReservation.teacherName}・{h.nextReservation.lessonTypeName}
                           </p>
+                          <Link className="link-btn" to="/reservations">
+                            変更・キャンセル
+                          </Link>
                           {h.nextReservation.status === 'pending' && (
                             <p className="rows-sub">
                               <span className="badge-strong">仮予約</span> 教室の確認後に確定します
@@ -285,9 +312,11 @@ export function Home() {
                         <span className="nowrap">{month}分</span>{' '}
                         <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge-strong' : undefined}>{PAYMENT_LABEL[h.payment]}</span>
                       </p>
+                      {h.paymentAmount !== null && h.payment !== 'none' && <p className="rows-sub num">{fmtYen(h.paymentAmount)}（税込）</p>}
                       {h.payment === 'unpaid' && h.paymentMethod === 'cash' && <p className="rows-sub">教室で現金でお支払いください</p>}
                       {h.paymentDueBy && <p className="rows-sub">{fmtDateKey(h.paymentDueBy)}までにお願いします</p>}
-                      {h.autopay && h.payment !== 'failed' && <p className="rows-sub">毎月1日にカードから引き落とし</p>}
+                      {h.autopay && h.payment !== 'failed' && <p className="rows-sub">{h.nextChargeOn ? `次回は${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}に、カードから引き落とします` : '来月からの引き落としはありません'}</p>}
+                      {h.payment === 'failed' && !h.needsCard && <p className="rows-sub">カードを変更すると、数日のうちにもう一度引き落とします。お急ぎのときは教室にご連絡ください。</p>}
                       {h.paymentLinkAvailable ? (
                         <Button variant="secondary" onClick={() => void monthlyPay.run()} pending={monthlyPay.pending} pendingLabel="開いています…">
                           お支払い画面を開く
@@ -308,15 +337,23 @@ export function Home() {
                           </button>
                         )
                       )}
+                      {!h.needsCard && (h.paymentLinkAvailable || h.cardPaymentDue || h.payment === 'failed' || h.autopay) && (
+                        <p className="rows-sub">お支払い専用の画面（Stripe）が開きます</p>
+                      )}
                     </Row>
                   </div>
                 </div>
                 <div className="stack-lg">
-                  <LessonRecord h={h} />
                   <HomeTeachers studentId={current.id} reviews />
                   {/* ホーム画面への追加の案内は、入会して在籍中になってから（PW-03、MB-06） */}
                   {h.student.status === 'active' && <AddToHomeGuide />}
-                  {h.student.status === 'active' && <p className="small muted">退会・休会をご希望の方は、教室にご連絡ください。</p>}
+                  <section aria-labelledby="contact-title">
+                    <h2 className="section-title" id="contact-title">
+                      教室への連絡
+                    </h2>
+                    {h.student.status === 'active' && <p>休会・退会のお申し出は、教室にご連絡ください。</p>}
+                    <Contact />
+                  </section>
                 </div>
               </div>
             )}

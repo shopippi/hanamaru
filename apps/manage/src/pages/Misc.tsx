@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Button,
   Checkbox,
@@ -20,6 +21,7 @@ import {
   useAction,
   useLoad,
   useToast,
+  useUnsaved,
 } from '@hanamaru/ui';
 import { api, type AuditEntry, type LessonType, type ReservationRow, type Teacher, whoOf } from '../api.js';
 import { Flag, None, SlotPicker } from '../parts.js';
@@ -40,15 +42,14 @@ interface TrialRequest {
   /** 決まっている日時 */
   reservation: { startsAt: string; endsAt: string; teacherName: string; lessonTypeName: string } | null;
 }
-const TRIAL_STATUS = { new: '新規', scheduled: '日時確定', done: '実施済み', cancelled: '取消' };
+const TRIAL_STATUS = { new: '日時が未定', scheduled: '日時確定', done: '実施済み', cancelled: '取り消し' };
 
 export function Trials() {
   const toast = useToast();
   const { state, reload } = useLoad(() => Promise.all([api.get<TrialRequest[]>('/trial-requests'), api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types')]), []);
   const [booking, setBooking] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<TrialRequest | null>(null);
-  const [teacherId, setTeacherId] = useState('');
-  const [date, setDate] = useState(dateKey(new Date()));
+  const [chosen, setChosen] = useState('');
   const act = useAction(async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -63,8 +64,11 @@ export function Trials() {
     <div>
       <PageHeader title="体験" description="日時を決めると、申し込んだ方に確定のメールを送ります。" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
-        {([list, teachers, types]) =>
-          list.length === 0 ? (
+        {([list, teachers, types]) => {
+          const active = teachers.filter((x) => x.active);
+          // 講師が1人だけなら、選ぶ手間をなくす
+          const teacherId = chosen || (active.length === 1 ? active[0]!.id : '');
+          return list.length === 0 ? (
             <Empty message="体験の申し込みはまだありません" />
           ) : (
             <ul className="list ruled">
@@ -126,27 +130,28 @@ export function Trials() {
                       </Button>
                     </div>
                   )}
+                  {t.status === 'scheduled' && t.reservation && new Date(t.reservation.startsAt) > new Date() && (
+                    <p className="small muted">
+                      日時を変えるときは、<Link to={`/calendar?date=${dateKey(t.reservation.startsAt)}`}>予約の画面</Link>で今の予約を取り消してから、決め直してください。
+                    </p>
+                  )}
                   {booking === t.id && (
                     <div className="stack">
                       <div className="grid-form">
-                        <Select label="講師" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                        <Select label="講師" value={teacherId} onChange={(e) => setChosen(e.target.value)}>
                           <option value="">選んでください</option>
-                          {teachers
-                            .filter((x) => x.active)
-                            .map((x) => (
-                              <option key={x.id} value={x.id}>
-                                {x.name}
-                              </option>
-                            ))}
+                          {active.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.name}
+                            </option>
+                          ))}
                         </Select>
-                        <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                       </div>
-                      {teacherId && date && (
+                      {teacherId && (
                         <SlotPicker
-                          key={teacherId + date}
+                          key={teacherId}
                           teacherId={teacherId}
                           teacherName={teachers.find((x) => x.id === teacherId)?.name ?? ''}
-                          date={date}
                           types={types}
                           personLabel="お名前"
                           personName={t.name}
@@ -167,8 +172,8 @@ export function Trials() {
                 </li>
               ))}
             </ul>
-          )
-        }
+          );
+        }}
       </Loadable>
       <ConfirmDialog
         open={!!cancelTarget}
@@ -225,10 +230,10 @@ export function Closures() {
   const remove = useAction(async (id: string) => {
     try {
       await api.del(`/closures/${id}`);
-      toast('休講をやめました');
+      toast('休講を取り消しました');
       reload();
     } catch (e) {
-      toast(e instanceof Error ? e.message : '休講をやめられませんでした', 'error');
+      toast(e instanceof Error ? e.message : '休講を取り消せませんでした', 'error');
     } finally {
       setTarget(null);
     }
@@ -248,7 +253,7 @@ export function Closures() {
           <div className="stack">
             <div className="grid-form">
               <TextField label="日付" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
-              <TextField label="理由" optional hint="例: 台風のため" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+              <TextField label="理由" optional hint="教室だけが見るメモです（例: 台風のため）" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
             </div>
             <Checkbox label="終日" checked={form.allDay} onChange={(e) => setForm({ ...form, allDay: e.target.checked })} />
             {!form.allDay && (
@@ -276,7 +281,7 @@ export function Closures() {
                         {c.reason && <span className="list-meta">{c.reason}</span>}
                       </span>
                       <button type="button" className="link-btn" onClick={() => setTarget(c)}>
-                        休講をやめる
+                        休講を取り消す
                       </button>
                     </li>
                   ))}
@@ -302,13 +307,13 @@ export function Closures() {
                     </li>
                   ))}
                 </ul>
-                <p>回数を戻し、メールでお知らせします。あとで休講をやめても、取り消した予約は戻りません。</p>
+                <p>回数を戻し、メールでお知らせします。あとで休講を取り消しても、取り消した予約は戻りません。</p>
               </Warning>
             )
           }
         </Loadable>
       </ConfirmDialog>
-      <ConfirmDialog open={!!target} title={`${target ? fmtDateKey(target.date) : ''}の休講をやめますか`} confirmLabel="休講をやめる" cancelLabel="戻る" pending={remove.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void remove.run(target.id)}>
+      <ConfirmDialog open={!!target} title={`${target ? fmtDateKey(target.date) : ''}の休講を取り消しますか`} confirmLabel="休講を取り消す" cancelLabel="戻る" pending={remove.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void remove.run(target.id)}>
         <p>また予約を受け付けます。取り消した予約は元に戻りません。</p>
       </ConfirmDialog>
     </div>
@@ -316,6 +321,8 @@ export function Closures() {
 }
 
 type Settings = {
+  contactPhone: string;
+  contactEmail: string;
   publishWeeks: number;
   seriesMaxWeeks: number;
   reserveDeadlineHours: number;
@@ -373,6 +380,7 @@ export function SettingsPage() {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<Settings>('/settings'), []);
   const [draft, setDraft] = useState<Settings | null>(null);
+  useUnsaved(draft !== null);
   const [shortening, setShortening] = useState(false);
   const save = useAction(async (s: Settings) => {
     try {
@@ -399,9 +407,16 @@ export function SettingsPage() {
             }} />
           );
           const check = (k: keyof Settings, label: string) => <Checkbox label={label} checked={s[k] as boolean} onChange={(e) => set(k, e.target.checked as never)} />;
-          const blank = Object.values(s).some((v) => (v as unknown) === '');
+          const blank = Object.entries(s).some(([k, v]) => (v as unknown) === '' && k !== 'contactPhone' && k !== 'contactEmail');
           return (
             <div className="stack-xl settings">
+              <Panel title="教室の連絡先">
+                <div className="stack">
+                  <TextField label="電話番号" optional type="tel" inputMode="tel" value={s.contactPhone} onChange={(e) => set('contactPhone', e.target.value)} />
+                  <TextField label="メールアドレス" optional type="email" inputMode="email" value={s.contactEmail} onChange={(e) => set('contactEmail', e.target.value)} />
+                  <p className="small muted">入れたものだけを、生徒の画面とお知らせのメールに出します。</p>
+                </div>
+              </Panel>
               <Panel title="予約">
                 <div className="stack">
                   {numField('publishWeeks', '生徒が予約できる期間', '週間先まで')}
@@ -424,7 +439,7 @@ export function SettingsPage() {
                 <div className="stack">
                   {check('carryoverEnabled', '余った回数を翌月に繰り越す')}
                   {s.carryoverEnabled && numField('carryoverMax', '繰り越せる回数', '回まで')}
-                  {numField('graceDays', '未払いでも予約できる日数', '日間', '過ぎると、その月の予約を自動で取り消し、生徒にメールします')}
+                  {numField('graceDays', '未払いの予約を残しておく日数', '日間', '過ぎると、その月の予約を自動で取り消し、生徒にメールします。入金を確認するまで、新しい予約もできません')}
                   <div>
                     {check('konbiniEnabled', 'コンビニ払いを使う')}
                     {check('paypayEnabled', 'PayPay を使う')}
@@ -490,7 +505,7 @@ export function SettingsPage() {
                 onConfirm={() => void save.run(s).finally(() => setShortening(false))}
               >
                 <p>
-                  未払いでも予約できる日数を、{loaded.graceDays}日から{s.graceDays}日に短くします。すでに{s.graceDays}日を過ぎている未払いの生徒は、このあとすぐにその月の予約が取り消され、メールが届きます。
+                  未払いの予約を残しておく日数を、{loaded.graceDays}日から{s.graceDays}日に短くします。すでに{s.graceDays}日を過ぎている未払いの生徒は、このあとすぐにその月の予約が取り消され、メールが届きます。
                 </p>
               </ConfirmDialog>
               <Catalog />

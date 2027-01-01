@@ -232,6 +232,11 @@ describe('OP-08 システムの状態', () => {
     expect(st.attention).toEqual([]);
   });
 
+  test('OP-08 Stripe の通知をまだ一度も受け取っていなければ、正常とは書かない', async () => {
+    const f = await setup();
+    expect((await systemStatus(f.ctx, f.admin)).stripeWebhook).toMatchObject({ lastReceivedAt: null, state: 'unset' });
+  });
+
   test('OP-08 ヘルスチェックはデータベースに問い合わせ、できなければ 503', async () => {
     const f = await setup();
     expect((await createBaseApp(f.db).request('/api/health')).status).toBe(200);

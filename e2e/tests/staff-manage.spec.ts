@@ -69,7 +69,7 @@ test('OP-06 / OP-08 届けられなかった通知を、システムの状態の
   await expect(page.getByRole('heading', { name: 'システムの状態', level: 1 })).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: email });
   await expect(row).toContainText('自動で送り直します');
-  await row.getByRole('button', { name: '再送' }).click();
+  await row.getByRole('button', { name: '再送する' }).click();
   await expect(page.getByText('通知を送り直しました')).toBeVisible();
   await expect(row).toHaveCount(0);
   expect((await mails()).some((m) => m.to === email && m.subject.includes('体験レッスンのお申し込み'))).toBe(true);

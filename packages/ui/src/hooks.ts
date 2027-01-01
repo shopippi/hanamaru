@@ -7,36 +7,49 @@ export const LOAD_TIMEOUT_MS = 10_000;
 export type LoadState<T> =
   | { kind: 'idle' } // 0.3秒未満はまだ何も出さない（ちらつき防止）
   | { kind: 'loading' } // スケルトンを出す
-  | { kind: 'ready'; data: T }
+  | { kind: 'ready'; data: T; /** 出したあとの読み直しに失敗した。内容は消さず、古いことを知らせる */ outdated?: boolean; /** 前の条件の内容（hold のときだけ） */ stale?: boolean }
   | { kind: 'error'; message: string }; // 失敗・10秒たっても届かない
 
 /**
  * データを読み込む。読み込みが0.3秒未満で終わればスケルトンを出さず、
  * 失敗したときや10秒たっても届かないときは「読み込めませんでした」にする。
+ *
+ * deps（月・週・講師など）が変わったら、前の内容は出さない。前の月の行が新しい月の見出しの下に残ると、
+ * 別の月を入金済みにするような取り違えになる。同じ条件の読み直し（reload）では、届くまで今の内容を残す。
+ *
+ * hold: 条件が変わっても、届くまで前の内容を渡す（stale が付く）。中身が日付で引けて取り違えの起きないカレンダーのように、
+ * 枠を消すとちらつく所だけで使う
  */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
-  const [state, setState] = useState<LoadState<T>>({ kind: 'idle' });
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[], { hold = false }: { hold?: boolean } = {}) {
+  const key = JSON.stringify(deps.map((d) => (d === undefined ? null : typeof d === 'object' && d !== null ? idOf(d) : d)));
+  const [held, setHeld] = useState<{ key: string; state: LoadState<T> }>({ key, state: { kind: 'idle' } });
   const [nonce, setNonce] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
+  // 条件が変わった直後の描画から、前の条件の内容は渡さない
+  const state: LoadState<T> = held.key === key ? held.state : hold && held.state.kind === 'ready' ? { ...held.state, stale: true } : { kind: 'idle' };
 
   useEffect(() => {
     let done = false;
     let cancelled = false;
-    setState((s) => (s.kind === 'ready' ? s : { kind: 'idle' }));
-    const delay = setTimeout(() => !done && setState((s) => (s.kind === 'ready' ? s : { kind: 'loading' })), SKELETON_DELAY_MS);
-    const timeout = setTimeout(() => {
-      if (!done && !cancelled) setState({ kind: 'error', message: '読み込めませんでした' });
-    }, LOAD_TIMEOUT_MS);
+    const set = (next: (s: LoadState<T>) => LoadState<T>) =>
+      !cancelled && setHeld((h) => ({ key, state: next(h.key === key ? h.state : { kind: 'idle' }) }));
+    // 待っているあいだの切り替え。前の内容を残すときは、何もしない
+    const wait = (next: (s: LoadState<T>) => LoadState<T>) =>
+      !cancelled && setHeld((h) => (h.key !== key && hold && h.state.kind === 'ready' ? h : { key, state: next(h.key === key ? h.state : { kind: 'idle' }) }));
+    const fail = (message: string) => set((s) => (s.kind === 'ready' ? { ...s, outdated: true } : { kind: 'error', message }));
+    wait((s) => (s.kind === 'ready' ? s : { kind: 'idle' }));
+    const delay = setTimeout(() => !done && wait((s) => (s.kind === 'ready' ? s : { kind: 'loading' })), SKELETON_DELAY_MS);
+    const timeout = setTimeout(() => !done && fail('読み込めませんでした'), LOAD_TIMEOUT_MS);
     loadRef
       .current()
       .then((data) => {
         done = true;
-        if (!cancelled) setState({ kind: 'ready', data });
+        set(() => ({ kind: 'ready', data }));
       })
       .catch((e: unknown) => {
         done = true;
-        if (!cancelled) setState({ kind: 'error', message: e instanceof Error ? e.message : '読み込めませんでした' });
+        fail(e instanceof Error ? e.message : '読み込めませんでした');
       })
       .finally(() => {
         clearTimeout(delay);
@@ -48,10 +61,18 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
       clearTimeout(timeout);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, nonce]);
+  }, [key, nonce]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   return { state, reload, data: state.kind === 'ready' ? state.data : undefined };
+}
+
+/** 中身のあるもの（読み込んだデータなど）を条件にしたとき、同じものかどうかを見分ける番号 */
+const ids = new WeakMap<object, number>();
+let lastId = 0;
+function idOf(o: object): string {
+  if (!ids.has(o)) ids.set(o, ++lastId);
+  return `#${ids.get(o)}`;
 }
 
 /** 押した直後に押せなくし、処理中を表示する（UI-13） */
@@ -94,4 +115,55 @@ export function useOnline(): boolean {
 /** 入力に誤りがあるとき、最初の誤りの欄へ移る（長い画面で、どこが誤りか探さなくてよいように） */
 export function focusFirstError(): void {
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()));
+}
+
+/**
+ * 画面を移ったときの作法（WCAG 2.4.2・2.4.3）。題名を「予約｜はなまる音楽教室」の形にし、先頭から見せ、
+ * 読み上げやキーボードが新しい画面の見出しから始まるようにする。見出しは読み込みのあとに変わることがあるので、見張る。
+ */
+export function usePageEffects(pathname: string, site: string): void {
+  const first = useRef(true);
+  useEffect(() => {
+    const update = () => {
+      const h1 = document.querySelector('h1')?.textContent?.trim();
+      const title = h1 ? `${h1}｜${site}` : site;
+      if (document.title !== title) document.title = title;
+    };
+    update();
+    const watch = new MutationObserver(update);
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [site]);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    window.scrollTo(0, 0);
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }, [pathname]);
+}
+
+/** 保存していない内容があるとき、画面を閉じる・移る前に確かめる */
+export function useUnsaved(dirty: boolean): void {
+  useEffect(() => {
+    if (!dirty) return;
+    const message = '保存していない内容があります。このまま移ると消えます。移りますか';
+    const leave = (e: BeforeUnloadEvent) => e.preventDefault();
+    // 画面の中のリンクは、押したところで止めて確かめる
+    const click = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]');
+      if (!a || a.getAttribute('target') === '_blank' || /^(tel|mailto):/.test(a.getAttribute('href') ?? '')) return;
+      if (!window.confirm(message)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('beforeunload', leave);
+    document.addEventListener('click', click, true);
+    return () => {
+      window.removeEventListener('beforeunload', leave);
+      document.removeEventListener('click', click, true);
+    };
+  }, [dirty]);
 }

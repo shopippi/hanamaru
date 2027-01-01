@@ -14,6 +14,10 @@ export class ApiError extends Error {
 /** 通信できなかったとき（PW-04） */
 export const OFFLINE_MESSAGE = 'オフラインです。電波のある場所で開き直してください';
 
+/** 送ったまま返事が届かないときに待つ長さ。これを過ぎたら、済んだかどうかを一覧で確かめてもらう */
+const SEND_TIMEOUT_MS = 20_000;
+const UNKNOWN_RESULT = '返事が届かず、結果を確かめられませんでした。済んでいることもあるので、画面を開き直して確かめてください';
+
 export interface Api {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
@@ -34,8 +38,10 @@ export function createApi(base: string, opts: { onLoginRequired?: (code: string)
         credentials: 'same-origin',
         headers: body === undefined ? {} : { 'content-type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: method === 'GET' ? undefined : AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'TimeoutError') throw new ApiError(0, UNKNOWN_RESULT, 'timeout');
       throw new ApiError(0, navigator.onLine === false ? OFFLINE_MESSAGE : '通信できませんでした。時間をおいてもう一度お試しください', 'network');
     }
     const text = await res.text();

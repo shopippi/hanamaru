@@ -44,6 +44,16 @@ describe('RS-02 残り回数が0のときは、予約の画面に入る前に理
   });
 });
 
+describe('MB-01 予約の画面で、はじめに選んでおくレッスン', () => {
+  test('MB-01 直近に予約したレッスンと講師を返す。まだ予約がなければ null', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 2 });
+    expect((await studentHome(f.ctx, actor, student.id)).usual).toBeNull();
+    await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-22', '15:00') });
+    expect((await studentHome(f.ctx, actor, student.id)).usual).toEqual({ teacherId: f.teacherA.teacher.id, lessonTypeName: f.privateType.name });
+  });
+});
+
 describe('MB-01 今月の記録の状態', () => {
   test('予約 → レッスン中 → 受講。欠席と締切後のキャンセルは回数を使ったまま残り、締切前のキャンセルは消える', async () => {
     const f = await setup();

@@ -25,7 +25,7 @@ export async function loginAdmin(page: Page) {
   const code = await (await fetch(`${API}/dev/totp`)).text();
   await field.fill(code);
   await page.getByRole('button', { name: '確認する' }).click();
-  await expect(page.getByRole('heading', { name: 'ダッシュボード' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ホーム', level: 1 })).toBeVisible();
 }
 
 export interface Mail {

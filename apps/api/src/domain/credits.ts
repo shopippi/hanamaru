@@ -145,7 +145,7 @@ export async function closeMonth(ctx: Ctx, month: Month): Promise<void> {
         delta: -r.total,
         reason: 'expire',
         actor: { kind: 'system' },
-        note: `${month}末で失効`,
+        note: `${Number(month.slice(5))}月末で失効`,
       });
       if (carry > 0) {
         await addLedger(tx, {
@@ -154,7 +154,7 @@ export async function closeMonth(ctx: Ctx, month: Month): Promise<void> {
           delta: carry,
           reason: 'carryover',
           actor: { kind: 'system' },
-          note: `${month}から繰越`,
+          note: `${Number(month.slice(5))}月分から繰り越し`,
         });
       }
     });

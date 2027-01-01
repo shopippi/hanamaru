@@ -12,6 +12,7 @@ import { billingPortal, enrollmentOptions, startCardRegistration, startEnrollmen
 import { listLessonTypes } from '../domain/catalog.js';
 import { DomainError } from '../domain/errors.js';
 import { myStudents, studentHome } from '../domain/home.js';
+import { getSettings } from '../domain/settings.js';
 import { register, registrationOptions } from '../domain/registration.js';
 import { photoForStudent, teacherProfilesForStudent } from '../domain/teacher-profiles.js';
 import { createReview, deleteReview, myReviewsPage, updateReview } from '../domain/reviews.js';
@@ -32,6 +33,12 @@ export function studentRoutes(deps: AppDeps) {
   const { ctx } = deps;
 
   app.route('/auth', authRoutes(deps, 'student'));
+
+  // 教室の連絡先（設定）。ログイン前の画面にも出すので、ログインなしで返す
+  app.get('/contact', async (c) => {
+    const { contactPhone, contactEmail } = await getSettings(ctx.db);
+    return c.json({ phone: contactPhone, email: contactEmail });
+  });
 
   // 自己登録（ST-02、ST-03）。OFF のときは登録画面を出さない
   app.get('/registration', async (c) => c.json(await registrationOptions(ctx)));

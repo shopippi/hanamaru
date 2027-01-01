@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, Wordmark, OfflineBanner, PortalTag, useAction } from '@hanamaru/ui';
+import { Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, Wordmark, OfflineBanner, PortalTag, SkipLink, useAction } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 管理画面（manage.hanamarumusic.com）。手前に Cloudflare Access を置く（URL-02）
@@ -11,7 +11,7 @@ type Item = { to: string; label: string; end?: boolean };
 /** 使う頻度の順。毎日使うもの、ときどき使うもの、設定と記録 */
 const NAV: Item[][] = [
   [
-    { to: '/', label: 'ダッシュボード', end: true },
+    { to: '/', label: 'ホーム', end: true },
     { to: '/calendar', label: '予約' },
     { to: '/students', label: '生徒' },
     { to: '/payments', label: '入金' },
@@ -82,16 +82,16 @@ export function Layout() {
     await api.post('/auth/logout');
     window.location.assign('/login');
   });
-  // ページを移ったら引き出しを閉じ、先頭へ戻す
+  // ページを移ったら引き出しを閉じる
   useEffect(() => {
     if (drawer.current?.open) drawer.current.close();
-    window.scrollTo(0, 0);
   }, [location.pathname]);
   /** 下の4つにない画面を開いているときは、「メニュー」を選んでいる表示にする */
   const inMenu = !TABS.some((t) => (t.end ? location.pathname === t.to : location.pathname.startsWith(t.to)));
 
   return (
     <div className="shell">
+      <SkipLink />
       <aside className="sidebar">
         <div className="sidebar-inner">
           <Brand />
@@ -104,7 +104,7 @@ export function Layout() {
             <Brand />
           </div>
         </header>
-        <main className="shell-content">
+        <main className="shell-content" id="main" tabIndex={-1}>
           <div className="stack-lg">
             <OfflineBanner />
             <Outlet />

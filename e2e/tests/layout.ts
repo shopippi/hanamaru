@@ -77,6 +77,20 @@ export async function layoutIssues(page: Page): Promise<string[]> {
         }
       }
     }
+    // 入力欄の高さが、文字の高さに足りているか
+    for (const e of document.querySelectorAll('select,input:not([type=checkbox]):not([type=radio]):not([type=file])')) {
+      if (visible(e) && e.clientHeight < parseFloat(getComputedStyle(e).fontSize) * 1.2) issues.push(`入力欄の文字が上下で切れている ${label(e)}`);
+    }
+    // 下のタブのお知らせの点が、タブの中にあり、文字に重ならない
+    for (const dot of document.querySelectorAll('.tab-dot')) {
+      if (!visible(dot)) continue;
+      const d = dot.getBoundingClientRect();
+      const tab = dot.closest('a,button')!;
+      const t = tab.getBoundingClientRect();
+      const text = tab.querySelector('.tab-label')?.getBoundingClientRect();
+      if (d.left < t.left || d.right > t.right || d.top < t.top || d.bottom > t.bottom) issues.push('お知らせの点がタブの外に出ている');
+      if (text && d.right > text.left && d.left < text.right && d.bottom > text.top + 2) issues.push('お知らせの点がタブの文字に重なっている');
+    }
     // 画面に貼り付く帯（上の帯と下のタブ）が、高さの3分の1を超えない
     const fixed = [...document.querySelectorAll('.appbar,.tabbar')].filter((e) => visible(e) && ['fixed', 'sticky'].includes(getComputedStyle(e).position)).reduce((n, e) => n + e.getBoundingClientRect().height, 0);
     if (fixed > window.innerHeight * 0.34) issues.push(`上下の帯が画面の${Math.round((fixed / window.innerHeight) * 100)}%をふさいでいる`);

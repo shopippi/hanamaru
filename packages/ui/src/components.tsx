@@ -12,8 +12,9 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { LoadState } from './hooks.js';
-import { useAction, useOnline } from './hooks.js';
+import { useAction, useOnline, usePageEffects } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
 import { dateParts } from './format.js';
 import { IconAlert, IconCheckCircle, IconChevronLeft, IconInbox, IconInfo, IconLogout, IconWifiOff } from './icons.js';
@@ -159,7 +160,21 @@ export function Loadable<T>({
   skeleton: ReactNode;
   children: (data: T) => ReactNode;
 }) {
-  if (state.kind === 'ready') return <>{children(state.data)}</>;
+  if (state.kind === 'ready') {
+    return (
+      <>
+        {state.outdated && (
+          <div className="outdated" role="status">
+            <span>最新の内容を読み込めませんでした</span>
+            <button type="button" className="link-btn" onClick={reload}>
+              再読み込み
+            </button>
+          </div>
+        )}
+        {children(state.data)}
+      </>
+    );
+  }
   if (state.kind === 'error') return <LoadError message={state.message} onRetry={reload} />;
   return (
     <div aria-busy="true" aria-live="polite">
@@ -241,7 +256,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: string, kind: Toast['kind'] = 'success') => {
     const id = ++seq.current;
     setToasts((t) => [...t, { id, message, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 6000 : 3500);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 8000 : Math.max(3500, message.length * 180));
   }, []);
   return (
     <ToastContext.Provider value={show}>
@@ -322,7 +337,7 @@ export function LogoutButton({ onLogout }: { onLogout: () => Promise<void> }) {
   const logout = useAction(onLogout);
   return (
     <>
-      <button type="button" className="btn btn-icon appbar-end" aria-label="ログアウト" title="ログアウト" onClick={() => setAsking(true)}>
+      <button type="button" className="btn btn-icon appbar-end appbar-last" aria-label="ログアウト" title="ログアウト" onClick={() => setAsking(true)}>
         <IconLogout />
       </button>
       <ConfirmDialog
@@ -391,6 +406,34 @@ export function PageHeader({
   );
 }
 
+/** 画面を移ったときの題名・位置・読み上げの始まり（hooks の usePageEffects）。BrowserRouter の中に1つ置く */
+export function PageEffects({ site }: { site: string }) {
+  usePageEffects(useLocation().pathname, site);
+  return null;
+}
+
+/** ない URL を開いたとき。メニューは出したまま、戻り先を示す */
+export function NotFound({ home = '/' }: { home?: string }) {
+  return (
+    <div className="stack">
+      <h1>ページが見つかりません</h1>
+      <p>リンクが古いか、アドレスが間違っているようです。</p>
+      <p>
+        <a className="btn btn-secondary" href={home}>
+          ホームへ戻る
+        </a>
+      </p>
+    </div>
+  );
+}
+
+/** キーボードや読み上げで、メニューを飛ばして本文へ移るリンク */
+export const SkipLink = () => (
+  <a className="skip-link" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
+    本文へ移る
+  </a>
+);
+
 /** 枠で囲んだまとまり。見出しと右側の操作を持てる */
 export function Panel({
   title,
@@ -398,6 +441,7 @@ export function Panel({
   children,
   flush,
   footer,
+  onClose,
   id,
   className,
 }: {
@@ -406,15 +450,26 @@ export function Panel({
   children: ReactNode;
   flush?: boolean;
   footer?: ReactNode;
+  /** 一覧の上に開く欄。見出しの右に「閉じる」を出す（閉じ方はどの欄も同じ） */
+  onClose?: () => void;
   id?: string;
   className?: string;
 }) {
   return (
     <section className={['panel', className ?? ''].join(' ').trim()} id={id}>
-      {(title || actions) && (
+      {(title || actions || onClose) && (
         <div className="panel-header">
           {title && <h2>{title}</h2>}
-          {actions && <div className="row">{actions}</div>}
+          {(actions || onClose) && (
+            <div className="row">
+              {actions}
+              {onClose && (
+                <button type="button" className="link-btn" onClick={onClose}>
+                  閉じる
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       <div className={flush ? 'panel-body flush' : 'panel-body'}>{children}</div>
@@ -432,8 +487,11 @@ export function Segmented<T extends string>({
   full,
   many,
   disabled,
+  caption,
 }: {
   label: string;
+  /** 見出しを左に出す（画面に同じ形の切り替えが並ぶとき） */
+  caption?: boolean;
   value: T;
   options: readonly (readonly [T, string, string?])[];
   onChange: (v: T) => void;
@@ -442,7 +500,7 @@ export function Segmented<T extends string>({
   many?: boolean;
   disabled?: boolean;
 }) {
-  return (
+  const group = (
     <div className={['segmented', full ? 'full' : '', many ? 'many' : ''].join(' ').trim()} role="group" aria-label={label}>
       {options.map(([k, text, image]) => (
         <button key={k} type="button" aria-pressed={value === k} disabled={disabled} onClick={() => onChange(k)}>
@@ -451,6 +509,16 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+  return caption ? (
+    <div className="segmented-row">
+      <span className="small muted" aria-hidden="true">
+        {label}
+      </span>
+      {group}
+    </div>
+  ) : (
+    group
   );
 }
 
@@ -478,17 +546,5 @@ export function DayCell({ at, as: As = 'p', month = true }: { at: Date | string;
       {p.weekday}
       <span className={month ? undefined : 'visually-hidden'}>曜</span>
     </As>
-  );
-}
-
-/**
- * 横に広い表の入れ物。スマホでは横に送れるので、キーボードでもたどり着けるようにし、
- * 読み上げで何の表かが分かるように名前を付ける（UI-19、WCAG 2.1.1）
- */
-export function TableWrap({ label, flush, children }: { label: string; flush?: boolean; children: ReactNode }) {
-  return (
-    <div className={flush ? 'table-wrap flush' : 'table-wrap'} role="region" aria-label={label} tabIndex={0}>
-      {children}
-    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { API, login, loginAdmin, MANAGE, settleAnimations, STAFF, STUDENT } from './helpers.js';
+import { a11yIssues } from './a11y.js';
 import { layoutIssues, scaleText } from './layout.js';
 
 // MB-09 文字を大きくした端末、LINE や Instagram などのアプリ内ブラウザ、小さい画面、キーボードが出たときでも崩れない。
@@ -58,7 +59,7 @@ const SCREENS: Screen[] = [
   ['講師 毎週の基本', STAFF, '/availability', 'teacher', click('button', /^毎週/)],
   ['講師 レビュー', STAFF, '/reviews', 'teacher'],
   ['講師 プロフィール', STAFF, '/profile', 'teacher'],
-  ['管理 ダッシュボード', MANAGE, '/', 'admin'],
+  ['管理 ホーム', MANAGE, '/', 'admin'],
   ['管理 メニュー', MANAGE, '/', 'admin', async (p) => ((await p.getByRole('button', { name: 'メニューを開く' }).isVisible()) ? click('button', 'メニューを開く')(p) : undefined)],
   ['管理 予約', MANAGE, '/calendar', 'admin'],
   ['管理 代理予約', MANAGE, '/calendar', 'admin', click('button', '代理予約')],
@@ -79,10 +80,10 @@ const SCREENS: Screen[] = [
   ['管理 回数の調整', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '回数を調整する')(p))],
   ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await p.getByLabel('新しい状態').selectOption('suspended'), await click('button', '状態を変える')(p))],
   ['管理 コース変更の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '編集する')(p), await p.getByLabel('月額コース').selectOption({ index: 1 }), await p.getByLabel('支払い方法').selectOption('cash'), await click('button', '保存する')(p))],
-  ['管理 生徒の現金の記録', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '現金で受け取った')(p))],
+  ['管理 生徒の現金の記録', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '現金の入金を記録する')(p))],
   ['管理 承認待ち', MANAGE, '/students?pending=1', 'admin', (p) => p.locator('tbody a').first().click()],
   ['管理 入金', MANAGE, '/payments', 'admin', (p) => p.locator('summary').click()],
-  ['管理 現金の記録', MANAGE, '/payments', 'admin', click('button', '現金で入金済み')],
+  ['管理 現金の記録', MANAGE, '/payments', 'admin', click('button', '現金の入金を記録')],
   ['管理 単発の請求', MANAGE, '/charges', 'admin', (p) => p.locator('.disclosure').first().click()],
   ['管理 請求を作る', MANAGE, '/charges', 'admin', click('button', '請求を作る')],
   ['管理 料金', MANAGE, '/pricing', 'admin'],
@@ -118,7 +119,7 @@ const lessons = (n: number, mark: string) => many(n, (i) => ({ id: `l${i}`, star
 
 // データの条件（docs/quality-matrix.md の「データ」「日付」「支払い」「生徒の状態」）。応答を書き換えるので、DB は変わらない
 const DATA: Screen[] = [
-  ['残り0回', STUDENT, '/', 'parent', sees('今月の回数を使い切りました'), home({ remaining: 0, lessons: lessons(4, 'attended'), creditBlocker: '今月の回数を使い切りました', nextMonth: { month: '2027-02', remaining: 0 } })],
+  ['残り0回', STUDENT, '/', 'parent', sees('1月分は使い切りました'), home({ remaining: 0, lessons: lessons(4, 'attended'), creditBlocker: '今月の回数を使い切りました', nextMonth: { month: '2027-02', remaining: 0 } })],
   ['残り0回の予約', STUDENT, '/book', 'parent', sees('今月の回数を使い切りました'), home({ creditBlocker: '今月の回数を使い切りました' })],
   ['残り1回', STUDENT, '/', 'parent', undefined, home({ remaining: 1, lessons: lessons(3, 'booked') })],
   ['残り14回・繰り越しあり', STUDENT, '/', 'parent', sees('うち4回は先月からの分'), home({ remaining: 14, carried: 4, lessons: lessons(9, 'attended') })],
@@ -166,7 +167,7 @@ test.afterAll(async () => {
 });
 
 /** 画面を4つずつ並べて開き、崩れをすべて集める */
-async function measure(browser: Browser, c: Case, screens: Screen[]) {
+async function measure(browser: Browser, c: Case, screens: Screen[], check: (page: Page) => Promise<string[]> = layoutIssues) {
   const problems: string[] = [];
   const queue = screens.filter((s) => !process.env.STRESS_ONLY || new RegExp(process.env.STRESS_ONLY).test(s[0]));
   const worker = async () => {
@@ -196,7 +197,7 @@ async function measure(browser: Browser, c: Case, screens: Screen[]) {
         if (c.root) await scaleText(page, 'root', c.root);
         await page.clock.runFor(600);
         await settleAnimations(page);
-        for (const issue of await layoutIssues(page)) problems.push(`${name}: ${issue}`);
+        for (const issue of await check(page)) problems.push(`${name}: ${issue}`);
         if (process.env.STRESS_SHOTS) await page.screenshot({ path: `${process.env.STRESS_SHOTS}/${c.name}/${name}.png`, fullPage: !!process.env.STRESS_FULL });
       } catch (e) {
         problems.push(`${name}: 開けない ${String(e).split('\n')[0]}`);
@@ -219,6 +220,22 @@ for (const c of DATA_CASES) {
   test(`MB-09 / UI-12 データが極端でも、どの画面も崩れない（${c.name}）`, async ({ browser }) => {
     test.setTimeout(240_000);
     expect(await measure(browser, { ...c, name: `データ ${c.name}` }, DATA)).toEqual([]);
+  });
+}
+
+// 読み上げ・色の差・題名は、確認画面や入力欄を開いた状態でも調べる（a11y.spec.ts は、開いたばかりの主な画面だけを見る）
+for (const c of [{ name: 'スマホ', width: 390, height: 844 }, { name: 'パソコン', width: 1280, height: 800 }]) {
+  test(`UI-04 / MB-09 どの画面も、開いた状態まで読み上げで使える（${c.name}）`, async ({ browser }) => {
+    test.setTimeout(400_000);
+    const check = async (page: Page) => {
+      const issues = await a11yIssues(page);
+      // 画面の名前が、タブの題名と見出しの両方にある
+      const { title, h1 } = await page.evaluate(() => ({ title: document.title, h1: document.querySelectorAll('h1').length }));
+      if (!/^.+｜はなまる音楽教室/.test(title)) issues.push(`題名に画面の名前がない「${title}」`);
+      if (h1 !== 1) issues.push(`大見出しが${h1}個ある`);
+      return issues;
+    };
+    expect(await measure(browser, { ...c, name: `読み上げ ${c.name}` }, [...SCREENS, ...DATA], check)).toEqual([]);
   });
 }
 

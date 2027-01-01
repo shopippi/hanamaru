@@ -49,6 +49,14 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     )
     .orderBy(asc(reservations.startsAt))
     .limit(1);
+  // 予約の画面で、はじめに選んでおくレッスン（直近に予約したもの）
+  const [usual] = await ctx.db
+    .select({ teacherId: reservations.teacherId, lessonTypeName: lessonTypes.name })
+    .from(reservations)
+    .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
+    .where(and(eq(reservations.studentId, s.id), eq(reservations.status, 'confirmed')))
+    .orderBy(desc(reservations.startsAt))
+    .limit(1);
 
   const paymentRows = await ctx.db
     .select()
@@ -111,7 +119,12 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
       opensOn: months.some((m) => m.month === addMonths(month, 1)) ? null : dateOf(new Date(next1.getTime() - settings.publishWeeks * 7 * DAY_MS)),
     },
     nextReservation: next ?? null,
+    usual: usual ?? null,
     payment,
+    /** 今月分（入会した月は入会のお支払い）の金額（税込） */
+    paymentAmount: target?.amount ?? null,
+    /** 次にカードから引き落とす日。休会・退会の予定があれば引き落とさない */
+    nextChargeOn: hasAutopay(s) && !s.scheduledStatus ? dateOf(startOfMonth(addMonths(month, 1))) : null,
     /** 今月分（入会前は入会のお支払い）の払い方 */
     paymentMethod: target?.method ?? null,
     /** 今月の月謝がまだのとき、お支払いの期限 */
@@ -133,6 +146,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     /** 予約を公開している最後の日（RS-03） */
     publishUntil: dateOf(new Date(now.getTime() + settings.publishWeeks * 7 * DAY_MS)),
     lessons,
+    /** 予約の締切（レッスンの何時間前か。RS-04） */
+    reserveDeadlineHours: settings.reserveDeadlineHours,
     /** キャンセルの締切の言い方（予約の確認画面に出す） */
     cancelDeadline: cancelDeadlineLabel(settings),
     /** 教室が確認してから確定する（承認制。RS-06） */

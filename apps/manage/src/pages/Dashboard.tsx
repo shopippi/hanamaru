@@ -24,9 +24,9 @@ import {
   useLoad,
 } from '@hanamaru/ui';
 import { api } from '../api.js';
-import { Flag, None } from '../parts.js';
+import { Flag, None, UnpaidFlag } from '../parts.js';
 
-// ダッシュボード（3.10）。今日やることが上に来る順に並べる: 対応が必要なこと、予約、未払い、人数、講師別
+// ホーム（ダッシュボード。3.10）。今日やることが上に来る順に並べる: 対応が必要なこと、予約、未払い、人数、講師別
 
 interface Dash {
   studentCounts: Record<string, number>;
@@ -49,6 +49,7 @@ interface Dash {
 }
 interface Res {
   id: string;
+  studentId: string | null;
   startsAt: string;
   endsAt: string;
   status: string;
@@ -68,10 +69,18 @@ export function Dashboard() {
 
   return (
     <div>
-      <PageHeader title="ダッシュボード" description={fmtDateKey(dateKey(new Date()))} />
+      <PageHeader title="ホーム" description={fmtDateKey(dateKey(new Date()))} />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
         {(d) => {
+          // 猶予を過ぎた未払いは、予約が自動で取り消されて、生徒が予約できなくなっている。いちばん先に知らせる
+          const overdue = d.unpaid.filter((u) => u.graceDaysLeft <= 0);
           const todos = [
+            overdue.length > 0 && (
+              <span key="o">
+                <Link to="/payments">猶予を過ぎた未払い・決済失敗 {new Set(overdue.map((u) => u.studentId)).size}人</Link>
+                <span className="list-meta">予約できない状態です。入金を確かめてください。</span>
+              </span>
+            ),
             d.todo.pendingApproval > 0 && <Link key="a" to="/students?pending=1">承認待ちの生徒 {d.todo.pendingApproval}人</Link>,
             d.todo.pendingReservations > 0 && <Link key="r" to={`/calendar?date=${d.todo.firstPendingDate}`}>仮予約 {d.todo.pendingReservations}件</Link>,
             d.todo.newTrialRequests > 0 && <Link key="t" to="/trials">新しい体験の申し込み {d.todo.newTrialRequests}件</Link>,
@@ -134,7 +143,7 @@ export function Dashboard() {
                               </span>
                               <span className="list-row-main">
                                 <span className="list-title">
-                                  {r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
+                                  {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
                                 </span>
                                 <span className="list-meta">
                                   {r.lessonTypeName}
@@ -147,6 +156,11 @@ export function Dashboard() {
                       </section>
                     ))
                   )}
+                  <p>
+                    <Link className="link-btn" to="/calendar">
+                      予約の画面で開く
+                    </Link>
+                  </p>
                 </Panel>
 
                 <Panel title="未払い・決済失敗" flush>
@@ -165,8 +179,7 @@ export function Dashboard() {
                             </span>
                           </span>
                           <span className="list-end">
-                            <Flag>{u.status === 'failed' ? '決済失敗' : '未払い'}</Flag>
-                            <span className="list-meta">{u.graceDaysLeft > 0 ? `猶予あと${u.graceDaysLeft}日` : <strong>猶予を過ぎています</strong>}</span>
+                            <UnpaidFlag status={u.status} graceDaysLeft={u.graceDaysLeft} />
                           </span>
                         </li>
                       ))}
@@ -198,7 +211,7 @@ export function Dashboard() {
                         レッスン
                       </th>
                       <th scope="col" className="num">
-                        講師都合の中止
+                        講師の都合で中止
                       </th>
                     </tr>
                   </thead>
@@ -207,7 +220,7 @@ export function Dashboard() {
                       <tr key={t.teacherId} role="row">
                         <td role="cell" data-m="title">{t.name}</td>
                         <td role="cell" data-label="レッスン" className="num">{t.lessons}回</td>
-                        <td role="cell" data-label="講師都合の中止" className="num">{t.teacherCancels}回</td>
+                        <td role="cell" data-label="講師の都合で中止" className="num">{t.teacherCancels}回</td>
                       </tr>
                     ))}
                   </tbody>

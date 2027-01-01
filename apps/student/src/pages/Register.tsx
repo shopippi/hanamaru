@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Loadable, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, focusFirstError } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
+import { Contact } from '../contact.js';
 
 // 自己登録（ST-02）と招待コードでの登録（ST-03）。OFF のときは登録画面を出さない
 
@@ -19,7 +20,8 @@ export function Register() {
     if (pending) return;
     const local: Record<string, string> = {};
     if (!form.studentName.trim()) local.studentName = '生徒の名前を入力してください';
-    if (!form.email.includes('@')) local.email = 'メールアドレスの形式が正しくありません';
+    if (!form.email.trim()) local.email = 'メールアドレスを入力してください';
+    else if (!form.email.includes('@')) local.email = 'メールアドレスの形式が正しくありません';
     if (form.password.length < 8) local.password = 'パスワードは8文字以上にしてください';
     if (!form.phone.trim()) local.phone = '電話番号を入力してください';
     setErrors(local);
@@ -44,7 +46,10 @@ export function Register() {
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
           {(opt) =>
             !opt.enabled ? (
-              <p>この画面からの登録は受け付けていません。入会をご希望の方は、教室にご連絡ください。</p>
+              <div className="stack-sm">
+                <p>この画面からの登録は受け付けていません。入会をご希望の方は、教室にご連絡ください。</p>
+                <Contact />
+              </div>
             ) : done ? (
               <div className="stack">
                 <p>登録しました。教室で確認したあと、予約できるようになります。</p>

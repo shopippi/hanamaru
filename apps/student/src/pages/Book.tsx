@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -25,6 +25,7 @@ import {
   WEEKDAY_LABELS,
 } from '@hanamaru/ui';
 import { api, type Home, type LessonType, type Reservation, type Slot, type TeacherProfile } from '../api.js';
+import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
 
 // 予約（4.1）: 担当講師の切り替え（TC-02）、1週間の時間割、予約の確認。1画面に1つの操作（MB-02）。
@@ -50,11 +51,13 @@ function BookSkeleton() {
 function Timetable({
   days,
   byDay,
+  today,
   typeName,
   monthBlocker,
   online,
   onPick,
 }: {
+  today: string;
   days: string[];
   byDay: Map<string, Slot[]>;
   typeName: (id: string) => string;
@@ -70,7 +73,7 @@ function Timetable({
         <thead>
           <tr>
             {days.map((d) => (
-              <th key={d} scope="col" className={byDay.has(d) ? undefined : 'off'}>
+              <th key={d} scope="col" className={d === today ? 'today' : d < today ? 'past' : byDay.has(d) ? undefined : 'off'} aria-current={d === today ? 'date' : undefined}>
                 <strong>{Number(d.slice(8))}</strong>
                 {WEEKDAY_LABELS[weekdayOfKey(d)]}
               </th>
@@ -86,6 +89,12 @@ function Timetable({
                 if (!slot) {
                   return (
                     <td key={d}>
+                      {/* 1つも空きのない日は、先頭に短い線を置く */}
+                      {i === 0 && !byDay.has(d) && d >= today && (
+                        <span className="no-slot" aria-hidden="true">
+                          −
+                        </span>
+                      )}
                       <span className="visually-hidden">空きなし</span>
                     </td>
                   );
@@ -137,13 +146,16 @@ export function Book() {
   const teachers = base.data?.[0] ?? [];
   const [teacherId, setTeacherId] = useState<string | null>(null);
   // 変更のときは、いまの予約の講師から始める
-  const activeTeacher = teacherId ?? teachers.find((t) => t.teacherId === original?.teacherId)?.teacherId ?? teachers[0]?.teacherId ?? null;
+  const activeTeacher = teacherId ?? teachers.find((t) => t.teacherId === (original?.teacherId ?? home?.usual?.teacherId))?.teacherId ?? teachers[0]?.teacherId ?? null;
 
   const today = dateKey(new Date());
   const slotsLoad = useLoad(
     () => (activeTeacher && home ? api.get<Slot[]>(`/students/${current.id}/slots?teacherId=${activeTeacher}&from=${today}&to=${home.publishUntil}`) : Promise.resolve([])),
     [current.id, activeTeacher, home?.publishUntil],
   );
+  // 講師を切り替えたときに、選ぶ欄がいったん消えて画面が動かないよう、前の講師の枠の種類を覚えておく（時刻は出さない）
+  const lastSlots = useRef<Slot[]>([]);
+  if (slotsLoad.data) lastSlots.current = slotsLoad.data;
 
   /** 見ている週の月曜日。決めていなければ、空きのある最初の週 */
   const [week, setWeek] = useState<string | null>(null);
@@ -151,7 +163,7 @@ export function Book() {
 
   // 対面とオンライン（RS-09）。両方の枠がある講師では、先に受け方を選ぶ
   const onlineTypes = useMemo(() => new Set((base.data?.[1] ?? []).filter((t) => t.online).map((t) => t.id)), [base.data]);
-  const allSlots = slotsLoad.data ?? [];
+  const allSlots = slotsLoad.data ?? lastSlots.current;
   const hasOnline = allSlots.some((s) => onlineTypes.has(s.lessonTypeId));
   const hasInPerson = allSlots.some((s) => !onlineTypes.has(s.lessonTypeId));
   const [modeChoice, setMode] = useState<'inPerson' | 'online' | null>(null);
@@ -163,7 +175,7 @@ export function Book() {
   const modeSlots = allSlots.filter((s) => (mode === 'online') === onlineTypes.has(s.lessonTypeId));
   const typeIds = [...new Set(modeSlots.map((s) => s.lessonTypeId))].sort((a, b) => typeName(a).localeCompare(typeName(b), 'ja'));
   const [typeChoice, setType] = useState<string | null>(null);
-  const usualName = original?.lessonTypeName ?? home?.nextReservation?.lessonTypeName;
+  const usualName = original?.lessonTypeName ?? home?.usual?.lessonTypeName;
   const typeId = typeIds.find((id) => id === typeChoice) ?? typeIds.find((id) => typeName(id) === usualName) ?? modeSlots[0]?.lessonTypeId ?? null;
 
   const byDay = useMemo(() => {
@@ -199,7 +211,12 @@ export function Book() {
       const res = changeId
         ? await api.post<{ status: string }>(`/reservations/${changeId}/change`, input)
         : await api.post<{ status: string }>(`/students/${current.id}/reservations`, input);
-      toast(res.status === 'pending' ? '仮予約しました。教室の確認後に確定します' : changeId ? '日時を変更しました' : '予約しました');
+      // だれの・いつの予約かを書く。回数は、続けて予約するかどうかの手がかりになる
+      const who = students.length > 1 ? `${current.name}さん ` : '';
+      const when = `${who}${fmtDate(slot.startsAt)}${fmtTime(slot.startsAt)}`;
+      const m = home?.months.find((x) => x.month === monthKey(slot.startsAt));
+      const left = !changeId && m ? `。${fmtMonthShort(m.month)}はあと${m.remaining - 1}回です` : '';
+      toast(res.status === 'pending' ? `${when}を仮予約しました。教室の確認後に確定します` : changeId ? `${when}に変更しました` : `${when}を予約しました${left}`);
       // 戻る操作をしても、確認の画面が残らないようにする
       setPick(null);
       navigate('/reservations');
@@ -216,7 +233,28 @@ export function Book() {
       <h1>{changeId ? '日時を変更する' : '予約する'}</h1>
       <Loadable state={base.state} reload={base.reload} skeleton={<BookSkeleton />}>
         {([profiles, , h]) => {
-          if (h.blocker) return <Warning title={h.blocker} />;
+          if (h.blocker) {
+            const enrolling = h.student.status === 'enrolling';
+            return (
+              <div className="stack">
+                <Warning title={h.blocker} />
+                {enrolling ? (
+                  <Link className="btn btn-primary" to="/enroll">
+                    入会手続きへ進む
+                  </Link>
+                ) : (
+                  <>
+                    {(h.payment === 'unpaid' || h.payment === 'failed') && (
+                      <Link className="btn btn-secondary" to="/">
+                        お支払いを確かめる
+                      </Link>
+                    )}
+                    <Contact />
+                  </>
+                )}
+              </div>
+            );
+          }
           // 回数を使い切ったのは誤りではないので、警告にはしない
           if (h.creditBlocker && !changeId) {
             return (
@@ -243,7 +281,7 @@ export function Book() {
               />
             );
           }
-          if (profiles.length === 0) return <Empty message="担当の講師がまだ決まっていません" text="決まりしだい、教室からご連絡します。" />;
+          if (profiles.length === 0) return <Empty message="担当の講師がまだ決まっていません" text="決まりしだい、教室からご連絡します。" action={<Contact />} />;
           const oldMonth = originalMonth ? h.months.find((m) => m.month === originalMonth) : undefined;
           const pickMonth = pick ? monthOfDay(dateKey(pick.startsAt)) : undefined;
           return (
@@ -262,10 +300,16 @@ export function Book() {
                   </div>
                 </dl>
               )}
+              {original && (
+                <Link className="link-btn" to="/reservations">
+                  変更しないで予約一覧へ戻る
+                </Link>
+              )}
               <div className="book-choices">
                 {profiles.length > 1 && activeTeacher && (
                   <Segmented
-                    label="講師を選ぶ"
+                    label="講師"
+                    caption
                     full
                     many={profiles.length > 2}
                     value={activeTeacher}
@@ -280,6 +324,7 @@ export function Book() {
                 {hasOnline && hasInPerson && (
                   <Segmented
                     label="受け方"
+                    caption
                     full
                     value={mode}
                     options={[['inPerson', '対面（教室）'], ['online', 'オンライン']] as const}
@@ -291,11 +336,12 @@ export function Book() {
                 )}
                 {typeIds.length > 1 && typeId && (
                   <Segmented
-                    label="レッスンを選ぶ"
+                    label="レッスン"
+                    caption
                     full
                     many={typeIds.length > 2}
                     value={typeId}
-                    options={typeIds.map((id) => [id, typeName(id)] as const)}
+                    options={typeIds.map((id) => [id, typeName(id).replace(/（(対面|オンライン)）/, ' ').trim()] as const)}
                     onChange={(v) => {
                       setType(v);
                       setWeek(null);
@@ -307,7 +353,7 @@ export function Book() {
               <Loadable state={slotsLoad.state} reload={slotsLoad.reload} skeleton={<BookSkeleton />}>
                 {() =>
                   allSlots.length === 0 ? (
-                    <Empty message="予約できる空きがありません" text="日を改めてご確認いただくか、教室にご連絡ください。" />
+                    <Empty message="予約できる空きがありません" text="日を改めてご確認いただくか、教室にご連絡ください。" action={<Contact />} />
                   ) : (
                     <div className="stack">
                       <section aria-labelledby="week-title">
@@ -326,13 +372,14 @@ export function Book() {
                           <>
                             <Timetable
                               days={days}
+                              today={today}
                               byDay={byDay}
                               typeName={typeName}
                               monthBlocker={monthBlocker}
                               online={online}
                               onPick={setPick}
                             />
-                            <p className="small muted slot-note">空いている時刻を押すと、確認の画面が開きます。</p>
+                            <p className="small muted slot-note">時刻を押すと、確認の画面が開きます。{h.reserveDeadlineHours > 0 && `予約はレッスンの${h.reserveDeadlineHours}時間前までです。`}</p>
                           </>
                         ) : (
                           <Empty

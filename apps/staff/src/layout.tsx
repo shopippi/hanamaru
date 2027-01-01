@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, Wordmark, LogoutButton, OfflineBanner, PortalTag, useLoad } from '@hanamaru/ui';
+import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, Wordmark, LogoutButton, OfflineBanner, PortalTag, SkipLink, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
 
 /** label は言葉の切れ目で分けておく（文字を大きくしたときだけ、そこで折り返す） */
@@ -17,7 +17,7 @@ export const REVIEWS_CHANGED = 'hanamaru:reviews-changed';
 export function Layout() {
   const { pathname } = useLocation();
   // 未確認のレビューがあれば、タブに印を付ける（RV-04）
-  const unread = useLoad(() => api.get<{ unread: number }>('/reviews'), [pathname]);
+  const unread = useLoad(() => api.get<{ unread: number }>('/reviews'), [pathname], { hold: true });
   useEffect(() => {
     const onChange = () => unread.reload();
     window.addEventListener(REVIEWS_CHANGED, onChange);
@@ -31,6 +31,7 @@ export function Layout() {
   return (
     <div className="app">
       <header className="appbar">
+        <SkipLink />
         <div className="appbar-inner">
           <a className="brand" href="/">
             <Wordmark />
@@ -46,13 +47,13 @@ export function Layout() {
                       {label[0]}
                       {label[1] && <wbr />}
                       {label[1]}
+                    </span>
                       {to === '/reviews' && unreadCount > 0 && (
                         <>
                           <span className="tab-dot" aria-hidden="true" />
                           <span className="visually-hidden">（未確認 {unreadCount}件）</span>
                         </>
                       )}
-                    </span>
                   </NavLink>
                 </li>
               ))}
@@ -64,7 +65,7 @@ export function Layout() {
           <LogoutButton onLogout={logout} />
         </div>
       </header>
-      <main className="app-main">
+      <main className="app-main" id="main" tabIndex={-1}>
         <div className="stack-lg">
           <OfflineBanner />
           <Outlet />

@@ -1,14 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { availabilityRules, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
-import { createCourse, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
+import { availabilityRules, chargeItems, charges, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
+import { createCharge, createCourse, expireUnpaid, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
 import { bookAsStudent } from '../src/domain/booking.js';
 import { balance } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
-import { changeStudentStatus, updateStudent } from '../src/domain/people.js';
+import { changeStudentStatus, listStudents, updateStudent } from '../src/domain/people.js';
 import { setSchoolHours } from '../src/domain/schedule.js';
 import { jst } from '../src/lib/time.js';
 import { DomainError } from '../src/domain/errors.js';
+import { updateSettings } from '../src/domain/settings.js';
+import { setupHttp } from './http.js';
 import { setup } from './fixtures.js';
 
 // 教室の運用と保護者の使い方を通しで追って見つけた、お金と予約の食い違い
@@ -156,5 +158,81 @@ describe('RS-09 オンライン', () => {
     expect(res.affected.map((x) => x.reservationId)).toEqual([b.id]);
     const [kept] = await f.db.select().from(reservations).where(eq(reservations.id, a.id));
     expect(kept!.status).toBe('confirmed');
+  });
+});
+
+describe('PY-17 単発の請求', () => {
+  test('PY-17 / OP-02 同じ番号の請求を送り直しても、請求は1つだけ', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    const input = { id: crypto.randomUUID(), title: '教材費', amount: 1500, studentIds: [s.id] };
+    const first = await createCharge(f.ctx, f.admin, input);
+    const again = await createCharge(f.ctx, f.admin, input);
+    expect(again.id).toBe(first.id);
+    expect(await f.db.select().from(charges)).toHaveLength(1);
+    expect(await f.db.select().from(chargeItems)).toHaveLength(1);
+  });
+});
+
+describe('NT-01 予約が取り消されたときのメール', () => {
+  test('NT-01 / PY-10 未払いで取り消した予約では「回数を戻した」と書かず、予約し直せる条件を書く', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-11', 1);
+    await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-11-11', '15:00') });
+    f.clock.now = jst('2026-11-01', '00:10');
+    await prepareMonth(f.ctx, '2026-11');
+    f.clock.now = jst('2026-11-08', '10:00');
+    f.mail.sent.length = 0;
+    await expireUnpaid(f.ctx);
+    const mail = f.mail.sent.find((m) => m.subject.includes('キャンセル'))!;
+    expect(mail.text).toContain('お支払いを確認できると、あらためて予約できます。');
+    expect(mail.text).not.toContain('お戻ししました');
+  });
+
+  test('NT-01 / ST-05 退会で取り消した翌月の予約は、理由を「退会のため」と書く', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-11', 1);
+    await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-11-04', '15:00') });
+    f.mail.sent.length = 0;
+    await changeStudentStatus(f.ctx, f.admin, s.id, 'withdrawn');
+    const mail = f.mail.sent.find((m) => m.subject.includes('キャンセル'))!;
+    expect(mail.text).toContain('退会のため');
+    expect(mail.text).not.toContain('回数:');
+  });
+});
+
+describe('NT-02 教室の連絡先', () => {
+  test('NT-02 設定に入れた電話・メールが、お知らせの署名に続けて載る。空なら載らない', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    const book = (time: string) => bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, time) });
+    await book('15:00');
+    expect(f.mail.sent.at(-1)!.text).toMatch(/はなまる音楽教室\s*$/);
+    await updateSettings(f.db, { contactPhone: '000-0000-0000' }, null);
+    await book('17:00');
+    expect(f.mail.sent.at(-1)!.text).toMatch(/はなまる音楽教室\n電話: 000-0000-0000\s*$/);
+  });
+});
+
+describe('NT-02 教室の連絡先を画面に出す', () => {
+  test('NT-02 ログインしていなくても、設定に入れた連絡先だけを読める', async () => {
+    const f = await setupHttp();
+    const student = f.browser('student');
+    expect((await student.get('/contact')).data).toEqual({ phone: '', email: '' });
+    await updateSettings(f.db, { contactEmail: 'school@example.test' }, null);
+    expect((await student.get('/contact')).data).toEqual({ phone: '', email: 'school@example.test' });
+  });
+});
+
+describe('ST-01 生徒の一覧', () => {
+  test('ST-01 在籍中の生徒を先に、その中は名前の順に並べる', async () => {
+    const { f, mk } = await world();
+    await mk('さくら');
+    await mk('あおい');
+    await mk('いつき', { status: 'withdrawn' });
+    expect((await listStudents(f.ctx, f.admin)).map((s) => s.name)).toEqual(['あおい', 'さくら', 'いつき']);
   });
 });

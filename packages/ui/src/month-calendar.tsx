@@ -18,10 +18,10 @@ export const datesOfMonth = (m: string) => {
   return Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
 };
 
-/** 時間帯を短く書く（カレンダーのマスの中）。10:00〜21:00 → 10–21、10:30〜13:00 → 10:30–13 */
-export const compactRange = (start: string, end: string) => `${start.replace(/:00$/, '')}–${end.replace(/:00$/, '')}`;
-/** スマホの狭いマス用に、時だけで書く。10:30〜13:00 → 10–13 */
-export const hourRange = (start: string, end: string) => `${Number(start.slice(0, 2))}–${Number(end.slice(0, 2)) + (end.endsWith(':00') ? 0 : 1)}`;
+/** 時間帯を短く書く（カレンダーのマスの中）。10:00〜21:00 → 10〜21時、10:30〜13:00 → 10:30〜13:00 */
+export const compactRange = (start: string, end: string) => start.endsWith(':00') && end.endsWith(':00') ? `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2))}時` : `${start}〜${end}`;
+/** スマホの狭いマス用に、時だけで書く。10:30〜13:00 → 10〜13時 */
+export const hourRange = (start: string, end: string) => `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2)) + (end.endsWith(':00') ? 0 : 1)}時`;
 
 /** マスの中の1行。スマホでは短い書き方（short）を出す */
 export function CalLine({ full, short, strong }: { full: string; short?: string; strong?: boolean }) {
@@ -42,6 +42,7 @@ export function MonthCalendar({
   isSelected,
   isMuted,
   onPick,
+  busy,
 }: {
   month: string;
   onMonth: (m: string) => void;
@@ -55,6 +56,8 @@ export function MonthCalendar({
   /** 教室の休みなど、薄く出す日 */
   isMuted?: (date: string) => boolean;
   onPick: (date: string) => void;
+  /** 次の月の中身が届くまで。日付だけ出して、押せないようにする */
+  busy?: boolean;
 }) {
   const dates = datesOfMonth(month);
   const lead = weekdayOfKey(dates[0]!);
@@ -72,7 +75,7 @@ export function MonthCalendar({
           <IconChevronRight />
         </button>
       </div>
-      <div className="cal-grid" role="group" aria-label={`${fmtMonth(month)}のカレンダー`}>
+      <div className="cal-grid" role="group" aria-label={`${fmtMonth(month)}のカレンダー`} aria-busy={busy || undefined}>
         {WEEKDAY_LABELS.map((w, i) => (
           <span key={w} className={`cal-weekday${i === 0 ? ' sun' : ''}`} aria-hidden="true">
             {w}
@@ -87,10 +90,10 @@ export function MonthCalendar({
             <button
               key={d}
               type="button"
-              className={['cal-day', isMuted?.(d) ? 'muted' : '', d === today ? 'today' : ''].join(' ').trim()}
+              className={['cal-day', !busy && isMuted?.(d) ? 'muted' : '', d === today ? 'today' : ''].join(' ').trim()}
               aria-pressed={isSelected(d)}
               aria-label={`${fmtDateKey(d)} ${describeDay(d)}`}
-              disabled={past}
+              disabled={past || busy}
               onClick={() => onPick(d)}
             >
               <span className="cal-day-num">{Number(d.slice(8))}</span>

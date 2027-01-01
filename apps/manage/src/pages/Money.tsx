@@ -26,7 +26,7 @@ import {
   useToast,
 } from '@hanamaru/ui';
 import { api, type Course, type Package, type StudentRow } from '../api.js';
-import { Flag, None } from '../parts.js';
+import { Flag, None, UnpaidFlag } from '../parts.js';
 
 // 入金状況（PY-09）、現金の入金（PY-06）、CSV（PY-15）、単発の請求（PY-17）、料金（PY-01、PY-02、PY-14）
 
@@ -61,11 +61,12 @@ export function Payments() {
   const [month, setMonth] = useState(monthKey(new Date()));
   const [unpaid, setUnpaid] = useState(false);
   const { state, reload } = useLoad(() => api.get<PaymentRow[]>(`/payments?month=${month}${unpaid ? '&unpaid=1' : ''}`), [month, unpaid]);
-  const [target, setTarget] = useState<PaymentRow | null>(null);
-  const cash = useAction(async (p: PaymentRow) => {
+  // どの月の行を押したかを、行と一緒に持つ。確かめている間に月を切り替えても、別の月を入金済みにしない
+  const [target, setTarget] = useState<(PaymentRow & { month: string }) | null>(null);
+  const cash = useAction(async (p: PaymentRow & { month: string }) => {
     try {
-      await api.post('/payments/cash', { studentId: p.studentId, month });
-      toast(`${p.studentName}さんを入金済みにしました`);
+      await api.post('/payments/cash', { studentId: p.studentId, month: p.month });
+      toast(`${p.studentName}さんの${fmtMonthShort(p.month)}分を入金済みにしました`);
       setTarget(null);
       reload();
     } catch (e) {
@@ -80,7 +81,7 @@ export function Payments() {
       <PageHeader title="入金" />
       <div className="stack-lg">
         <div className="row filters">
-          <input aria-label="対象月" type="month" className="input inline" value={month} onChange={(e) => setMonth(e.target.value)} />
+          <input aria-label="対象月" type="month" className="input inline" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
           <Checkbox label="未払い・決済失敗だけ" checked={unpaid} onChange={(e) => setUnpaid(e.target.checked)} />
         </div>
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
@@ -126,14 +127,14 @@ export function Payments() {
                           </>
                         ) : (
                           <>
-                            <Flag>{p.status === 'failed' ? '決済失敗' : '未払い'}</Flag> {p.graceDaysLeft !== null && (p.graceDaysLeft > 0 ? `猶予あと${p.graceDaysLeft}日` : <strong>猶予を過ぎています</strong>)}
+                            <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
                           </>
                         )}
                       </td>
                       <td role="cell" data-m="action" className="right">
                         {p.status !== 'succeeded' && (
-                          <Button variant="secondary" onClick={() => setTarget(p)}>
-                            現金で入金済み
+                          <Button variant="secondary" onClick={() => setTarget({ ...p, month })}>
+                            現金の入金を記録
                           </Button>
                         )}
                       </td>
@@ -168,9 +169,13 @@ export function Payments() {
               <dd>{target.studentName}</dd>
             </div>
             <div>
+              <dt>月謝</dt>
+              <dd className="num">{fmtMonth(target.month)}分</dd>
+            </div>
+            <div>
               <dt>金額</dt>
               <dd className="num">
-                {fmtYen(target.amount)}（{fmtMonthShort(month)}分）
+                {fmtYen(target.amount)}
               </dd>
             </div>
           </dl>
@@ -197,7 +202,7 @@ export function Charges() {
         }
       />
       <div className="stack-lg">
-        {creating && <NewCharge onDone={() => (setCreating(false), list.reload(), toast('請求を作りました'))} onCancel={() => setCreating(false)} />}
+        {creating && <NewCharge onDone={(message) => (setCreating(false), list.reload(), toast(message))} onCancel={() => setCreating(false)} />}
         <Loadable state={list.state} reload={list.reload} skeleton={<Skeleton lines={5} />}>
           {(rows) =>
             rows.length === 0 ? (
@@ -276,27 +281,37 @@ function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () 
   );
 }
 
-function NewCharge({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; onCancel: () => void }) {
   const toast = useToast();
   const students = useLoad(() => api.get<StudentRow[]>('/students?status=active'), []);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState(addDaysKey(dateKey(new Date()), 14));
   const [ids, setIds] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const total = Number(amount) * ids.length;
+  // この請求の番号。通信が切れて送り直しても、同じ請求が2つできない
+  const [id] = useState(() => crypto.randomUUID());
   const save = useAction(async () => {
     try {
-      await api.post('/charges', { title, amount: Number(amount), dueDate, studentIds: ids });
-      onDone();
+      await api.post('/charges', { id, title, amount: Number(amount), dueDate, studentIds: ids });
+      onDone(`${ids.length}人に「${title}」を請求しました`);
     } catch (e) {
+      setConfirming(false);
       toast(e instanceof Error ? e.message : '作れませんでした', 'error');
     }
   });
   return (
-    <div className="panel">
-      <div className="panel-header">
-        <h2>請求を作る</h2>
-      </div>
-      <div className="panel-body stack">
+    <Panel
+      title="請求を作る"
+      onClose={onCancel}
+      footer={
+        <Button onClick={() => setConfirming(true)} disabled={!title.trim() || !Number(amount) || !dueDate || ids.length === 0}>
+          内容を確かめる
+        </Button>
+      }
+    >
+      <div className="stack">
       <div className="grid-form">
       <TextField label="請求の名前" hint="例: 発表会参加費" value={title} onChange={(e) => setTitle(e.target.value)} />
       <TextField label="金額（税込）" unit="円" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
@@ -321,15 +336,26 @@ function NewCharge({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         )}
       </Loadable>
       </div>
-      <div className="panel-footer">
-        <Button onClick={() => void save.run()} pending={save.pending} disabled={!title || !amount || ids.length === 0}>
-          {ids.length}人に請求を作る
-        </Button>
-        <Button variant="quiet" onClick={onCancel}>
-          やめる
-        </Button>
-      </div>
-    </div>
+      <ConfirmDialog open={confirming} title="この内容で請求しますか" confirmLabel="請求する" cancelLabel="戻る" pending={save.pending} onCancel={() => setConfirming(false)} onConfirm={() => void save.run()}>
+        <dl className="summary">
+          <div>
+            <dt>請求の名前</dt>
+            <dd>{title}</dd>
+          </div>
+          <div>
+            <dt>金額（税込）</dt>
+            <dd className="num">
+              {fmtYen(Number(amount))} × {ids.length}人 = {fmtYen(total)}
+            </dd>
+          </div>
+          <div>
+            <dt>期限</dt>
+            <dd className="num">{dueDate && fmtDateKey(dueDate)}</dd>
+          </div>
+        </dl>
+        <p>作ったあとで、金額や生徒は直せません。生徒にメールは送らないので、別にお知らせください。</p>
+      </ConfirmDialog>
+    </Panel>
   );
 }
 
@@ -339,6 +365,9 @@ export function Pricing() {
   const [pkg, setPkg] = useState({ name: '', admissionFee: '', lessonCount: '', lessonsPrice: '' });
   const [course, setCourse] = useState({ name: '', lessonsPerMonth: '', amount: '' });
   const [revise, setRevise] = useState<{ courseId: string; name: string; current: number | null; amount: string; applyToExisting: boolean; effectiveMonth: string } | null>(null);
+  // 料金の改定は、数字を入れたあとに、だれの月謝がいくらに変わるかをもう一度見せる
+  const [revising, setRevising] = useState(false);
+  const students = useLoad(() => api.get<StudentRow[]>('/students?status=active'), []);
   const run = useAction(async (fn: () => Promise<unknown>, message: string) => {
     try {
       await fn();
@@ -471,7 +500,7 @@ export function Pricing() {
                               className="link-btn"
                               onClick={() => setRevise({ courseId: c.id, name: c.name, current: c.amount, amount: '', applyToExisting: false, effectiveMonth: '' })}
                             >
-                              料金を改定
+                              料金を改定する
                             </button>
                           </td>
                         </tr>
@@ -499,7 +528,7 @@ export function Pricing() {
         }
       >
         <div className="stack">
-          <TextField label="名前" hint="例: 1h×月3回（最初の月）" value={pkg.name} onChange={(e) => setPkg({ ...pkg, name: e.target.value })} />
+          <TextField label="名前" hint="例: 60分×月3回（最初の月）" value={pkg.name} onChange={(e) => setPkg({ ...pkg, name: e.target.value })} />
           <TextField label="レッスンの回数" unit="回" inputMode="numeric" value={pkg.lessonCount} onChange={(e) => setPkg({ ...pkg, lessonCount: number(e.target.value) })} />
           <TextField label="レッスン代（税込）" unit="円" inputMode="numeric" value={pkg.lessonsPrice} onChange={(e) => setPkg({ ...pkg, lessonsPrice: number(e.target.value) })} />
           <TextField label="入会金（税込）" optional unit="円" inputMode="numeric" value={pkg.admissionFee} onChange={(e) => setPkg({ ...pkg, admissionFee: number(e.target.value) })} />
@@ -521,7 +550,7 @@ export function Pricing() {
         }
       >
         <div className="stack">
-          <TextField label="名前" hint="例: 月4回コース" value={course.name} onChange={(e) => setCourse({ ...course, name: e.target.value })} />
+          <TextField label="名前" hint="例: 60分×月4回コース" value={course.name} onChange={(e) => setCourse({ ...course, name: e.target.value })} />
           <TextField label="月のレッスン回数" unit="回" inputMode="numeric" value={course.lessonsPerMonth} onChange={(e) => setCourse({ ...course, lessonsPerMonth: number(e.target.value) })} />
           <TextField label="月額（税込）" unit="円" inputMode="numeric" value={course.amount} onChange={(e) => setCourse({ ...course, amount: number(e.target.value) })} />
         </div>
@@ -529,21 +558,52 @@ export function Pricing() {
       <ConfirmDialog
         open={!!revise}
         title={`${revise?.name ?? ''}の料金を改定`}
-        confirmLabel="改定する"
+        confirmLabel={revising ? '改定する' : '内容を確かめる'}
+        cancelLabel={revising ? '戻る' : undefined}
         pending={run.pending}
         confirmDisabled={!revise?.amount || num(revise.amount) === revise.current || (revise.applyToExisting && !revise.effectiveMonth)}
-        onCancel={() => setRevise(null)}
+        onCancel={() => (revising ? setRevising(false) : setRevise(null))}
         onConfirm={() =>
           revise &&
-          void run.run(async () => {
+          (!revising
+            ? setRevising(true)
+            : void run.run(async () => {
             await api.post(`/courses/${revise.courseId}/price`, { amount: num(revise.amount), applyToExisting: revise.applyToExisting, effectiveMonth: revise.effectiveMonth || undefined });
             setRevise(null);
-          }, '料金を改定しました')
+            setRevising(false);
+          }, '料金を改定しました'))
         }
       >
-        {revise && (
+        {revise && revising && (
           <div className="stack">
-{revise.current !== null && (
+            <dl className="summary">
+              <div>
+                <dt>月額（税込）</dt>
+                <dd className="num">
+                  {revise.current !== null && `${fmtYen(revise.current)} → `}
+                  {fmtYen(num(revise.amount))}
+                  {revise.current !== null && (
+                    <span className="summary-note">
+                      {num(revise.amount) > revise.current ? `${fmtYen(num(revise.amount) - revise.current)}の値上げ` : `${fmtYen(revise.current - num(revise.amount))}の値下げ`}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>これから入会する生徒</dt>
+                <dd>今日から新しい料金</dd>
+              </div>
+              <div>
+                <dt>今の生徒</dt>
+                <dd>{revise.applyToExisting ? `${(students.data ?? []).filter((s) => s.courseId === revise.courseId).length}人が${fmtMonth(revise.effectiveMonth)}分から新しい料金` : '変わりません'}</dd>
+              </div>
+            </dl>
+            {revise.applyToExisting && <p>生徒へのお知らせは送りません。別にお伝えください。</p>}
+          </div>
+        )}
+        {revise && !revising && (
+          <div className="stack">
+            {revise.current !== null && (
               <p className="before-after num">
                 <span>今の月額</span>
                 <strong>{fmtYen(revise.current)}</strong>
@@ -556,7 +616,7 @@ export function Pricing() {
                 {(
                   [
                     [false, 'これから入会する生徒だけ', '今の生徒の月謝は変わりません'],
-                    [true, '今の生徒にも', '選んだ月の月謝から変わります。生徒へのお知らせは送りません。別にお伝えください'],
+                    [true, '今の生徒にも', '選んだ月の月謝から変わります'],
                   ] as const
                 ).map(([all, label, text]) => (
                   <label key={label} className="choice">
@@ -570,7 +630,7 @@ export function Pricing() {
               </div>
             </fieldset>
             {revise.applyToExisting && (
-              <TextField label="適用する月" type="month" hint="この月の課金から新しい料金になります" value={revise.effectiveMonth} onChange={(e) => setRevise({ ...revise, effectiveMonth: e.target.value })} />
+              <TextField label="適用する月" type="month" hint="この月の月謝から新しい料金になります" value={revise.effectiveMonth} onChange={(e) => setRevise({ ...revise, effectiveMonth: e.target.value })} />
             )}
             <p className="small muted">入会セットの金額は変わりません。変えるときは、新しいセットを追加して、古いセットを非表示にしてください。</p>
           </div>

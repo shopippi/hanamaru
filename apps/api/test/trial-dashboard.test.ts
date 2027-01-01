@@ -112,7 +112,7 @@ describe('TR-01 体験の申し込みと予約は、いつも一緒に動く', (
     await admin.post(`/trial-requests/${req.id}/status`, { status: 'cancelled' });
     expect(await day()).toHaveLength(0);
     expect(await list()).toMatchObject({ status: 'cancelled', reservation: null });
-    expect(f.mail.sent.at(-1)).toMatchObject({ to: 'trial@example.test', subject: expect.stringContaining('取り消しました') });
+    expect(f.mail.sent.at(-1)).toMatchObject({ to: 'trial@example.test', subject: expect.stringContaining('キャンセルしました') });
     const open = (await admin.get(`/slots?teacherId=${slot.teacherId}&from=2026-10-22&to=2026-10-22`)).data;
     expect(open.find((s: any) => s.startsAt === slot.startsAt)).toMatchObject({ booked: 0 });
   });

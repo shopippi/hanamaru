@@ -25,7 +25,7 @@ import { addLedger } from './credits.js';
 import { conflict, invalid, notFound, ruleViolation } from './errors.js';
 import type { InvoiceStatus, OnlineMethod, PaymentEvent } from './payment-gateway.js';
 import { cancelDeadlineLabel, enabledBillingMethods, getSettings } from './settings.js';
-import type { Message, Recipient } from './notify.js';
+import { SIGNATURE, type Message, type Recipient } from './notify.js';
 import type { NotificationType } from './settings.js';
 
 // 回数券と決済（3.5）。回数は入金が確定してから付ける（PY-05: 決済画面から戻っただけでは付けない）
@@ -35,7 +35,6 @@ type Notice = { type: NotificationType; to: Recipient; message: Message };
 
 const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
 const monthLabel = (m: Month) => `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月`;
-const SIGNATURE = '\n\n--\nはなまる音楽教室';
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const r = schema.safeParse(input);
@@ -304,6 +303,7 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     status: s.status,
     /** 入会画面で同意を取る契約の内容に使う値（3.8 の設定値）。未払いの扱いは未確定のため出さない（PY-10 の処理は変えない） */
     terms: {
+      changeDeadlineHours: settings.changeDeadlineHours,
       cancelDeadlineHours: settings.cancelDeadlineHours,
       cancelDeadline: cancelDeadlineLabel(settings),
       carryover: settings.carryoverEnabled && settings.carryoverMax > 0,
@@ -1137,7 +1137,7 @@ export async function requestCardRegistration(ctx: Ctx, s: Student): Promise<voi
   await ctx.notifier.send('card_registration', await recipientOfStudent(ctx.db, s), {
     subject: '【はなまる音楽教室】カードのご登録のお願い',
     body:
-      `${s.name} 様\n\n月謝のお支払いがカードの自動払いになりました。\n` +
+      `${s.name} 様\n\n月謝のお支払いがカードの自動引き落としになりました。\n` +
       `次のリンクからカードをご登録ください。ご登録後、翌月1日から毎月自動でお支払いいただきます。\n\n` +
       `${studentLink(ctx, s.id, 'billing=register')}` +
       SIGNATURE,
@@ -1218,6 +1218,8 @@ export async function paymentsCsv(ctx: Ctx, actor: Actor, from: Date, to: Date):
 // ---------------------------------------------------------------------------
 
 export const chargeInput = z.object({
+  /** 画面が作る請求の番号。通信が切れて送り直しても、同じ請求が二重にできないようにする（OP-02） */
+  id: z.string().uuid().optional(),
   title: z.string().trim().min(1, '請求の名前を入力してください').max(100),
   amount: z.number().int().min(1),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -1230,8 +1232,10 @@ export async function createCharge(ctx: Ctx, actor: Actor, raw: unknown) {
   return ctx.db.transaction(async (tx) => {
     const [charge] = await tx
       .insert(charges)
-      .values({ title: input.title, amount: input.amount, dueDate: input.dueDate ?? null, createdBy: actor.kind === 'account' ? actor.accountId : null })
+      .values({ ...(input.id ? { id: input.id } : {}), title: input.title, amount: input.amount, dueDate: input.dueDate ?? null, createdBy: actor.kind === 'account' ? actor.accountId : null })
+      .onConflictDoNothing()
       .returning();
+    if (!charge) return (await tx.select().from(charges).where(eq(charges.id, input.id!)))[0]!;
     await tx.insert(chargeItems).values([...new Set(input.studentIds)].map((studentId) => ({ chargeId: charge!.id, studentId, amount: input.amount })));
     await audit(tx, actor, 'charge.create', 'charge', charge!.id, input);
     return charge!;

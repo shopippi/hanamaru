@@ -15,7 +15,9 @@
   --accent: #1a3462; /* 濃紺。主なボタン、選んでいる状態、リンク、大事な面。白で12:1 */
   --accent-hover: #10244a;
   --on-accent: #c3cde0; /* 濃紺の面の上の補足の文字。7:1 */
-  --accent-rule: #41577f; /* 濃紺の面の上の罫線 */
+  --accent-rule: #5a6f96;
+  --accent-used: #28437a;
+  --accent-tint: #213c70; /* 濃紺の面の上の罫線 */
   --text-muted: #5a6475; /* 補足の文字。白で6:1 */
   --cell: #e9eef6; /* 選んでいる面、予約できる時間 */
   --wash: #f5f6f8; /* 管理のメニュー、切り替えの地、予約を受け付けない日 */
@@ -83,6 +85,22 @@ body {
   /* 長い URL や英数字の続きが枠からはみ出さないように折り返す */
   overflow-wrap: anywhere;
 }
+/* 画面を移ったとき、ここから読み上げる（枠は出さない） */
+#main:focus {
+  outline: none;
+}
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  padding: 12px 16px;
+  background: var(--paper);
+  transform: translateY(-110%);
+}
+.skip-link:focus {
+  transform: none;
+}
 
 h1,
 h2,
@@ -108,7 +126,30 @@ h3 {
 }
 p {
   margin: 0;
+}
+/* 文は言葉の切れ目で折り返し、最後の行に1文字だけ残さない（対応する端末だけ） */
+p,
+li,
+dt,
+dd,
+label,
+summary,
+.notice-body,
+.list-meta,
+.field-hint,
+.field-error {
+  word-break: auto-phrase;
   text-wrap: pretty;
+}
+/* 人の名前・レッスンの名前は、言葉の途中で切らない */
+.list-title,
+.rows-sub,
+.summary dd {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.summary.prose dd {
+  word-break: auto-phrase;
 }
 a {
   color: var(--accent);
@@ -182,9 +223,7 @@ legend {
   white-space: pre-wrap;
 }
 /* まとまりの小さな見出し */
-.card-title,
-.section-label,
-.label-caps {
+.card-title {
   font-size: var(--t-md);
   font-weight: 700;
 }
@@ -235,14 +274,12 @@ legend {
   flex: 1;
   min-width: 0;
 }
-.grid-2,
 .grid-form {
   display: grid;
   gap: var(--s5) var(--s6);
   align-items: start;
 }
 @media (min-width: 760px) {
-  .grid-2,
   .grid-form {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -321,8 +358,8 @@ legend {
   margin-left: auto;
 }
 /* 右端の絵文字ボタンは、中の絵を本文の右端にそろえる */
-.appbar-inner:not(.wide) > .appbar-end:last-child {
-  margin-right: -12px;
+.appbar-inner:not(.wide) > .appbar-end.appbar-last {
+  margin-right: -14px;
 }
 .appbar-end + .appbar-end {
   margin-left: calc(-1 * var(--s3));
@@ -398,8 +435,8 @@ legend {
 /* 未確認の印 */
 .tab-dot {
   position: absolute;
-  top: -2px;
-  right: -11px;
+  top: 5px;
+  left: calc(50% + 9px);
   width: 9px;
   height: 9px;
   border-radius: 50%;
@@ -441,6 +478,11 @@ legend {
   }
   .tabbar svg {
     display: none;
+  }
+  .tab-dot {
+    top: 12px;
+    left: auto;
+    right: -11px;
   }
   .tabbar a {
     min-height: 56px;
@@ -751,8 +793,8 @@ legend {
   align-items: center;
   justify-content: space-between;
   gap: var(--s1) var(--s3);
-  min-height: calc(var(--tap) + 11px);
-  padding-bottom: var(--s2);
+  min-height: 60px;
+  padding: var(--s1) 0;
   border-bottom: 1px solid var(--rule);
 }
 .panel-body {
@@ -760,6 +802,20 @@ legend {
 }
 .panel-body.flush {
   padding: 0;
+}
+/* 読み直しに失敗したとき。出ている内容は古いかもしれない */
+.outdated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s4);
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+.outdated .link-btn {
+  margin: 0;
 }
 .panel-footer {
   display: flex;
@@ -853,24 +909,48 @@ legend {
   border-top: 1px solid var(--accent-rule);
   font-size: var(--t-sm);
 }
-/* 今月のレッスンの記録 */
-.record {
-  list-style: none;
-  margin: 0;
+/*
+ * 回数券。今月の回数の分だけマスを並べ、使った回に日付を入れる。残りは空のマス。
+ * --n（マスの数、4〜5）が1段に並ぶ。文字を大きくしたときは、入る数だけ並べて折り返す
+ */
+.ticket {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(4rem, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
+  gap: 6px;
+  margin: var(--s3) 0 var(--s3);
   padding: 0;
+  list-style: none;
 }
-.record > li {
+.ticket > li {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 var(--s3);
-  padding: 9px 0;
-  border-bottom: 1px solid var(--rule-soft);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 4.5rem;
+  padding: 6px 2px;
+  border: 1px solid var(--accent-rule);
+  border-radius: var(--radius-sm);
+  font-size: max(12px, 0.75rem);
+  line-height: 1.4;
+  text-align: center;
+  color: var(--on-accent);
+  word-break: keep-all;
 }
-.record > li > :last-child {
-  color: var(--text-muted);
+.ticket strong {
+  font-size: 1.375rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
-.record > li.booked > :last-child {
+.ticket .wd {
+  margin-left: 2px;
+}
+.ticket > li.used {
+  border-color: transparent;
+  background: var(--accent-used);
+}
+.ticket > li.booked {
+  border-color: var(--paper);
+  background: var(--paper);
   color: var(--accent);
   font-weight: 700;
 }
@@ -922,11 +1002,11 @@ legend {
 }
 .book-choices {
   display: grid;
-  gap: var(--s3) var(--s5);
+  gap: var(--s2) var(--s5);
 }
 @media (min-width: 900px) {
   .book-choices {
-    grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
     align-items: start;
   }
 }
@@ -952,6 +1032,12 @@ legend {
 .rows-value + .btn,
 .rows-sub + .btn {
   margin-top: var(--s2);
+}
+.link-btn + .rows-sub {
+  margin-top: 10px;
+}
+.panel-header .link-btn {
+  margin-bottom: 0;
 }
 /* 文字だけの操作（カードを変更する など） */
 .link-btn {
@@ -1034,7 +1120,8 @@ legend {
 }
 .timetable thead th {
   width: 14.28%;
-  padding: 6px 0 10px;
+  min-width: 2.2em;
+  padding: 6px 4px 10px;
   border-bottom: 1px solid var(--rule);
   font-size: clamp(12px, var(--t-xs), 16px);
   font-weight: 400;
@@ -1047,6 +1134,22 @@ legend {
 }
 .timetable thead th.off strong {
   font-weight: 400;
+  color: var(--text-muted);
+}
+.timetable thead th.today strong {
+  width: 1.7em;
+  margin: 0 auto;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--paper);
+}
+.timetable thead th.past,
+.timetable thead th.past strong {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* 空きのない日。列の先頭に短い線を置き、読み落としでないことを示す */
+.timetable .no-slot {
   color: var(--text-muted);
 }
 .timetable tbody td {
@@ -1095,6 +1198,9 @@ legend {
   }
 }
 @media (min-width: 760px) {
+  .timetable-wrap {
+    margin: 0;
+  }
   .timetable tbody td {
     padding: 3px 5px;
   }
@@ -1153,6 +1259,26 @@ legend {
 .segmented.full button {
   flex: 1 1 0;
   min-height: 48px;
+}
+/* 見出しを左に出す切り替え。文字が大きくて入らないときは、上下に並ぶ */
+.segmented-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+}
+.segmented-row > span {
+  flex: 0 0 4.5em;
+}
+.segmented-row > .segmented {
+  flex: 1 1 15rem;
+}
+.segmented.full:not(.many) {
+  flex-wrap: wrap;
+}
+.segmented.full:not(.many) button {
+  flex-basis: min-content;
+  overflow-wrap: normal;
 }
 /* 3つ以上（講師・お子さま）は折り返す。最後の段は、残りの幅いっぱいに広げる */
 .segmented.many {
@@ -1499,6 +1625,7 @@ table.table {
     order: -2;
   }
   .table.rows-sm td[data-m='action'] {
+    margin-top: var(--s2);
     margin-left: auto;
     text-align: right;
   }
@@ -1511,18 +1638,27 @@ table.table {
 .list-title .badge-strong {
   margin-left: 4px;
 }
-.table .badge-strong {
+.table .badge-strong:not(:last-child) {
   margin-right: 6px;
+}
+/* 猶予を過ぎた未払い・決済の失敗。一覧の中でいちばん先に目に入るようにする */
+.badge-strong.urgent {
+  background: var(--ink);
+  color: var(--paper);
+}
+.overdue {
+  color: var(--ink);
+  font-weight: 700;
 }
 .drawer .sidebar-inner > nav {
   padding-top: var(--s2);
 }
 
-/* 一覧の名前と電話番号は、並ぶと下線がうるさいので、指したときだけ引く */
+/* 一覧の名前と電話番号は、薄い下線で押せることを示す（並んでもうるさくならない濃さ） */
 .list-title a,
 a.list-title,
 .table a {
-  text-decoration: none;
+  text-decoration-color: var(--field);
 }
 .table td:not(:first-child) a {
   font-weight: 400;
@@ -1531,7 +1667,7 @@ a.list-title,
   .list-title a:hover,
   a.list-title:hover,
   .table a:hover {
-    text-decoration: underline;
+    text-decoration-color: currentColor;
   }
 }
 
@@ -1999,6 +2135,9 @@ a.list-title,
     flex: 1;
     min-height: var(--tap);
   }
+  .dialog-actions .btn-primary {
+    flex: 2;
+  }
 }
 
 /* --- 0件のとき（UI-12）: 1行と、次の操作 ------------------------------------------------ */
@@ -2219,7 +2358,7 @@ details[open] > summary::after {
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
-  margin-bottom: var(--s1);
+  min-height: 60px;
 }
 .cal-title {
   font-size: var(--t-md);
@@ -2267,9 +2406,12 @@ details[open] > summary::after {
   font-variant-numeric: tabular-nums;
 }
 .cal-day.today .cal-day-num {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
+  align-self: flex-start;
+  min-width: min(1.7em, 100%);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--paper);
+  text-align: center;
 }
 .cal-day-body {
   min-width: 0;
@@ -2295,12 +2437,13 @@ details[open] > summary::after {
 .cal-day:disabled {
   cursor: default;
 }
+/* 選んだ日は、内側の濃紺の枠で示す（今日の四角とは別のもの） */
 .cal-day[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--paper);
+  background: var(--cell);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .cal-day:focus-visible {
-  outline-offset: -3px;
+  outline-offset: -5px;
 }
 @media (hover: hover) {
   .cal-day:hover:not(:disabled):not([aria-pressed='true']) {
@@ -2339,7 +2482,7 @@ details[open] > summary::after {
 }
 @container cal-area (min-width: 860px) {
   .cal-layout {
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
   }
   .cal-layout > .panel {
     position: sticky;
@@ -2390,12 +2533,15 @@ details[open] > summary::after {
 /* 開始〜終了は途中で折り返さない */
 .time-pair {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   max-width: 100%;
 }
 .time-pair .input {
-  min-width: 0;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: min(6.4em, 100%);
   padding: 0 10px;
 }
 .window-row .type,
@@ -2461,6 +2607,26 @@ details[open] > summary::after {
   color: var(--paper);
   font-size: clamp(22px, 1.625rem, 32px);
 }
+.auth.split .auth-brand {
+  position: relative;
+}
+.auth.split .auth-brand > :not(.initial-clip) {
+  position: relative;
+}
+.initial-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* 地の絵。右上に大きく裁ち落とす */
+.initial-mark {
+  position: absolute;
+  top: -42%;
+  right: -7%;
+  height: 210%;
+  width: auto;
+  fill: var(--accent-tint);
+}
 .auth.split .portal-tag {
   border-color: var(--accent-rule);
   color: var(--on-accent);
@@ -2474,6 +2640,11 @@ details[open] > summary::after {
   .auth.split .auth-brand {
     padding: 56px;
     font-size: 2.125rem;
+  }
+  .initial-mark {
+    top: -6%;
+    right: -38%;
+    height: 82%;
   }
   .auth.split .auth-main {
     align-self: center;
@@ -2511,9 +2682,6 @@ details[open] > summary::after {
   flex: 1 1 auto;
   min-height: 48px;
   white-space: normal;
-}
-.auth-side {
-  display: none;
 }
 @media (max-height: 640px) {
   .auth-main {
@@ -2553,8 +2721,25 @@ details[open] > summary::after {
 @media (forced-colors: active) {
   .slot,
   .credit,
-  .segmented button[aria-pressed='true'] {
+  .ticket > li,
+  .cal-day.today .cal-day-num {
     border: 1px solid;
+  }
+  .segmented button[aria-pressed='true'],
+  .tabs button[aria-pressed='true'],
+  .cal-day[aria-pressed='true'],
+  .slot[aria-pressed='true'] {
+    border: 2px solid Highlight;
+  }
+  .tabbar a[aria-current='page'],
+  .nav-link[aria-current='page'] {
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+  }
+  .tab-dot,
+  .unread-dot {
+    forced-color-adjust: none;
+    background: Highlight;
   }
 }
 
@@ -2609,12 +2794,6 @@ details[open] > summary::after {
 }
 .break {
   overflow-wrap: anywhere;
-}
-fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 .table tr.off td {
   color: var(--text-muted);
@@ -2974,4 +3153,46 @@ fieldset {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
   gap: 0 var(--s5);
+}
+
+@media (min-width: 600px) {
+  .res-row {
+    align-items: baseline;
+  }
+}
+/* 開いている欄を出したボタン */
+.btn[aria-expanded='true'] {
+  background: var(--cell);
+}
+/* 教室への連絡（電話・メール） */
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+}
+.contact a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.contact span {
+  margin-right: 0.6em;
+  color: var(--text-muted);
+}
+.week-note.center {
+  padding: 0;
+  text-align: center;
+}
+.week-note .link-btn {
+  margin: 0;
+}
+.slot-buttons .slot {
+  width: auto;
+  min-width: 68px;
+}
+/* 締切の日時は、収まるあいだは途中で折り返さない */
+.reservation-limit .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
 }

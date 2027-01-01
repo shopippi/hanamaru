@@ -19,6 +19,7 @@ export interface Lesson {
   endsAt: string;
   status: string;
   hasRecord: boolean;
+  attendance: 'scheduled' | 'attended' | 'no_show';
 }
 
 export interface LessonRecord {

@@ -1,9 +1,7 @@
 import { formatJa } from '../lib/time.js';
-import type { Message } from './notify.js';
+import { SIGNATURE, type Message } from './notify.js';
 
 // 通知の文面。金額は税込の総額で書く（MB-03）
-
-const SIGNATURE = '\n\n--\nはなまる音楽教室';
 
 type R = { studentName: string; teacherName: string; startsAt: Date; lessonTypeName?: string; online?: boolean };
 
@@ -33,25 +31,26 @@ export const messages = {
     subject: pending ? '【仮予約】レッスンの日時の変更を受け付けました' : '【予約変更】レッスンの日時を変更しました',
     body: `${pending ? '日時の変更を仮予約として受け付けました。教室が確認すると確定します。' : 'レッスンの日時を変更しました。'}\n\n変更前: ${formatJa(from)}\n` + lesson(r) + onlineNote(r) + SIGNATURE,
   }),
-  reservationCancelled: (r: R, reason: string, refunded: boolean): Message => ({
-    subject: '【予約キャンセル】レッスンの予約を取り消しました',
+  /** credits: 回数がどうなったか。お支払いの前の月や休会・退会のように、使える回数が変わらないときは別の一文か、何も書かない */
+  reservationCancelled: (r: R, reason: string, credits: string | null): Message => ({
+    subject: '【予約キャンセル】レッスンの予約をキャンセルしました',
     body:
-      `次のレッスンの予約を取り消しました（${reason}）。\n\n` +
+      `次のレッスンの予約をキャンセルしました（${reason}）。\n\n` +
       lesson(r) +
-      `\n\n回数: ${refunded ? '1回お戻ししました' : '締切後のため戻りません'}` +
+      (credits ? `\n\n${credits}` : '') +
       SIGNATURE,
   }),
   trialCancelled: (r: R, reason: string): Message => ({
-    subject: '【予約キャンセル】体験レッスンの予約を取り消しました',
+    subject: '【予約キャンセル】体験レッスンの予約をキャンセルしました',
     body:
-      `${r.studentName} 様\n\n次の体験レッスンの予約を取り消しました（${reason}）。\n` +
+      `${r.studentName} 様\n\n次の体験レッスンの予約をキャンセルしました（${reason}）。\n` +
       `ご迷惑をおかけし申し訳ありません。日程の調整は教室からご連絡します。\n\n` +
       lesson(r) +
       SIGNATURE,
   }),
   trialWithdrawn: (r: R): Message => ({
-    subject: '【予約キャンセル】体験レッスンの予約を取り消しました',
-    body: `${r.studentName} 様\n\n次の体験レッスンの予約を取り消しました。\n\n` + lesson(r) + `\n\nまたのお申し込みをお待ちしています。` + SIGNATURE,
+    subject: '【予約キャンセル】体験レッスンの予約をキャンセルしました',
+    body: `${r.studentName} 様\n\n次の体験レッスンの予約をキャンセルしました。\n\n` + lesson(r) + `\n\nまたのお申し込みをお待ちしています。` + SIGNATURE,
   }),
   reservationReminder: (r: R): Message => ({
     subject: '【明日のレッスン】ご予約のお知らせ',
@@ -64,7 +63,7 @@ export const CANCEL_REASON_LABEL: Record<string, string> = {
   student_late: 'ご本人のキャンセル（締切後）',
   teacher: '講師の都合',
   school: '教室の都合・休講',
-  admin: '教室での取消',
+  admin: '教室でのキャンセル',
   rejected: '予約を承認できなかったため',
   unpaid: 'お支払いが確認できなかったため',
   rescheduled: '日時の変更',

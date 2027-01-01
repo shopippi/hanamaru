@@ -278,7 +278,7 @@ describe('AV-04 / NT-01 休講', () => {
     await bookTrialAsAdmin(f.ctx, f.admin, id, { teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-28', '15:00') });
     await createClosure(f.ctx, f.admin, { date: '2026-10-28' });
     const mail = f.mail.sent.filter((m) => m.to === 'trial@example.test').at(-1)!;
-    expect(mail.subject).toContain('体験レッスンの予約を取り消しました');
+    expect(mail.subject).toContain('体験レッスンの予約をキャンセルしました');
     expect(mail.text).toContain('教室の都合・休講');
   });
 
