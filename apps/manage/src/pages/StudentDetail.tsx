@@ -1,20 +1,13 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import {
   Button,
   Checkbox,
   ConfirmDialog,
-  Empty,
-  IconAlert,
-  IconBook,
-  IconHistory,
-  IconReceipt,
   Loadable,
   PageHeader,
   Panel,
-  Stat,
   METHOD_LABEL,
-  Notice,
   STUDENT_STATUS_LABEL,
   Select,
   Skeleton,
@@ -23,15 +16,16 @@ import {
   fmtDate,
   fmtDateTime,
   fmtMonth,
+  fmtMonthShort,
   fmtYen,
   monthKey,
   useAction,
   Warning,
   useLoad,
   useToast,
-  TableWrap,
 } from '@hanamaru/ui';
 import { api, type AuditEntry, useBillingOptions, type Course, type Package, type StudentStatus, type Teacher } from '../api.js';
+import { Flag, None, backTo } from '../parts.js';
 
 // 生徒の詳細（4.1）: 基本情報、状態、管理用備考、講師用備考、レッスン記録、回数の履歴、入金記録
 
@@ -119,80 +113,66 @@ export function StudentDetail() {
       {([d, teachers, courses, packages, logs]) => (
         <div>
           <PageHeader
-            back={{
-              to: '/students',
-              label: '生徒の一覧',
-              as: ({ to, className, children }) => (
-                <Link to={to} className={className}>
-                  {children}
-                </Link>
-              ),
-            }}
+            back={backTo('/students', '生徒の一覧')}
             title={d.name}
             description={
-              <span className="row-tight">
-                <span className={d.status === 'active' ? 'badge badge-dot' : 'badge'}>{STUDENT_STATUS_LABEL[d.status]}</span>
-                {!d.approved && <span className="badge badge-strong">承認待ち</span>}
-                {d.needsCard && <span className="badge badge-strong">カード未登録</span>}
-                {d.scheduledStatus && d.scheduledStatusAt && (
-                  <span className="badge badge-muted">
-                    {fmtDate(d.scheduledStatusAt)}から
-                    {STUDENT_STATUS_LABEL[d.scheduledStatus]}
-                  </span>
-                )}
-              </span>
+              <>
+                {STUDENT_STATUS_LABEL[d.status]}
+                {d.scheduledStatus && d.scheduledStatusAt && `（${fmtDate(d.scheduledStatusAt)}から${STUDENT_STATUS_LABEL[d.scheduledStatus]}）`} {!d.approved && <Flag>承認待ち</Flag>} {d.needsCard && <Flag>カード未登録</Flag>}
+              </>
             }
           />
           <div className="stack-lg">
+            {!d.approved && <ApproveNotice studentId={d.id} onChanged={reload} />}
             {d.needsCard && <CardRequest studentId={d.id} />}
-            <StatusSection d={d} onChanged={reload} />
-            <div className="grid-2">
-              <InfoSection d={d} courses={courses} onSaved={reload} />
-              <div className="stack-lg">
-                <TeachersSection d={d} teachers={teachers} onSaved={reload} />
+            <Overview d={d} courses={courses} />
+            <div className="detail-cols">
+              <div className="stack-xl">
+                <CreditsSection d={d} onChanged={reload} />
+                <PaymentsSection d={d} packages={packages} onChanged={reload} />
+                <Panel title="レッスン記録" flush>
+                  {d.lessonRecords.length === 0 ? (
+                    <None>記録はまだありません</None>
+                  ) : (
+                    <ul className="list">
+                      {[...d.lessonRecords].reverse().map((r) => (
+                        <li key={r.id}>
+                          <p className="small muted num">
+                            {fmtDateTime(r.startsAt)}・{r.teacherName}
+                          </p>
+                          <p className="pre">{r.content}</p>
+                          {r.progress && <p className="small">進み具合: {r.progress}</p>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+              </div>
+              <div className="stack-xl">
                 <NotesSection d={d} />
+                <InfoSection d={d} courses={courses} onSaved={reload} />
+                <TeachersSection d={d} teachers={teachers} onSaved={reload} />
+                <StatusSection d={d} onChanged={reload} />
               </div>
             </div>
-            <CreditsSection d={d} onChanged={reload} />
-            <PaymentsSection d={d} packages={packages} onChanged={reload} />
-            <Panel title="レッスン記録" flush>
-              {d.lessonRecords.length === 0 ? (
-                <Empty icon={<IconBook />} message="まだ記録はありません" />
+            <details>
+              <summary>操作記録（{logs.length}件）</summary>
+              {logs.length === 0 ? (
+                <None>操作記録はありません</None>
               ) : (
                 <ul className="list">
-                  {[...d.lessonRecords].reverse().map((r) => (
-                    <li key={r.id}>
-                      <p>
-                        <strong>{fmtDateTime(r.startsAt)}</strong> <span className="small muted">{r.teacherName}</span>
-                      </p>
-                      <p style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{r.content}</p>
-                      {r.progress && <p className="small secondary">進み具合: {r.progress}</p>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
-            <Panel title="操作記録" flush>
-              {logs.length === 0 ? (
-                <Empty icon={<IconHistory />} message="操作記録はありません" />
-              ) : (
-                <ul className="list small">
                   {logs.map((l) => (
-                    <li key={l.id} className="list-row" style={{ alignItems: 'flex-start' }}>
-                      <span className="list-row-main">
-                        <span className="list-title">{l.label}</span>
-                        {l.summary && <span className="list-meta">{l.summary}</span>}
-                      </span>
-                      <span className="list-meta num nowrap" style={{ textAlign: 'right' }}>
-                        {fmtDateTime(l.createdAt)}
-                        <br />
-                        {l.actorName}
-                      </span>
+                    <li key={l.id}>
+                      <p className="list-title">{l.label}</p>
+                      {l.summary && <p className="small">{l.summary}</p>}
+                      <p className="list-meta num">
+                        {fmtDateTime(l.createdAt)}・{l.actorName}
+                      </p>
                     </li>
                   ))}
                 </ul>
               )}
-            </Panel>
+            </details>
           </div>
         </div>
       )}
@@ -200,62 +180,105 @@ export function StudentDetail() {
   );
 }
 
+/** その月の残り回数 */
+const balance = (d: Detail, month: string) => d.creditLedger.filter((l) => l.month === month).reduce((n, l) => n + l.delta, 0);
+
+/** いちばん先に知りたいこと。残り・コース・今月の入金・連絡先 */
+function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
+  const month = monthKey(new Date());
+  const paid = d.payments.find((p) => p.month === month && p.kind === 'monthly');
+  const phone = d.phone;
+  return (
+    <dl className="overview">
+      <div>
+        <dt>{fmtMonthShort(month)}の残り</dt>
+        <dd className="num">
+          <strong>{balance(d, month)}</strong>回
+        </dd>
+      </div>
+      <div>
+        <dt>{fmtMonthShort(month)}の月謝</dt>
+        <dd>{paid ? paid.status === 'failed' || paid.status === 'pending' ? <Flag>{PAY_STATUS[paid.status]}</Flag> : PAY_STATUS[paid.status] : '請求なし'}</dd>
+      </div>
+      <div>
+        <dt>コース</dt>
+        <dd>{courses.find((c) => c.id === d.courseId)?.name ?? '未設定'}</dd>
+      </div>
+      <div>
+        <dt>電話</dt>
+        <dd>{phone ? <a href={`tel:${phone}`}>{phone}</a> : '登録なし'}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function ApproveNotice({ studentId, onChanged }: { studentId: string; onChanged: () => void }) {
+  const toast = useToast();
+  const approve = useAction(async () => {
+    try {
+      await api.post(`/students/${studentId}/approve`);
+      toast('承認しました');
+      onChanged();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '承認できませんでした。もう一度お試しください', 'error');
+    }
+  });
+  return (
+    <Warning title="この生徒は承認待ちです">
+      <p>承認すると、入会手続きと予約ができるようになります。</p>
+      <Button onClick={() => void approve.run()} pending={approve.pending}>
+        登録を承認する
+      </Button>
+    </Warning>
+  );
+}
+
 function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   const toast = useToast();
-  const [target, setTarget] = useState<StudentStatus | null>(null);
+  const [target, setTarget] = useState<StudentStatus | ''>('');
+  const [confirming, setConfirming] = useState(false);
+  const fromNextMonth = target === 'withdrawn' || target === 'suspended';
+  const label = target ? STUDENT_STATUS_LABEL[target]!.replace(/中$/, '') : '';
   const change = useAction(async (status: StudentStatus) => {
     try {
       await api.post(`/students/${d.id}/status`, { status });
-      toast(status === 'withdrawn' || status === 'suspended' ? '翌月1日から反映します' : '状態を変えました');
-      setTarget(null);
+      toast(fromNextMonth ? `翌月1日から${label}になります` : `${STUDENT_STATUS_LABEL[status]}にしました`);
+      setConfirming(false);
+      setTarget('');
       onChanged();
     } catch (e) {
+      setConfirming(false);
       toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
     }
   });
-  const approve = useAction(async () => {
-    await api.post(`/students/${d.id}/approve`);
-    toast('承認しました');
-    onChanged();
-  });
   return (
-    <Panel title="状態">
-      <div className="stack">
-        {!d.approved && (
-          <div className="notice warning" role="note">
-            <span className="notice-icon" aria-hidden="true">
-              <IconAlert />
-            </span>
-            <div className="notice-body spread">
-              <p>
-                <strong>この生徒は承認待ちです</strong>
-              </p>
-              <Button onClick={() => void approve.run()} pending={approve.pending}>
-                登録を承認する
-              </Button>
-            </div>
-          </div>
-        )}
-        <div className="row">
-          {(['trial', 'enrolling', 'active', 'suspended', 'withdrawn'] as const)
+    <Panel title="状態を変える">
+      <div className="stack-sm">
+        <Select label="新しい状態" value={target} onChange={(e) => setTarget(e.target.value as StudentStatus | '')}>
+          <option value="">選んでください</option>
+          {(['active', 'suspended', 'withdrawn', 'enrolling', 'trial'] as const)
             .filter((s) => s !== d.status)
             .map((s) => (
-              <Button key={s} variant="secondary" onClick={() => setTarget(s)}>
-                {STUDENT_STATUS_LABEL[s]}にする
-              </Button>
+              <option key={s} value={s}>
+                {STUDENT_STATUS_LABEL[s]}
+                {(s === 'suspended' || s === 'withdrawn') && '（翌月から）'}
+              </option>
             ))}
-        </div>
+        </Select>
+        <Button variant="secondary" disabled={!target} onClick={() => setConfirming(true)}>
+          状態を変える
+        </Button>
         <ConfirmDialog
-          open={!!target}
-          title={`${STUDENT_STATUS_LABEL[target ?? 'active']}にしますか`}
-          confirmLabel="変更する"
+          open={confirming}
+          title={`${d.name}さんを${label}にしますか`}
+          confirmLabel={`${label}にする`}
           pending={change.pending}
-          onCancel={() => setTarget(null)}
+          onCancel={() => setConfirming(false)}
           onConfirm={() => target && void change.run(target)}
         >
-          {(target === 'withdrawn' || target === 'suspended') && (
+          {fromNextMonth && (
             <p>
-              翌月1日から反映します。今月末までは予約でき、返金はしません。翌月から課金を止めます。
+              翌月1日からです。今月末までは予約でき、返金はしません。翌月から課金を止めます。
               {target === 'withdrawn' ? '翌月になるとログインできなくなります。' : '休会中は予約できません。'}
             </p>
           )}
@@ -277,6 +300,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
     billingMethod: d.billingMethod,
   });
   const billingOptions = useBillingOptions(d.billingMethod);
+  const [editing, setEditing] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const save = useAction(async () => {
     try {
@@ -284,28 +308,62 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
         ...form,
         courseId: form.courseId || null,
       });
-      toast('保存しました');
+      toast('基本情報を保存しました');
+      setEditing(false);
       onSaved();
     } catch (e) {
       toast(e instanceof Error ? e.message : '保存できませんでした', 'error');
     }
   });
+  if (!editing) {
+    const rows: [string, string | null | undefined][] = [
+      ['保護者', d.guardianName],
+      ['ログインメール', d.accountEmail],
+      ['生徒のメール', d.email],
+      ['住所', d.address],
+      ['支払い方法', METHOD_LABEL[d.billingMethod]],
+    ];
+    return (
+      <Panel
+        title="基本情報"
+        flush
+        actions={
+          <button type="button" className="link-btn" onClick={() => setEditing(true)}>
+            編集する
+          </button>
+        }
+      >
+        <dl className="facts">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v || <span className="muted">登録なし</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
+    );
+  }
   return (
     <Panel
       title="基本情報"
       footer={
-        <Button onClick={() => void save.run()} pending={save.pending}>
-          保存する
-        </Button>
+        <>
+          <Button onClick={() => void save.run()} pending={save.pending}>
+            保存する
+          </Button>
+          <Button variant="quiet" onClick={() => setEditing(false)}>
+            やめる
+          </Button>
+        </>
       }
     >
       <div className="stack">
-        <p className="small muted">ログインメール: {d.accountEmail}</p>
         <TextField label="名前" value={form.name} onChange={set('name')} />
-        <TextField label="保護者" value={form.guardianName} onChange={set('guardianName')} />
-        <TextField label="電話番号" type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
-        <TextField label="メール" type="email" inputMode="email" value={form.email} onChange={set('email')} />
-        <TextField label="住所" value={form.address} onChange={set('address')} />
+        <TextField label="保護者" optional value={form.guardianName} onChange={set('guardianName')} />
+        <TextField label="電話番号" optional type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
+        <TextField label="生徒のメール" optional type="email" inputMode="email" value={form.email} onChange={set('email')} />
+        <TextField label="住所" optional value={form.address} onChange={set('address')} />
         <Select label="月額コース" value={form.courseId} onChange={set('courseId')}>
           <option value="">未設定</option>
           {courses.map((c) => (
@@ -330,21 +388,25 @@ function TeachersSection({ d, teachers, onSaved }: { d: Detail; teachers: Teache
   const toast = useToast();
   const [ids, setIds] = useState(d.teachers.map((t) => t.id));
   const save = useAction(async () => {
-    await api.put(`/students/${d.id}/teachers`, { teacherIds: ids });
-    toast('担当講師を保存しました');
-    onSaved();
+    try {
+      await api.put(`/students/${d.id}/teachers`, { teacherIds: ids });
+      toast('担当講師を保存しました');
+      onSaved();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '担当講師を保存できませんでした', 'error');
+    }
   });
+  const changed = ids.length !== d.teachers.length || d.teachers.some((t) => !ids.includes(t.id));
   return (
     <Panel
       title="担当講師"
       footer={
-        <Button variant="secondary" onClick={() => void save.run()} pending={save.pending}>
+        <Button variant="secondary" onClick={() => void save.run()} pending={save.pending} disabled={!changed}>
           担当講師を保存する
         </Button>
       }
     >
-      <div className="stack-sm">
-        <p className="small muted">担当を外しても既存の予約は残ります。新しい予約だけができなくなります。</p>
+      <div>
         {teachers.map((t) => (
           <Checkbox
             key={t.id}
@@ -353,6 +415,7 @@ function TeachersSection({ d, teachers, onSaved }: { d: Detail; teachers: Teache
             onChange={(e) => setIds(e.target.checked ? [...ids, t.id] : ids.filter((x) => x !== t.id))}
           />
         ))}
+        <p className="small muted">外しても、入っている予約は残ります。</p>
       </div>
     </Panel>
   );
@@ -362,22 +425,28 @@ function NotesSection({ d }: { d: Detail }) {
   const toast = useToast();
   const [admin, setAdmin] = useState(d.adminNote);
   const [teacher, setTeacher] = useState(d.teacherNote);
+  const [saved, setSaved] = useState({ admin: d.adminNote, teacher: d.teacherNote });
   const save = useAction(async () => {
-    await api.put(`/students/${d.id}/notes/admin`, { text: admin });
-    await api.put(`/students/${d.id}/notes/teacher`, { text: teacher });
-    toast('備考を保存しました');
+    try {
+      await api.put(`/students/${d.id}/notes/admin`, { text: admin });
+      await api.put(`/students/${d.id}/notes/teacher`, { text: teacher });
+      setSaved({ admin, teacher });
+      toast('備考を保存しました');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '備考を保存できませんでした', 'error');
+    }
   });
   return (
     <Panel
       title="備考"
       footer={
-        <Button variant="secondary" onClick={() => void save.run()} pending={save.pending}>
+        <Button variant="secondary" onClick={() => void save.run()} pending={save.pending} disabled={admin === saved.admin && teacher === saved.teacher}>
           備考を保存する
         </Button>
       }
     >
       <div className="stack">
-        <TextArea label="管理用備考" hint="講師には表示されません" value={admin} onChange={(e) => setAdmin(e.target.value)} />
+        <TextArea label="管理用備考" hint="講師には見えません" value={admin} onChange={(e) => setAdmin(e.target.value)} />
         <TextArea label="講師用備考" hint="担当講師全員が読み書きできます" value={teacher} onChange={(e) => setTeacher(e.target.value)} />
       </div>
     </Panel>
@@ -391,6 +460,7 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
   const [month, setMonth] = useState(monthKey(new Date()));
   const [delta, setDelta] = useState('1');
   const [note, setNote] = useState('');
+  const [open, setOpen] = useState(false);
   const adjust = useAction(async () => {
     try {
       await api.post(`/students/${d.id}/credits`, {
@@ -400,164 +470,160 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
       });
       toast('回数を調整しました');
       setNote('');
+      setOpen(false);
       onChanged();
     } catch (e) {
       toast(e instanceof Error ? e.message : '調整できませんでした', 'error');
     }
   });
   return (
-    <section className="stack" aria-labelledby="credits-title">
-      <div className="section-title">
-        <h2 id="credits-title">回数</h2>
-      </div>
-      <div className="stat-grid">
-        {[...byMonth]
-          .sort()
-          .reverse()
-          .slice(0, 4)
-          .map(([m, n]) => (
-            <div key={m} className="card stat">
-              <Stat label={`${fmtMonth(m)}の残り`} value={n} unit="回" />
-            </div>
-          ))}
-      </div>
-      <details>
-        <summary>回数の履歴（{d.creditLedger.length}件）</summary>
-        <TableWrap label="回数の履歴">
-          <table className="table">
-            <thead>
-              <tr>
-                <th scope="col">日時</th>
-                <th scope="col">対象月</th>
-                <th scope="col">増減</th>
-                <th scope="col">理由</th>
-                <th scope="col">メモ</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.creditLedger.map((l) => (
-                <tr key={l.id}>
-                  <td>{fmtDateTime(l.createdAt)}</td>
-                  <td>{fmtMonth(l.month)}</td>
-                  <td className="num">
-                    <strong>{l.delta > 0 ? `+${l.delta}` : l.delta}</strong>
-                  </td>
-                  <td>{REASON[l.reason] ?? l.reason}</td>
-                  <td>{l.note}</td>
-                </tr>
+    <Panel
+      title="回数"
+      flush
+      actions={
+        <button type="button" className="link-btn" onClick={() => setOpen(true)}>
+          回数を調整する
+        </button>
+      }
+    >
+      {byMonth.size === 0 ? (
+        <None>回数はまだ付いていません</None>
+      ) : (
+        <>
+          <dl className="facts">
+            {[...byMonth]
+              .sort()
+              .reverse()
+              .slice(0, 3)
+              .map(([m, n]) => (
+                <div key={m}>
+                  <dt>{fmtMonth(m)}</dt>
+                  <dd className="num">残り{n}回</dd>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      </details>
-      <Panel
-        title="回数の手動調整"
-        footer={
-          <Button variant="secondary" onClick={() => void adjust.run()} pending={adjust.pending} disabled={!note.trim() || !Number(delta)}>
-            調整する
-          </Button>
-        }
-      >
+          </dl>
+          <details>
+            <summary>回数の履歴（{d.creditLedger.length}件）</summary>
+            <table className="table rows-sm" aria-label="回数の履歴">
+              <thead>
+                <tr>
+                  <th scope="col">対象月</th>
+                  <th scope="col">理由</th>
+                  <th scope="col" className="num">
+                    増減
+                  </th>
+                  <th scope="col">メモ</th>
+                  <th scope="col">日時</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.creditLedger.map((l) => (
+                  <tr key={l.id} role="row">
+                    <td role="cell" className="short">{fmtMonth(l.month)}</td>
+                    <td role="cell" data-m="title">
+                      {REASON[l.reason] ?? l.reason}
+                    </td>
+                    <td role="cell" data-m="end" className="num strong">
+                      {l.delta > 0 ? `+${l.delta}` : `−${Math.abs(l.delta)}`}
+                    </td>
+                    <td role="cell">{l.note}</td>
+                    <td role="cell" className="nowrap muted">
+                      {fmtDateTime(l.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </>
+      )}
+      <ConfirmDialog open={open} title="回数を調整する" confirmLabel="調整する" pending={adjust.pending} confirmDisabled={!note.trim() || !Number(delta)} onCancel={() => setOpen(false)} onConfirm={() => void adjust.run()}>
         <div className="stack">
-          <div className="row">
-            <input aria-label="対象月" type="month" className="input" style={{ width: 'auto' }} value={month} onChange={(e) => setMonth(e.target.value)} />
-            <input aria-label="増減する回数" type="number" className="input" style={{ width: 96 }} value={delta} onChange={(e) => setDelta(e.target.value)} />
-          </div>
+          <TextField label="対象月" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+          <TextField label="増減する回数" type="number" unit="回" hint="減らすときは -1 のように入れます" value={delta} onChange={(e) => setDelta(e.target.value)} />
           <TextField label="理由" hint="履歴に残ります（例: 振替レッスン分）" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
-      </Panel>
-    </section>
+      </ConfirmDialog>
+    </Panel>
   );
 }
 
 function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Package[]; onChanged: () => void }) {
   const toast = useToast();
+  const [open, setOpen] = useState<'monthly' | 'enrollment' | null>(null);
   const [month, setMonth] = useState(monthKey(new Date()));
   const [pkg, setPkg] = useState(packages[0]?.id ?? '');
   const cash = useAction(async () => {
     try {
-      await api.post('/payments/cash', { studentId: d.id, month });
-      toast('入金済みにしました。回数を付けました');
-      onChanged();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
-    }
-  });
-  const enrollCash = useAction(async () => {
-    try {
-      await api.post(`/students/${d.id}/enrollment/cash`, { packageId: pkg });
-      toast('入会セットを入金済みにしました');
+      if (open === 'enrollment') {
+        await api.post(`/students/${d.id}/enrollment/cash`, { packageId: pkg });
+        toast('入会セットを入金済みにしました');
+      } else {
+        await api.post('/payments/cash', { studentId: d.id, month });
+        toast('入金済みにしました。回数を付けました');
+      }
+      setOpen(null);
       onChanged();
     } catch (e) {
       toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
     }
   });
   return (
-    <section className="stack" aria-labelledby="payments-title">
-      <div className="section-title">
-        <h2 id="payments-title">入金</h2>
-      </div>
+    <Panel
+      title="入金"
+      flush
+      actions={
+        <button type="button" className="link-btn" onClick={() => setOpen(d.status === 'enrolling' ? 'enrollment' : 'monthly')}>
+          現金で受け取った
+        </button>
+      }
+    >
       {d.payments.length === 0 ? (
-        <div className="panel">
-          <Empty icon={<IconReceipt />} message="入金の記録はありません" />
-        </div>
+        <None>入金の記録はありません</None>
       ) : (
-        <TableWrap label="入金の記録">
-          <table className="table">
-            <thead>
-              <tr>
-                <th scope="col">種類</th>
-                <th scope="col">対象月</th>
-                <th scope="col">方法</th>
-                <th scope="col">金額</th>
-                <th scope="col">状態</th>
-                <th scope="col">入金日時</th>
+        <table className="table rows-sm" aria-label="入金の記録">
+          <thead>
+            <tr>
+              <th scope="col">内容</th>
+              <th scope="col" className="num">
+                金額（税込）
+              </th>
+              <th scope="col">方法</th>
+              <th scope="col">状態</th>
+              <th scope="col">入金日</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.payments.map((p) => (
+              <tr key={p.id} role="row">
+                <td role="cell" data-m="title" className="short">
+                  {p.month && `${fmtMonth(p.month)}の`}
+                  {KIND[p.kind]}
+                </td>
+                <td role="cell" data-m="end" className="num strong">
+                  {fmtYen(p.amount)}
+                </td>
+                <td role="cell" className="short">{METHOD_LABEL[p.method]}</td>
+                <td role="cell" className="short">{p.status === 'failed' || p.status === 'pending' ? <Flag>{PAY_STATUS[p.status]}</Flag> : PAY_STATUS[p.status]}</td>
+                <td role="cell" className="nowrap muted">
+                  {p.paidAt && fmtDate(p.paidAt)}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {d.payments.map((p) => (
-                <tr key={p.id}>
-                  <td>{KIND[p.kind]}</td>
-                  <td>{p.month ? fmtMonth(p.month) : <span className="muted">—</span>}</td>
-                  <td>{METHOD_LABEL[p.method]}</td>
-                  <td className="num">{fmtYen(p.amount)}</td>
-                  <td>
-                    {p.status === 'failed' ? (
-                      <span className="badge badge-strong">
-                        <IconAlert size={14} />
-                        {PAY_STATUS[p.status]}
-                      </span>
-                    ) : (
-                      PAY_STATUS[p.status]
-                    )}
-                  </td>
-                  <td>{p.paidAt ? fmtDateTime(p.paidAt) : <span className="muted">—</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+            ))}
+          </tbody>
+        </table>
       )}
-      <div className="grid-2">
-        <Panel
-          title="月謝を現金で受け取った"
-          footer={
-            <Button variant="secondary" onClick={() => void cash.run()} pending={cash.pending}>
-              入金済みにする
-            </Button>
-          }
-        >
-          <input aria-label="対象月" type="month" className="input" value={month} onChange={(e) => setMonth(e.target.value)} />
-        </Panel>
-        {d.status === 'enrolling' && (
-          <Panel
-            title="入会セットを現金で受け取った"
-            footer={
-              <Button variant="secondary" onClick={() => void enrollCash.run()} pending={enrollCash.pending} disabled={!pkg}>
-                入金済みにする
-              </Button>
-            }
-          >
+      <ConfirmDialog
+        open={open !== null}
+        title="現金で受け取った分を記録する"
+        confirmLabel="入金済みにする"
+        pending={cash.pending}
+        confirmDisabled={open === 'enrollment' && !pkg}
+        onCancel={() => setOpen(null)}
+        onConfirm={() => void cash.run()}
+      >
+        <div className="stack">
+          {open === 'enrollment' ? (
             <Select label="入会セット" value={pkg} onChange={(e) => setPkg(e.target.value)}>
               {packages.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -565,11 +631,13 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
                 </option>
               ))}
             </Select>
-          </Panel>
-        )}
-      </div>
-      <Notice>入金済みにすると、日時・金額・方法「現金」・操作した人が記録されます。</Notice>
-    </section>
+          ) : (
+            <TextField label="どの月の月謝ですか" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+          )}
+          <p>{d.name}さんに回数が付きます。日時と、操作した人が記録に残ります。</p>
+        </div>
+      </ConfirmDialog>
+    </Panel>
   );
 }
 
@@ -586,14 +654,10 @@ function CardRequest({ studentId }: { studentId: string }) {
   });
   return (
     <Warning title="カードが登録されていません">
-      <div className="stack-sm">
-        <p>支払い方法はカードですが、まだカードが登録されていないため自動課金が始まっていません。生徒がトップ画面からカードを登録すると、翌月1日から自動課金になります。</p>
-        <div>
-          <Button variant="secondary" onClick={() => void send.run()} pending={send.pending}>
-            カード登録のお願いを送る
-          </Button>
-        </div>
-      </div>
+      <p>月謝の自動引き落としが始まっていません。生徒がホーム画面でカードを登録すると、翌月1日から引き落とします。</p>
+      <Button variant="secondary" onClick={() => void send.run()} pending={send.pending}>
+        カード登録のお願いを送る
+      </Button>
     </Warning>
   );
 }

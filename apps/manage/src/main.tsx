@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { ResetRequestPage, SetPasswordPage, ToastProvider } from '@hanamaru/ui';
+import { ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
 import { api } from './api.js';
 import { Layout } from './layout.js';
 import { Calendar } from './pages/Calendar.js';
@@ -17,6 +17,9 @@ import { Students } from './pages/Students.js';
 import { TeacherAvailability, TeacherDetail, Teachers } from './pages/Teachers.js';
 
 // 管理者の画面（manage.hanamarumusic.com）。最初にダッシュボードを出す（3.10）
+
+// 端末の文字サイズの設定に合わせる（MB-09）
+followDeviceTextSize();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

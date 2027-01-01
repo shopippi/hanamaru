@@ -1,72 +1,49 @@
-import { useEffect, useRef, type ComponentType } from 'react';
+import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import {
-  Button,
-  IconBan,
-  IconCalendar,
-  IconChart,
-  IconClose,
-  IconDoor,
-  IconHistory,
-  IconLogout,
-  IconMenu,
-  IconPulse,
-  IconReceipt,
-  IconSettings,
-  IconSparkle,
-  IconTag,
-  IconTeacher,
-  IconUsers,
-  IconYen,
-  LogoMark,
-  OfflineBanner,
-  useAction,
-} from '@hanamaru/ui';
+import { Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, LogoMark, OfflineBanner, PortalTag, useAction } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 管理画面（manage.hanamarumusic.com）。手前に Cloudflare Access を置く（URL-02）
-// パソコンでは左にメニューを常に出し、スマホでは左から引き出す
+// パソコンでは左にメニューを常に出す。スマホでは、毎日使う4つを画面の下に置き、残りは「メニュー」から引き出す（MB-02）
 
-type Item = { to: string; label: string; icon: ComponentType<{ size?: number }>; end?: boolean };
+type Item = { to: string; label: string; end?: boolean };
 
-const NAV: { title: string; items: Item[] }[] = [
-  {
-    title: '運用',
-    items: [
-      { to: '/', label: 'ダッシュボード', icon: IconChart, end: true },
-      { to: '/calendar', label: '予約', icon: IconCalendar },
-      { to: '/students', label: '生徒', icon: IconUsers },
-      { to: '/teachers', label: '講師', icon: IconTeacher },
-      { to: '/trials', label: '体験', icon: IconSparkle },
-    ],
-  },
-  {
-    title: 'お金',
-    items: [
-      { to: '/payments', label: '入金', icon: IconYen },
-      { to: '/charges', label: '単発の請求', icon: IconReceipt },
-      { to: '/pricing', label: '料金', icon: IconTag },
-    ],
-  },
-  {
-    title: '教室',
-    items: [
-      { to: '/school-hours', label: '受付日', icon: IconDoor },
-      { to: '/closures', label: '休講', icon: IconBan },
-      { to: '/settings', label: '設定', icon: IconSettings },
-      { to: '/audit', label: '操作記録', icon: IconHistory },
-      { to: '/system', label: 'システムの状態', icon: IconPulse },
-    ],
-  },
+/** 使う頻度の順。毎日使うもの、ときどき使うもの、設定と記録 */
+const NAV: Item[][] = [
+  [
+    { to: '/', label: 'ダッシュボード', end: true },
+    { to: '/calendar', label: '予約' },
+    { to: '/students', label: '生徒' },
+    { to: '/payments', label: '入金' },
+  ],
+  [
+    { to: '/trials', label: '体験' },
+    { to: '/charges', label: '単発の請求' },
+    { to: '/school-hours', label: '受付日' },
+    { to: '/closures', label: '休講' },
+  ],
+  [
+    { to: '/teachers', label: '講師' },
+    { to: '/pricing', label: '料金' },
+    { to: '/settings', label: '設定' },
+    { to: '/audit', label: '操作記録' },
+    { to: '/system', label: 'システムの状態' },
+  ],
+];
+
+const TABS = [
+  { to: '/', label: 'ホーム', icon: IconHome, end: true },
+  { to: '/calendar', label: '予約', icon: IconCalendar },
+  { to: '/students', label: '生徒', icon: IconUsers },
+  { to: '/payments', label: '入金', icon: IconYen },
 ];
 
 function Brand() {
   return (
     <a className="brand" href="/">
-      <LogoMark size={26} />
-      <span>
-        はなまる音楽教室<span className="brand-sub">管理</span>
-      </span>
+      <LogoMark />
+      <span>はなまる音楽教室</span>
+      <PortalTag>管理</PortalTag>
     </a>
   );
 }
@@ -74,16 +51,13 @@ function Brand() {
 function SideNav({ onLogout, pending }: { onLogout: () => void; pending: boolean }) {
   return (
     <>
-      <Brand />
       <nav aria-label="管理メニュー">
-        {NAV.map((g) => (
-          <div key={g.title} className="nav-group">
-            <p className="nav-group-title label-caps">{g.title}</p>
+        {NAV.map((items, i) => (
+          <div key={i} className="nav-group">
             <ul>
-              {g.items.map(({ to, label, icon: Icon, end }) => (
+              {items.map(({ to, label, end }) => (
                 <li key={to}>
                   <NavLink className="nav-link" to={to} end={end}>
-                    <Icon size={18} />
                     {label}
                   </NavLink>
                 </li>
@@ -93,7 +67,7 @@ function SideNav({ onLogout, pending }: { onLogout: () => void; pending: boolean
         ))}
       </nav>
       <div className="sidebar-footer">
-        <Button variant="quiet" block onClick={onLogout} pending={pending} pendingLabel="ログアウト中…" className="nav-logout">
+        <Button variant="ghost" onClick={onLogout} pending={pending} pendingLabel="ログアウト中…">
           <IconLogout size={18} />
           ログアウト
         </Button>
@@ -114,38 +88,58 @@ export function Layout() {
     if (drawer.current?.open) drawer.current.close();
     window.scrollTo(0, 0);
   }, [location.pathname]);
+  /** 下の4つにない画面を開いているときは、「メニュー」を選んでいる表示にする */
+  const inMenu = !TABS.some((t) => (t.end ? location.pathname === t.to : location.pathname.startsWith(t.to)));
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <SideNav onLogout={() => void logout.run()} pending={logout.pending} />
+        <div className="sidebar-inner">
+          <Brand />
+          <SideNav onLogout={() => void logout.run()} pending={logout.pending} />
+        </div>
       </aside>
       <div className="shell-main">
         <header className="appbar mobile-only">
           <div className="appbar-inner wide">
             <Brand />
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="メニューを開く" onClick={() => drawer.current?.showModal()}>
-              <IconMenu />
-            </button>
           </div>
         </header>
-        <dialog ref={drawer} className="drawer" aria-label="管理メニュー">
-          <div className="sidebar">
-            <div className="spread">
-              <span />
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="メニューを閉じる" onClick={() => drawer.current?.close()}>
-                <IconClose />
-              </button>
-            </div>
-            <SideNav onLogout={() => void logout.run()} pending={logout.pending} />
-          </div>
-        </dialog>
         <main className="shell-content">
           <div className="stack-lg">
             <OfflineBanner />
             <Outlet />
           </div>
         </main>
+        <nav className="tabbar mobile-only" aria-label="よく使うメニュー">
+          <ul>
+            {TABS.map(({ to, label, icon: Icon, end }) => (
+              <li key={to}>
+                <NavLink to={to} end={end}>
+                  <Icon size={22} />
+                  <span className="tab-label">{label}</span>
+                </NavLink>
+              </li>
+            ))}
+            <li>
+              <button type="button" className={inMenu ? 'current' : undefined} aria-label="メニューを開く" onClick={() => drawer.current?.showModal()}>
+                <IconMenu size={22} />
+                <span className="tab-label">メニュー</span>
+              </button>
+            </li>
+          </ul>
+        </nav>
+        <dialog ref={drawer} className="drawer" aria-label="管理メニュー" onClick={(e) => e.target === e.currentTarget && drawer.current?.close()}>
+          <div className="sidebar-inner">
+            <div className="drawer-head">
+              <strong>メニュー</strong>
+              <button type="button" className="btn btn-icon" aria-label="メニューを閉じる" onClick={() => drawer.current?.close()}>
+                <IconClose />
+              </button>
+            </div>
+            <SideNav onLogout={() => void logout.run()} pending={logout.pending} />
+          </div>
+        </dialog>
       </div>
     </div>
   );

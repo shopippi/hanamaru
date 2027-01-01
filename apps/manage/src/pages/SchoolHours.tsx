@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   Button,
   ConfirmDialog,
-  IconPlus,
   Loadable,
   MonthCalendar,
   PageHeader,
@@ -75,7 +74,7 @@ export function SchoolHours() {
 
   return (
     <div>
-      <PageHeader title="受付日" description="教室で予約を受け付ける日と時間を、日付ごとに決めます。受付時間を入れていない日は予約を受け付けません。" />
+      <PageHeader title="受付日" description="時間を入れていない日は、予約を受け付けません。" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
         {(cal) => {
           const byDate = new Map(cal.days.map((d) => [d.date, d]));
@@ -128,28 +127,28 @@ export function SchoolHours() {
                   }}
                 />
                 <div className="stack-sm">
-                  <p className="small secondary">曜日でまとめて選ぶ（今日より後の日だけ）</p>
+                  <p className="field-label">曜日でまとめて選ぶ</p>
                   <div className="row" role="group" aria-label="曜日でまとめて選ぶ">
                     {WEEKDAY_LABELS.map((w, i) => (
-                      <button key={w} type="button" className="btn btn-secondary btn-icon" onClick={() => selectWeekday(i)} aria-label={`${w}曜日をすべて選ぶ`}>
+                      <button key={w} type="button" className="btn btn-secondary btn-icon weekday" onClick={() => selectWeekday(i)} aria-label={`${w}曜日をすべて選ぶ`}>
                         {w}
                       </button>
                     ))}
                     {selected.length > 0 && (
-                      <Button variant="quiet" onClick={() => setSelected([])}>
+                      <button type="button" className="link-btn" onClick={() => setSelected([])}>
                         選択を解除
-                      </Button>
+                      </button>
                     )}
                   </div>
                 </div>
               </div>
               <Panel title={selected.length ? `選んだ日（${selected.length}日）` : '日付を選んでください'}>
                 {selected.length === 0 ? (
-                  <p className="small secondary">カレンダーの日付を押して選びます。何日でもまとめて選べます。</p>
+                  <p>カレンダーの日付を押して選びます。何日でもまとめて選べます。</p>
                 ) : (
                   <div className="stack">
-                    <p className="small secondary">{selected.length <= 4 ? selected.map(fmtDateKey).join('、') : `${fmtDateKey(selected[0]!)} ほか${selected.length - 1}日`}</p>
-                    {affectedCount > 0 && <p className="small">選んだ日には予約が{affectedCount}件あります。受付時間の外になる予約は、確認のあと教室都合で取り消します。</p>}
+                    <p>{selected.length <= 4 ? selected.map(fmtDateKey).join('、') : `${fmtDateKey(selected[0]!)} ほか${selected.length - 1}日`}</p>
+                    {affectedCount > 0 && <p>選んだ日には予約が{affectedCount}件あります。受付時間の外になる予約は、確かめてから取り消します。</p>}
                     <div className="stack-sm">
                       <p className="field-label">受け付ける時間</p>
                       {windows.map((w, i) => (
@@ -166,7 +165,6 @@ export function SchoolHours() {
                       ))}
                       <div>
                         <Button variant="secondary" onClick={() => setWindows([...windows, { startTime: '15:00', endTime: '18:00' }])}>
-                          <IconPlus size={18} />
                           時間帯を足す
                         </Button>
                       </div>
@@ -193,14 +191,14 @@ export function SchoolHours() {
               >
                 {pending && (
                   <Warning title={`${pending.affected.length}件の予約が取り消されます`}>
-                    <ul className="list" style={{ margin: '8px 0' }}>
+                    <ul className="todo-list">
                       {pending.affected.map((a) => (
                         <li key={a.reservationId}>
                           <strong>{a.studentName}</strong>　{fmtDateTime(a.startsAt)}
                         </li>
                       ))}
                     </ul>
-                    <p>変更すると「教室都合のキャンセル」となり、回数を生徒に戻し、生徒にメールでお知らせします。</p>
+                    <p>回数を戻し、生徒にメールでお知らせします。</p>
                   </Warning>
                 )}
               </ConfirmDialog>

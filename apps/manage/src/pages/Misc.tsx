@@ -4,20 +4,12 @@ import {
   Checkbox,
   ConfirmDialog,
   Empty,
-  IconBan,
-  IconHistory,
-  IconMail,
-  IconPhone,
-  IconPlus,
-  IconSparkle,
   Loadable,
-  Notice,
   PageHeader,
   Panel,
   Select,
   Skeleton,
   TextField,
-  WEEKDAY_LABELS,
   dateKey,
   fmtDateKey,
   fmtDateTime,
@@ -25,9 +17,9 @@ import {
   useAction,
   useLoad,
   useToast,
-  TableWrap,
 } from '@hanamaru/ui';
 import { api, type AuditEntry, type LessonType, type Slot, type Teacher } from '../api.js';
+import { Flag, None } from '../parts.js';
 
 // 体験の申込（TR-01）、休講（AV-04）、設定（3.8）、操作記録（OP-03）
 
@@ -49,6 +41,7 @@ export function Trials() {
   const toast = useToast();
   const { state, reload } = useLoad(() => Promise.all([api.get<TrialRequest[]>('/trial-requests'), api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types')]), []);
   const [booking, setBooking] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<TrialRequest | null>(null);
   const [teacherId, setTeacherId] = useState('');
   const [date, setDate] = useState(dateKey(new Date()));
   const slots = useLoad(() => (teacherId ? api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${date}&to=${date}`) : Promise.resolve([] as Slot[])), [teacherId, date]);
@@ -64,103 +57,121 @@ export function Trials() {
   });
   return (
     <div>
-      <PageHeader title="体験レッスンの申込" description="申込者の希望を見て枠を押さえると、確定のメールが届きます。" />
+      <PageHeader title="体験" description="日時を決めると、申込者に確定のメールを送ります。" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
         {([list, teachers, types]) =>
           list.length === 0 ? (
-            <div className="panel">
-              <Empty icon={<IconSparkle />} message="体験の申込はまだありません" />
-            </div>
+            <Empty message="体験の申し込みはまだありません" />
           ) : (
-            <div className="panel">
-            <ul className="list">
+            <ul className="list ruled">
               {list.map((t) => (
-                <li key={t.id} className="stack">
-                  <div className="stack-sm">
-                    <div className="spread">
-                      <span className="row-tight" style={{ alignItems: 'center' }}>
-                        <strong>{t.name}</strong>
-                        <span className={t.status === 'new' ? 'badge badge-strong' : t.status === 'scheduled' ? 'badge badge-dot' : 'badge badge-muted'}>{TRIAL_STATUS[t.status]}</span>
-                      </span>
-                      <span className="small muted">{fmtDateTime(t.createdAt)}</span>
-                    </div>
-                    <p className="small secondary row-tight" style={{ alignItems: 'center', gap: 12 }}>
-                      {t.guardianName && <span>保護者: {t.guardianName}</span>}
-                      <a className="row-tight" style={{ alignItems: 'center' }} href={`mailto:${t.email}`}>
-                        <IconMail size={14} />
-                        {t.email}
-                      </a>
-                      {t.phone && (
-                        <a className="row-tight" style={{ alignItems: 'center' }} href={`tel:${t.phone}`}>
-                          <IconPhone size={14} />
-                          {t.phone}
-                        </a>
+                <li key={t.id} className="trial">
+                  <div className="spread">
+                    <h2>{t.name}</h2>
+                    <span>{t.status === 'new' ? <Flag>日時が未定</Flag> : TRIAL_STATUS[t.status]}</span>
+                  </div>
+                  <dl className="facts">
+                    {(
+                      [
+                        ['希望の日時', t.preferredTimes],
+                        ['楽器', t.instrument],
+                        ['保護者', t.guardianName],
+                        ['電話', t.phone && <a href={`tel:${t.phone}`}>{t.phone}</a>],
+                        ['メール', <a href={`mailto:${t.email}`}>{t.email}</a>],
+                        ['メッセージ', t.message && <span className="pre">{t.message}</span>],
+                        ['申し込み', fmtDateTime(t.createdAt)],
+                      ] as const
+                    ).map(
+                      ([k, v]) =>
+                        v && (
+                          <div key={k}>
+                            <dt>{k}</dt>
+                            <dd>{v}</dd>
+                          </div>
+                        ),
+                    )}
+                  </dl>
+                  {(t.status === 'new' || t.status === 'scheduled') && (
+                    <div className="row">
+                      {t.status === 'new' ? (
+                        <Button variant={booking === t.id ? 'secondary' : 'primary'} aria-expanded={booking === t.id} onClick={() => setBooking(booking === t.id ? null : t.id)}>
+                          {booking === t.id ? '閉じる' : '日時を決める'}
+                        </Button>
+                      ) : (
+                        <Button variant="secondary" onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'done' }), '実施済みにしました')}>
+                          実施済みにする
+                        </Button>
                       )}
-                      {t.instrument && <span>{t.instrument}</span>}
-                    </p>
-                    {t.preferredTimes && <p className="small">希望: {t.preferredTimes}</p>}
-                    {t.message && <p className="small secondary" style={{ whiteSpace: 'pre-wrap' }}>{t.message}</p>}
-                  </div>
-                  <div className="row">
-                    {t.status === 'new' && <Button onClick={() => setBooking(booking === t.id ? null : t.id)}>枠を押さえる</Button>}
-                    {t.status === 'scheduled' && (
-                      <Button variant="secondary" onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'done' }), '実施済みにしました')}>
-                        実施済みにする
+                      <Button variant="quiet" onClick={() => setCancelTarget(t)}>
+                        申し込みを取り消す
                       </Button>
-                    )}
-                    {t.status !== 'cancelled' && t.status !== 'done' && (
-                      <Button variant="ghost" onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'cancelled' }), '取り消しました')}>
-                        取り消す
-                      </Button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                   {booking === t.id && (
-                    <div className="card stack">
-                      <div className="grid-2">
+                    <div className="stack">
+                      <div className="grid-form">
                         <Select label="講師" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
                           <option value="">選んでください</option>
-                          {teachers.filter((x) => x.active).map((x) => (
-                            <option key={x.id} value={x.id}>
-                              {x.name}
-                            </option>
-                          ))}
+                          {teachers
+                            .filter((x) => x.active)
+                            .map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name}
+                              </option>
+                            ))}
                         </Select>
                         <TextField label="日付" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                       </div>
-                      <Loadable state={slots.state} reload={slots.reload} skeleton={<Skeleton lines={2} />}>
-                        {(s) => {
-                          const open = s.filter((x) => x.booked < x.capacity);
-                          return teacherId && open.length === 0 ? (
-                            <p className="small muted">この日は空いている枠がありません</p>
-                          ) : (
-                            <div className="slot-grid">
-                              {open.map((x) => (
-                                <Button
-                                  key={x.startsAt + x.lessonTypeId}
-                                  variant="secondary"
-                                  onClick={() =>
-                                    void act.run(
-                                      () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
-                                      '予約しました。申込者に確定のメールを送りました',
-                                    )
-                                  }
-                                >
-                                  {fmtTime(x.startsAt)} {types.find((y) => y.id === x.lessonTypeId)?.name}
-                                </Button>
-                              ))}
-                            </div>
-                          );
-                        }}
-                      </Loadable>
+                      {teacherId && (
+                        <Loadable state={slots.state} reload={slots.reload} skeleton={<Skeleton lines={2} />}>
+                          {(s) => {
+                            const open = s.filter((x) => x.booked < x.capacity);
+                            return open.length === 0 ? (
+                              <p className="muted">この日は空いている時間がありません。</p>
+                            ) : (
+                              <div className="slot-buttons">
+                                {open.map((x) => (
+                                  <Button
+                                    key={x.startsAt + x.lessonTypeId}
+                                    variant="secondary"
+                                    disabled={act.pending}
+                                    onClick={() =>
+                                      void act.run(
+                                        () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
+                                        '予約しました。申込者に確定のメールを送りました',
+                                      )
+                                    }
+                                  >
+                                    {fmtTime(x.startsAt)} {types.find((y) => y.id === x.lessonTypeId)?.name}
+                                  </Button>
+                                ))}
+                              </div>
+                            );
+                          }}
+                        </Loadable>
+                      )}
                     </div>
                   )}
                 </li>
               ))}
             </ul>
-            </div>
           )
         }
       </Loadable>
+      <ConfirmDialog
+        open={!!cancelTarget}
+        title={`${cancelTarget?.name ?? ''}さんの体験を取り消しますか`}
+        confirmLabel="取り消す"
+        pending={act.pending}
+        onCancel={() => setCancelTarget(null)}
+        onConfirm={() => {
+          const t = cancelTarget!;
+          setCancelTarget(null);
+          void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'cancelled' }), '取り消しました');
+        }}
+      >
+        <p>取り消しのメールは送りません。必要なら、電話かメールで直接お伝えください。</p>
+      </ConfirmDialog>
     </div>
   );
 }
@@ -186,14 +197,21 @@ export function Closures() {
       toast(e instanceof Error ? e.message : '設定できませんでした', 'error');
     }
   });
+  const [target, setTarget] = useState<{ id: string; date: string } | null>(null);
   const remove = useAction(async (id: string) => {
-    await api.del(`/closures/${id}`);
-    toast('休講を取り消しました（取り消した予約は戻りません）');
-    reload();
+    try {
+      await api.del(`/closures/${id}`);
+      toast('休講をやめました');
+      reload();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '休講をやめられませんでした', 'error');
+    } finally {
+      setTarget(null);
+    }
   });
   return (
     <div>
-      <PageHeader title="休講日・臨時休講" description="休講にした時間帯の予約は取り消し、回数を生徒に戻します。" />
+      <PageHeader title="休講" description="休講にすると、その時間の予約を取り消し、回数を生徒に戻します。" />
       <div className="stack-lg">
         <Panel
           title="休講を追加"
@@ -204,27 +222,25 @@ export function Closures() {
           }
         >
           <div className="stack">
-            <div className="grid-2">
+            <div className="grid-form">
               <TextField label="日付" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
-              <TextField label="理由" hint="例: 台風のため" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+              <TextField label="理由" optional hint="例: 台風のため" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
             </div>
-            <div className="row">
-              <Checkbox label="終日" checked={form.allDay} onChange={(e) => setForm({ ...form, allDay: e.target.checked })} />
-              {!form.allDay && (
-                <>
-                  <input aria-label="開始" type="time" step={900} className="input" style={{ width: 'auto' }} value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
-                  <span>〜</span>
-                  <input aria-label="終了" type="time" step={900} className="input" style={{ width: 'auto' }} value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
-                </>
-              )}
-            </div>
+            <Checkbox label="終日" checked={form.allDay} onChange={(e) => setForm({ ...form, allDay: e.target.checked })} />
+            {!form.allDay && (
+              <div className="time-pair">
+                <input aria-label="開始" type="time" step={900} className="input" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
+                <span>〜</span>
+                <input aria-label="終了" type="time" step={900} className="input" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
+              </div>
+            )}
           </div>
         </Panel>
         <Panel title="登録済みの休講" flush>
           <Loadable state={state} reload={reload} skeleton={<div className="panel-body"><Skeleton lines={4} /></div>}>
             {(list) =>
               list.length === 0 ? (
-                <Empty icon={<IconBan />} message="休講日はありません" />
+                <None>休講はありません</None>
               ) : (
                 <ul className="list">
                   {list.map((c) => (
@@ -235,9 +251,9 @@ export function Closures() {
                         </span>
                         {c.reason && <span className="list-meta">{c.reason}</span>}
                       </span>
-                      <Button variant="quiet" onClick={() => void remove.run(c.id)}>
-                        削除
-                      </Button>
+                      <button type="button" className="link-btn" onClick={() => setTarget(c)}>
+                        休講をやめる
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -246,8 +262,11 @@ export function Closures() {
           </Loadable>
         </Panel>
       </div>
-      <ConfirmDialog open={confirm} title="休講にしますか" confirmLabel="休講にする" pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
-        <p>この時間帯の予約はすべて「教室都合のキャンセル」として取り消し、回数を生徒に戻して、メールでお知らせします。</p>
+      <ConfirmDialog open={confirm} title={`${form.date ? fmtDateKey(form.date) : ''}を休講にしますか`} confirmLabel="休講にする" pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
+        <p>{form.allDay ? '終日' : `${form.startTime}〜${form.endTime}`}の予約をすべて取り消します。回数を戻し、生徒にメールでお知らせします。</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={!!target} title={`${target ? fmtDateKey(target.date) : ''}の休講をやめますか`} confirmLabel="休講をやめる" cancelLabel="戻る" pending={remove.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void remove.run(target.id)}>
+        <p>また予約を受け付けます。取り消した予約は元に戻りません。</p>
       </ConfirmDialog>
     </div>
   );
@@ -284,23 +303,28 @@ type Settings = {
   notificationBodyRetentionDays: number;
 };
 
-/** ログインに欠かせないため、設定にかかわらず送るメール（API の ALWAYS_SENT と同じ） */
-const ALWAYS_SENT = ['invite', 'password_reset', 'system_alert'];
-
-const NOTIFY_LABEL: Record<string, string> = {
-  reservation_confirmed: '予約の確定',
-  reservation_changed: '予約の変更',
-  reservation_cancelled: '予約のキャンセル',
-  reservation_reminder: '前日リマインド',
-  payment_succeeded: 'お支払いの確認',
-  payment_failed: 'お支払いの失敗',
-  payment_link: 'コンビニ・PayPay の支払いリンク',
-  card_registration: 'カード登録のお願い',
-  invite: '招待',
-  password_reset: 'パスワード再設定',
-  trial_request: '体験レッスンの申込',
-  system_alert: 'システムの要確認（管理者あて）',
-};
+/** 送るかどうかを選べるメール。招待・パスワード再設定・システムの要確認は常に送る（API の ALWAYS_SENT、NT-02） */
+const NOTIFY_GROUPS: [string, [string, string][]][] = [
+  [
+    '予約',
+    [
+      ['reservation_confirmed', '予約の確定'],
+      ['reservation_changed', '予約の変更'],
+      ['reservation_cancelled', '予約のキャンセル'],
+      ['reservation_reminder', '前日のお知らせ'],
+    ],
+  ],
+  [
+    'お支払い',
+    [
+      ['payment_succeeded', 'お支払いの確認'],
+      ['payment_failed', 'お支払いの失敗'],
+      ['payment_link', 'コンビニ・PayPay の支払いリンク'],
+      ['card_registration', 'カード登録のお願い'],
+    ],
+  ],
+  ['その他', [['trial_request', '体験の申し込み']]],
+];
 
 export function SettingsPage() {
   const toast = useToast();
@@ -318,110 +342,93 @@ export function SettingsPage() {
   });
   return (
     <div>
-      <PageHeader title="設定" description="予約・料金・通知などの運用ルールを変えられます。変更は「設定を保存する」で反映します。" />
+      <PageHeader title="設定" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={14} />}>
         {(loaded) => {
           const s = draft ?? loaded;
           const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...s, [k]: v });
-          const numField = (k: keyof Settings, label: string, hint?: string) => (
-            <TextField label={label} hint={hint} inputMode="numeric" value={String(s[k])} onChange={(e) => set(k, Number(e.target.value.replace(/\D/g, '')) as never)} />
+          const numField = (k: keyof Settings, label: string, unit: string, hint?: string) => (
+            <TextField label={label} unit={unit} hint={hint} inputMode="numeric" value={String(s[k])} onChange={(e) => set(k, Number(e.target.value.replace(/\D/g, '')) as never)} />
           );
+          const check = (k: keyof Settings, label: string) => <Checkbox label={label} checked={s[k] as boolean} onChange={(e) => set(k, e.target.checked as never)} />;
           return (
-            <div className="stack-lg">
-              <Panel title="予約のルール">
+            <div className="stack-xl settings">
+              <Panel title="予約">
                 <div className="stack">
-                <div className="grid-2">
-                  {numField('reserveDeadlineHours', '予約の締切（レッスンの何時間前まで）')}
-                  {numField('changeDeadlineHours', '変更の締切（何時間前まで）')}
-                </div>
-                <div className="grid-2">
+                  {numField('publishWeeks', '生徒が予約できる期間', '週間先まで')}
+                  {numField('reserveDeadlineHours', '予約の締切', '時間前まで')}
+                  {numField('changeDeadlineHours', '変更の締切', '時間前まで')}
                   <Select
-                    label="キャンセルの締切の決め方"
-                    hint="これより後のキャンセルは回数が戻りません"
+                    label="キャンセルの締切"
+                    hint="これより後のキャンセルは、回数が戻りません"
                     value={s.cancelDeadlineMode}
                     onChange={(e) => set('cancelDeadlineMode', e.target.value as Settings['cancelDeadlineMode'])}
                   >
-                    <option value="previousDayAt">レッスンの前日の決まった時刻まで</option>
+                    <option value="previousDayAt">前日の決まった時刻まで</option>
                     <option value="hoursBefore">レッスンの何時間前まで</option>
                   </Select>
-                  {s.cancelDeadlineMode === 'previousDayAt'
-                    ? numField('cancelDeadlinePrevDayHour', 'キャンセルの締切（前日の何時まで）', '0〜23。例: 20 なら前日の20時まで')
-                    : numField('cancelDeadlineHours', 'キャンセルの締切（何時間前まで）')}
-                </div>
-                {numField('publishWeeks', '生徒に予約を公開する期間（週）', '受付日と空き時間は「受付日」と講師の画面のカレンダーで決めます')}
-                {numField('seriesMaxWeeks', '繰り返し予約で一度に作れる期間（週）')}
-                <Checkbox label="予約を管理者の承認制にする（承認まで「仮予約」）" checked={s.approvalRequired} onChange={(e) => set('approvalRequired', e.target.checked)} />
+                  {s.cancelDeadlineMode === 'previousDayAt' ? numField('cancelDeadlinePrevDayHour', '前日の何時まで', '時まで') : numField('cancelDeadlineHours', '何時間前まで', '時間前まで')}
+                  {check('approvalRequired', '予約は、管理者が承認してから確定する')}
                 </div>
               </Panel>
-              <Panel title="料金・回数">
+              <Panel title="回数とお支払い">
                 <div className="stack">
-                <div className="grid-2">
-                  {numField('graceDays', '未払いの猶予期間（日）')}
-                  {numField('carryoverMax', '翌月に繰り越せる回数の上限')}
-                </div>
-                <Checkbox label="余った回数を翌月に繰り越す" checked={s.carryoverEnabled} onChange={(e) => set('carryoverEnabled', e.target.checked)} />
-                </div>
-              </Panel>
-              <Panel title="生徒の登録・体験">
-                <div className="stack-sm">
-                <Checkbox label="自己登録を受け付ける（管理者の承認が必要）" checked={s.selfRegistration} onChange={(e) => set('selfRegistration', e.target.checked)} />
-                <Checkbox label="招待コードでの登録を受け付ける" checked={s.inviteCodeRegistration} onChange={(e) => set('inviteCodeRegistration', e.target.checked)} />
-                <Checkbox label="体験専用の枠を一般に公開する" checked={s.trialPublicSlots} onChange={(e) => set('trialPublicSlots', e.target.checked)} />
-                </div>
-              </Panel>
-              <Panel title="支払い方法">
-                <div className="stack-sm">
-                  <p className="small secondary">カード（Apple Pay・Google Pay を含む）と現金は、いつでも使えます。コンビニ払い・PayPay は、Stripe の審査が通って有効にしてから ON にしてください。</p>
-                  <Checkbox label="コンビニ払いを使う" checked={s.konbiniEnabled} onChange={(e) => set('konbiniEnabled', e.target.checked)} />
-                  <Checkbox label="PayPay を使う" checked={s.paypayEnabled} onChange={(e) => set('paypayEnabled', e.target.checked)} />
-                </div>
-              </Panel>
-              <Panel title="通知（メール）">
-                <div className="stack">
-                <div className="grid-2">
-                {Object.entries(NOTIFY_LABEL).map(([k, label]) =>
-                  ALWAYS_SENT.includes(k) ? (
-                    // ログインに欠かせないメールは、送らない設定にできない（NT-02）
-                    <Checkbox key={k} label={`${label}（常に送ります）`} checked disabled />
-                  ) : (
-                    <Checkbox key={k} label={label} checked={s.notifications[k] !== false} onChange={(e) => set('notifications', { ...s.notifications, [k]: e.target.checked })} />
-                  ),
-                )}
-                </div>
-                {numField('reminderHour', '前日リマインドを送る時刻（時）')}
-                </div>
-              </Panel>
-              <Panel title="ログイン">
-                <div className="grid-2">
-                  {numField('sessionDays', 'ログイン状態を保つ日数')}
-                  {numField('maxFailedLogins', 'ログインの失敗回数の上限')}
-                  {numField('lockMinutes', '上限に達したときのロック（分）')}
-                  {numField('resetTokenMinutes', '再設定リンクの有効時間（分）')}
-                  {numField('inviteTokenDays', '招待リンクの有効日数')}
-                </div>
-              </Panel>
-              <Panel title="講師の写真・システム">
-                <div className="grid-2">
-                  {numField('teacherPhotoRecommendedKB', '講師の写真のおすすめの大きさ（KB）', 'これを超えると、プロフィールの編集画面に「画質を下げる」を出します')}
-                  {numField('teacherPhotoHardMaxMB', '講師の写真の上限（MB）', 'これを超える写真は受け付けません')}
-                  {numField('systemAlertIntervalHours', '失敗が続くときの再通知の間隔（時間）', '定期処理が失敗したとき、管理者へのメールはこの間隔で1通だけ送ります')}
-                  {numField('stripeEventRetentionDays', 'Stripe の通知の記録を残す日数')}
-                  {numField('notificationBodyRetentionDays', '送ったメールの本文を残す日数', '過ぎたら本文だけを消し、送った記録は残します')}
-                </div>
-              </Panel>
-              <div className="panel" style={{ position: 'sticky', bottom: 16, zIndex: 5, boxShadow: 'var(--shadow-lg)' }}>
-                <div className="panel-body spread" style={{ paddingTop: 12, paddingBottom: 12 }}>
-                  <span className="small muted">{draft ? '保存していない変更があります' : '変更はありません'}</span>
-                  <div className="row">
-                    {draft && (
-                      <Button variant="secondary" onClick={() => setDraft(null)}>
-                        元に戻す
-                      </Button>
-                    )}
-                    <Button onClick={() => void save.run(s)} pending={save.pending} disabled={!draft}>
-                      設定を保存する
-                    </Button>
+                  {check('carryoverEnabled', '余った回数を翌月に繰り越す')}
+                  {s.carryoverEnabled && numField('carryoverMax', '繰り越せる回数', '回まで')}
+                  {numField('graceDays', '未払いでも予約できる日数', '日間')}
+                  <div>
+                    {check('konbiniEnabled', 'コンビニ払いを使う')}
+                    {check('paypayEnabled', 'PayPay を使う')}
+                    <p className="small muted">カードと現金は、いつでも使えます。コンビニ払いと PayPay は、Stripe の審査が通ってから選んでください。</p>
                   </div>
+                </div>
+              </Panel>
+              <Panel title="生徒の登録">
+                {check('selfRegistration', '生徒が自分で登録できるようにする（管理者の承認が必要）')}
+                {check('inviteCodeRegistration', '招待コードで登録できるようにする')}
+                {check('trialPublicSlots', '体験専用の時間を、だれでも予約できるようにする')}
+              </Panel>
+              <Panel title="メールのお知らせ">
+                <div className="stack">
+                  {NOTIFY_GROUPS.map(([group, items]) => (
+                    <fieldset key={group}>
+                      <legend className="field-label">{group}</legend>
+                      {items.map(([k, label]) => (
+                        <Checkbox key={k} label={label} checked={s.notifications[k] !== false} onChange={(e) => set('notifications', { ...s.notifications, [k]: e.target.checked })} />
+                      ))}
+                    </fieldset>
+                  ))}
+                  {numField('reminderHour', '前日のお知らせを送る時刻', '時')}
+                  <p className="small muted">招待、パスワードの再設定、システムの要確認は、いつも送ります。</p>
+                </div>
+              </Panel>
+              <details>
+                <summary>ふだん変えない設定</summary>
+                <div className="stack">
+                  {numField('seriesMaxWeeks', '繰り返し予約で一度に作れる期間', '週間')}
+                  {numField('sessionDays', 'ログインしたままにする期間', '日間')}
+                  {numField('maxFailedLogins', 'ログインを止めるまでの失敗回数', '回')}
+                  {numField('lockMinutes', 'ログインを止める時間', '分間')}
+                  {numField('resetTokenMinutes', 'パスワード再設定のリンクが使える時間', '分間')}
+                  {numField('inviteTokenDays', '招待のリンクが使える期間', '日間')}
+                  {numField('teacherPhotoRecommendedKB', '講師の写真のおすすめの大きさ', 'KBまで', '超えると、編集画面に「画質を下げる」を出します')}
+                  {numField('teacherPhotoHardMaxMB', '講師の写真の上限', 'MBまで')}
+                  {numField('systemAlertIntervalHours', 'システムの失敗が続くときに、もう一度知らせる間隔', '時間ごと')}
+                  {numField('stripeEventRetentionDays', 'Stripe の通知の記録を残す期間', '日間')}
+                  {numField('notificationBodyRetentionDays', '送ったメールの本文を残す期間', '日間', '過ぎたら本文だけを消し、送った記録は残します')}
+                </div>
+              </details>
+              <div className={draft ? 'save-bar changed' : 'save-bar'}>
+                <span role="status">{draft ? '保存していない変更があります' : '変更はありません'}</span>
+                <div className="row">
+                  <Button onClick={() => void save.run(s)} pending={save.pending} disabled={!draft}>
+                    設定を保存する
+                  </Button>
+                  {draft && (
+                    <Button variant="quiet" onClick={() => setDraft(null)}>
+                      元に戻す
+                    </Button>
+                  )}
                 </div>
               </div>
               <Catalog />
@@ -448,88 +455,119 @@ function Catalog() {
       toast(e instanceof Error ? e.message : '保存できませんでした', 'error');
     }
   });
+  const [adding, setAdding] = useState<'type' | 'room' | null>(null);
   return (
     <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
       {([types, rooms]) => (
-        <div className="grid-2">
-          <Panel title="レッスン種別" flush>
-            <ul className="list">
-              {types.map((t) => (
-                <li key={t.id} className="list-row">
-                  <span className="list-row-main">
-                    <span className="list-title">
-                      {t.name}
-                      {!t.active && (
-                        <span className="badge badge-muted" style={{ marginLeft: 8 }}>
-                          停止中
-                        </span>
-                      )}
+        <>
+          <Panel
+            title="レッスンの種類"
+            flush
+            actions={
+              <button type="button" className="link-btn" onClick={() => setAdding('type')}>
+                種類を追加
+              </button>
+            }
+          >
+            {types.length === 0 ? (
+              <None>レッスンの種類はまだありません</None>
+            ) : (
+              <ul className="list">
+                {types.map((t) => (
+                  <li key={t.id} className="list-row">
+                    <span className="list-row-main">
+                      <span className="list-title">
+                        {t.name}
+                        {!t.active && '（停止中）'}
+                      </span>
+                      <span className="list-meta">
+                        {t.kind === 'group' ? `グループ（定員${t.capacity}人）` : '個人'}・{t.durationMinutes}分{t.online ? '・オンライン' : ''}
+                      </span>
                     </span>
-                    <span className="list-meta">
-                      {t.kind === 'group' ? `グループ・定員${t.capacity}` : '個人'}・{t.durationMinutes}分{t.online ? '・オンライン' : ''}
-                    </span>
-                  </span>
-                  <Button variant="quiet" onClick={() => void run.run(() => api.patch(`/lesson-types/${t.id}`, { ...t, active: !t.active }), '保存しました')}>
-                    {t.active ? '停止' : '再開'}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <div className="panel-body panel-divider stack">
-            <h3>レッスン種別を追加</h3>
-            <TextField label="名前" hint="例: ポピュラーピアノ（対面）60分" value={lt.name} onChange={(e) => setLt({ ...lt, name: e.target.value })} />
-            <Select label="種類" value={lt.kind} onChange={(e) => setLt({ ...lt, kind: e.target.value })}>
-              <option value="private">個人</option>
-              <option value="group">グループ</option>
-            </Select>
-            <TextField label="時間（分）" inputMode="numeric" value={lt.durationMinutes} onChange={(e) => setLt({ ...lt, durationMinutes: e.target.value })} />
-            {lt.kind === 'group' && <TextField label="定員" inputMode="numeric" value={lt.capacity} onChange={(e) => setLt({ ...lt, capacity: e.target.value })} />}
-            <Checkbox
-              label="オンラインのレッスン（教室の受付時間に関係なく、講師の空き時間で予約できる）"
-              checked={lt.online}
-              onChange={(e) => setLt({ ...lt, online: e.target.checked })}
-            />
-            <Button
-              variant="secondary"
-              disabled={!lt.name}
-              onClick={() => void run.run(() => api.post('/lesson-types', { name: lt.name, kind: lt.kind, durationMinutes: Number(lt.durationMinutes), capacity: Number(lt.capacity), online: lt.online }), 'レッスン種別を追加しました')}
-              style={{ alignSelf: 'flex-start' }}
-            >
-              <IconPlus size={18} />
-              追加する
-            </Button>
-            </div>
+                    <button type="button" className="link-btn" disabled={run.pending} onClick={() => void run.run(() => api.patch(`/lesson-types/${t.id}`, { ...t, active: !t.active }), t.active ? `${t.name}を止めました` : `${t.name}を再開しました`)}>
+                      {t.active ? '停止する' : '再開する'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
-          <Panel title="教室（部屋）" flush>
-            <ul className="list">
-              {rooms.map((r) => (
-                <li key={r.id} className="list-row">
-                  <span className="list-row-main">
-                    <span className="list-title">
-                      {r.name}
-                      {!r.active && (
-                        <span className="badge badge-muted" style={{ marginLeft: 8 }}>
-                          停止中
-                        </span>
-                      )}
+          <Panel
+            title="部屋"
+            flush
+            actions={
+              <button type="button" className="link-btn" onClick={() => setAdding('room')}>
+                部屋を追加
+              </button>
+            }
+          >
+            {rooms.length === 0 ? (
+              <None>部屋はまだありません</None>
+            ) : (
+              <ul className="list">
+                {rooms.map((r) => (
+                  <li key={r.id} className="list-row">
+                    <span className="list-row-main">
+                      <span className="list-title">
+                        {r.name}
+                        {!r.active && '（停止中）'}
+                      </span>
                     </span>
-                  </span>
-                  <Button variant="quiet" onClick={() => void run.run(() => api.patch(`/rooms/${r.id}`, { name: r.name, active: !r.active }), '保存しました')}>
-                    {r.active ? '停止' : '再開'}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <div className="panel-body panel-divider stack">
-            <h3>教室を追加</h3>
-            <TextField label="名前" value={room} onChange={(e) => setRoom(e.target.value)} />
-            <Button variant="secondary" disabled={!room} onClick={() => void run.run(async () => (await api.post('/rooms', { name: room }), setRoom('')), '教室を追加しました')} style={{ alignSelf: 'flex-start' }}>
-              <IconPlus size={18} />
-              追加する
-            </Button>
-            </div>
+                    <button type="button" className="link-btn" disabled={run.pending} onClick={() => void run.run(() => api.patch(`/rooms/${r.id}`, { name: r.name, active: !r.active }), r.active ? `${r.name}を止めました` : `${r.name}を再開しました`)}>
+                      {r.active ? '停止する' : '再開する'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
-        </div>
+          <ConfirmDialog
+            open={adding === 'type'}
+            title="レッスンの種類を追加"
+            confirmLabel="追加する"
+            pending={run.pending}
+            confirmDisabled={!lt.name.trim() || !Number(lt.durationMinutes)}
+            onCancel={() => setAdding(null)}
+            onConfirm={() =>
+              void run.run(async () => {
+                await api.post('/lesson-types', { name: lt.name, kind: lt.kind, durationMinutes: Number(lt.durationMinutes), capacity: Number(lt.capacity), online: lt.online });
+                setLt({ name: '', kind: 'private', durationMinutes: '60', capacity: '1', online: false });
+                setAdding(null);
+              }, 'レッスンの種類を追加しました')
+            }
+          >
+            <div className="stack">
+              <TextField label="名前" hint="例: ピアノ（対面）60分" value={lt.name} onChange={(e) => setLt({ ...lt, name: e.target.value })} />
+              <Select label="人数" value={lt.kind} onChange={(e) => setLt({ ...lt, kind: e.target.value })}>
+                <option value="private">個人</option>
+                <option value="group">グループ</option>
+              </Select>
+              {lt.kind === 'group' && <TextField label="定員" unit="人" inputMode="numeric" value={lt.capacity} onChange={(e) => setLt({ ...lt, capacity: e.target.value.replace(/\D/g, '') })} />}
+              <TextField label="時間" unit="分" inputMode="numeric" value={lt.durationMinutes} onChange={(e) => setLt({ ...lt, durationMinutes: e.target.value.replace(/\D/g, '') })} />
+              <div>
+                <Checkbox label="オンラインのレッスン" checked={lt.online} onChange={(e) => setLt({ ...lt, online: e.target.checked })} />
+                <p className="small muted">教室の受付時間に関係なく、講師の空き時間で予約できます。</p>
+              </div>
+            </div>
+          </ConfirmDialog>
+          <ConfirmDialog
+            open={adding === 'room'}
+            title="部屋を追加"
+            confirmLabel="追加する"
+            pending={run.pending}
+            confirmDisabled={!room.trim()}
+            onCancel={() => setAdding(null)}
+            onConfirm={() =>
+              void run.run(async () => {
+                await api.post('/rooms', { name: room });
+                setRoom('');
+                setAdding(null);
+              }, '部屋を追加しました')
+            }
+          >
+            <TextField label="部屋の名前" value={room} onChange={(e) => setRoom(e.target.value)} />
+          </ConfirmDialog>
+        </>
       )}
     </Loadable>
   );
@@ -539,97 +577,110 @@ function InviteCodes() {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<{ id: string; code: string; expiresAt: string | null; maxUses: number | null; usedCount: number; active: boolean }[]>('/invite-codes'), []);
   const create = useAction(async () => {
-    await api.post('/invite-codes', { validDays: 30 });
-    toast('招待コードを作りました（30日間有効）');
-    reload();
+    try {
+      await api.post('/invite-codes', { validDays: 30 });
+      toast('招待コードを作りました（30日間有効）');
+      reload();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '招待コードを作れませんでした', 'error');
+    }
   });
+  const [target, setTarget] = useState<{ id: string; code: string } | null>(null);
   const stop = useAction(async (id: string) => {
-    await api.del(`/invite-codes/${id}`);
-    reload();
+    try {
+      await api.del(`/invite-codes/${id}`);
+      toast('招待コードを止めました');
+      reload();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '止められませんでした', 'error');
+    } finally {
+      setTarget(null);
+    }
   });
   return (
     <Panel
       title="招待コード"
+      flush
       actions={
-        <Button variant="secondary" onClick={() => void create.run()} pending={create.pending}>
-          <IconPlus size={18} />
+        <button type="button" className="link-btn" disabled={create.pending} onClick={() => void create.run()}>
           招待コードを作る
-        </Button>
+        </button>
       }
     >
-      <div className="stack">
-      <Notice>入会時にお渡しするコードです。「招待コードでの登録」を ON にすると使えます。</Notice>
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={3} />}>
-        {(list) => (
-          <ul className="list">
-            {list.map((c) => (
-              <li key={c.id} className="list-row">
-                <span className="list-row-main">
-                  <span className="list-title">
-                    <strong className="num" style={{ letterSpacing: 2 }}>
-                      <code>{c.code}</code>
-                    </strong>
+        {(list) =>
+          list.length === 0 ? (
+            <None>招待コードはまだありません。「招待コードで登録できるようにする」を選ぶと使えます。</None>
+          ) : (
+            <ul className="list">
+              {list.map((c) => (
+                <li key={c.id} className="list-row">
+                  <span className="list-row-main">
+                    <code className="list-title">{c.code}</code>
+                    <span className="list-meta">
+                      {c.active ? (c.expiresAt ? `${fmtDateTime(c.expiresAt)}まで` : '期限なし') : '停止中'}・{c.usedCount}回使用
+                    </span>
                   </span>
-                  <span className="list-meta">
-                    {c.active ? (c.expiresAt ? `${fmtDateTime(c.expiresAt)}まで` : '期限なし') : '停止中'}・{c.usedCount}回使用
-                  </span>
-                </span>
-                {c.active ? (
-                  <Button variant="quiet" onClick={() => void stop.run(c.id)}>
-                    停止
-                  </Button>
-                ) : (
-                  <span className="badge badge-muted">停止中</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+                  {c.active && (
+                    <button type="button" className="link-btn" onClick={() => setTarget(c)}>
+                      停止する
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )
+        }
       </Loadable>
-      </div>
+      <ConfirmDialog open={!!target} title="この招待コードを止めますか" confirmLabel="停止する" pending={stop.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void stop.run(target.id)}>
+        <p>
+          <code>{target?.code}</code> では登録できなくなります。元には戻せません。
+        </p>
+      </ConfirmDialog>
     </Panel>
   );
 }
-
 
 export function Audit() {
   const { state, reload } = useLoad(() => api.get<AuditEntry[]>('/audit-logs'), []);
   return (
     <div>
-      <PageHeader title="操作記録" description="入金記録、回数の調整、解約・休会、担当講師の変更、設定の変更などを、誰が・いつ・何をしたか記録しています（最新500件）。" />
+      <PageHeader title="操作記録" description="最新500件" />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
         {(list) =>
           list.length === 0 ? (
-            <div className="panel">
-              <Empty icon={<IconHistory />} message="操作記録はありません" />
-            </div>
+            <Empty message="操作記録はありません" />
           ) : (
-            <TableWrap label="操作記録">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th scope="col">日時</th>
-                    <th scope="col">操作</th>
-                    <th scope="col">対象</th>
-                    <th scope="col">内容</th>
-                    <th scope="col">操作した人</th>
+            <table className="table rows-sm" aria-label="操作記録">
+              <thead>
+                <tr>
+                  <th scope="col">日時</th>
+                  <th scope="col">操作</th>
+                  <th scope="col">対象</th>
+                  <th scope="col">内容</th>
+                  <th scope="col">操作した人</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((l) => (
+                  <tr key={l.id} role="row">
+                    <td role="cell" className="nowrap">
+                      {fmtDateTime(l.createdAt)}
+                    </td>
+                    <td role="cell" data-m="title">
+                      <strong>{l.label}</strong>
+                    </td>
+                    <td role="cell">{l.targetName}</td>
+                    <td role="cell" className="break">
+                      {l.summary}
+                    </td>
+                    <td role="cell" data-m="end" className="short">
+                      {l.byAdmin ? l.actorName : '自動処理'}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {list.map((l) => (
-                    <tr key={l.id}>
-                      <td className="nowrap"><span className="num">{fmtDateTime(l.createdAt)}</span></td>
-                      <td className="nowrap">
-                        <strong>{l.label}</strong>
-                      </td>
-                      <td>{l.targetName ?? <span className="muted">—</span>}</td>
-                      <td className="small">{l.summary || <span className="muted">—</span>}</td>
-                      <td className="nowrap">{l.byAdmin ? <span className="badge">{l.actorName}</span> : <span className="badge badge-muted">自動処理</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
+                ))}
+              </tbody>
+            </table>
           )
         }
       </Loadable>

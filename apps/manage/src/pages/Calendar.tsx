@@ -3,16 +3,13 @@ import { Link } from 'react-router-dom';
 import {
   Button,
   ConfirmDialog,
-  DateTile,
-  Empty,
-  IconCalendar,
+  DayCell,
   IconChevronLeft,
   IconChevronRight,
-  IconPlus,
-  IconRefresh,
   Loadable,
   PageHeader,
   Panel,
+  Segmented,
   Select,
   Skeleton,
   TextField,
@@ -30,9 +27,12 @@ import {
   weekdayOfKey,
 } from '@hanamaru/ui';
 import { api, type LessonType, type ReservationRow, type Slot, type StudentRow, type Teacher } from '../api.js';
+import { Flag } from '../parts.js';
 
 // 予約カレンダー・代理予約・繰り返し予約（4.1、RS-06、RS-07）
 
+/** 「1月18日」。曜日は日付のマスに出るので省く */
+const fmtDay = (key: string) => fmtDateKey(key).replace(/（.*/, '');
 const mondayOf = (key: string) => addDaysKey(key, -((weekdayOfKey(key) + 6) % 7));
 
 export function Calendar() {
@@ -45,6 +45,8 @@ export function Calendar() {
   const { state, reload } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${week}&to=${to}${teacherId ? `&teacherId=${teacherId}` : ''}`), [week, teacherId]);
   const [cancelTarget, setCancelTarget] = useState<ReservationRow | null>(null);
   const [refund, setRefund] = useState(true);
+  const [rejectTarget, setRejectTarget] = useState<ReservationRow | null>(null);
+  const today = dateKey(new Date());
 
   const act = useAction(async (fn: () => Promise<unknown>, message: string) => {
     try {
@@ -60,15 +62,12 @@ export function Calendar() {
     <div>
       <PageHeader
         title="予約"
-        description="週ごとの予約の確認・承認・出欠の記録と、代理予約を行います。"
         actions={
           <>
             <Button variant="secondary" onClick={() => setPanel(panel === 'series' ? 'none' : 'series')} aria-expanded={panel === 'series'}>
-              <IconRefresh size={18} />
               繰り返し予約
             </Button>
-            <Button onClick={() => setPanel(panel === 'book' ? 'none' : 'book')} aria-expanded={panel === 'book'}>
-              <IconPlus size={18} />
+            <Button variant={panel === 'none' ? 'primary' : 'secondary'} onClick={() => setPanel(panel === 'book' ? 'none' : 'book')} aria-expanded={panel === 'book'}>
               代理予約
             </Button>
           </>
@@ -78,23 +77,10 @@ export function Calendar() {
         <Loadable state={refs.state} reload={refs.reload} skeleton={<Skeleton lines={2} />}>
           {([teachers, types, students]) => (
             <>
-              {panel === 'book' && <BookPanel teachers={teachers} types={types} students={students} onDone={() => (setPanel('none'), reload())} />}
-              {panel === 'series' && <SeriesPanel teachers={teachers} types={types} students={students} onDone={() => (setPanel('none'), reload())} />}
-              <div className="spread">
-                <div className="row">
-                  <Button variant="secondary" onClick={() => setWeek(addDaysKey(week, -7))}>
-                    <IconChevronLeft size={18} />
-                    前の週
-                  </Button>
-                  <strong className="nowrap">
-                    {fmtDateKey(week)}〜{fmtDateKey(to)}
-                  </strong>
-                  <Button variant="secondary" onClick={() => setWeek(addDaysKey(week, 7))}>
-                    次の週
-                    <IconChevronRight size={18} />
-                  </Button>
-                </div>
-                <select aria-label="講師で絞り込む" className="select" style={{ width: 'auto' }} value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+              {panel === 'book' && <BookPanel types={types} students={students} onDone={() => (setPanel('none'), reload())} onCancel={() => setPanel('none')} />}
+              {panel === 'series' && <SeriesPanel types={types} students={students} onDone={() => (setPanel('none'), reload())} onCancel={() => setPanel('none')} />}
+              {teachers.length > 1 && (
+                <select aria-label="講師で絞り込む" className="select inline" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
                   <option value="">すべての講師</option>
                   {teachers.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -102,85 +88,106 @@ export function Calendar() {
                     </option>
                   ))}
                 </select>
-              </div>
+              )}
             </>
           )}
         </Loadable>
-        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
-          {(list) =>
-            list.length === 0 ? (
-              <div className="panel">
-                <Empty icon={<IconCalendar />} message="この週の予約はありません" action={<Button onClick={() => setPanel('book')}>代理予約する</Button>} />
-              </div>
-            ) : (
-              <div className="stack">
+        <div>
+          <div className="week-nav">
+            <button type="button" className="btn btn-icon" aria-label="前の週" onClick={() => setWeek(addDaysKey(week, -7))}>
+              <IconChevronLeft />
+            </button>
+            <h2 className="week-nav-label" aria-live="polite">
+              {fmtDay(week)}〜{to.slice(0, 7) === week.slice(0, 7) ? `${Number(to.slice(8))}日` : fmtDay(to)}
+            </h2>
+            <button type="button" className="btn btn-icon" aria-label="次の週" onClick={() => setWeek(addDaysKey(week, 7))}>
+              <IconChevronRight />
+            </button>
+          </div>
+          <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
+            {(list) => (
+              <ul className="days">
                 {Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).map((day) => {
                   const rs = list.filter((r) => dateKey(r.startsAt) === day);
-                  if (rs.length === 0) return null;
                   return (
-                    <section key={day} className="panel">
-                      <div className="panel-header">
-                        <div className="row">
-                          <DateTile at={`${day}T12:00:00+09:00`} />
-                          <h2>{fmtDateKey(day)}</h2>
+                    <li key={day} className={['day', day === today ? 'today' : '', rs.length === 0 ? 'none' : ''].join(' ').trim()}>
+                      <DayCell at={`${day}T12:00:00+09:00`} month={false} />
+                      {rs.length === 0 ? (
+                        <p className="day-body">予約なし</p>
+                      ) : (
+                        <div className="day-body">
+                          <ul className="list">
+                            {rs.map((r) => (
+                              <li key={r.id} className="list-row res-row">
+                                <span className="time-cell num">{fmtTimeRange(r.startsAt, r.endsAt)}</span>
+                                <span className="list-row-main">
+                                  <span className="list-title">
+                                    {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : '体験レッスン'} {r.status === 'pending' && <Flag>仮予約</Flag>}
+                                  </span>
+                                  <span className="list-meta">
+                                    {r.teacherName}・{r.lessonTypeName}
+                                  </span>
+                                </span>
+                                <span className="res-actions">
+                                  {r.status === 'pending' && (
+                                    <>
+                                      <Button onClick={() => void act.run(() => api.post(`/reservations/${r.id}/decide`, { approve: true }), '承認しました')} disabled={act.pending}>
+                                        承認
+                                      </Button>
+                                      <Button variant="secondary" onClick={() => setRejectTarget(r)}>
+                                        却下
+                                      </Button>
+                                    </>
+                                  )}
+                                  {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && (
+                                    // 出欠はどちらかを選ぶ。選んだ側が濃くなるので、記録したかがここだけで分かる
+                                    <Segmented
+                                      label={`${r.studentName ?? '体験'}の出欠`}
+                                      value={r.attendance as string}
+                                      disabled={act.pending}
+                                      options={[['attended', '出席'], ['no_show', '無断欠席']]}
+                                      onChange={(v) =>
+                                        v !== r.attendance &&
+                                        void act.run(() => api.post(`/reservations/${r.id}/attendance`, { attendance: v }), v === 'attended' ? '出席にしました' : '無断欠席にしました（回数は戻りません）')
+                                      }
+                                    />
+                                  )}
+                                  <button type="button" className="link-btn" onClick={() => (setRefund(true), setCancelTarget(r))}>
+                                    取り消す
+                                  </button>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <span className="badge badge-muted">{rs.length}件</span>
-                      </div>
-                      <ul className="list">
-                        {rs.map((r) => (
-                          <li key={r.id} className="list-row" style={{ flexWrap: 'wrap' }}>
-                            <span className="time-cell num">
-                              <strong>{fmtTimeRange(r.startsAt, r.endsAt)}</strong>
-                            </span>
-                            <span className="list-row-main">
-                              <span className="list-title">{r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : '体験レッスン'}</span>
-                              <span className="list-meta">
-                                {r.teacherName}・{r.lessonTypeName}
-                                {r.online && <span className="badge" style={{ marginLeft: 8 }}>オンライン</span>}
-                              </span>
-                            </span>
-                            <span className="row-tight">
-                              {r.status === 'pending' && <span className="badge badge-solid">仮予約</span>}
-                              {r.attendance === 'no_show' && <span className="badge badge-strong">無断欠席</span>}
-                              {r.attendance === 'attended' && <span className="badge badge-dot">出席</span>}
-                            </span>
-                            <div className="row">
-                              {r.status === 'pending' && (
-                                <>
-                                  <Button onClick={() => void act.run(() => api.post(`/reservations/${r.id}/decide`, { approve: true }), '承認しました')}>承認</Button>
-                                  <Button variant="secondary" onClick={() => void act.run(() => api.post(`/reservations/${r.id}/decide`, { approve: false }), '却下しました。回数を戻しました')}>
-                                    却下
-                                  </Button>
-                                </>
-                              )}
-                              {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && (
-                                <>
-                                  <Button variant="secondary" onClick={() => void act.run(() => api.post(`/reservations/${r.id}/attendance`, { attendance: 'attended' }), '出席にしました')}>
-                                    出席
-                                  </Button>
-                                  <Button
-                                    variant="secondary"
-                                    onClick={() => void act.run(() => api.post(`/reservations/${r.id}/attendance`, { attendance: 'no_show' }), '無断欠席にしました（回数は戻りません）')}
-                                  >
-                                    無断欠席
-                                  </Button>
-                                </>
-                              )}
-                              <Button variant="quiet" onClick={() => (setRefund(true), setCancelTarget(r))}>
-                                取り消す
-                              </Button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
+                      )}
+                    </li>
                   );
                 })}
-              </div>
-            )
-          }
-        </Loadable>
+              </ul>
+            )}
+          </Loadable>
+        </div>
       </div>
+      <ConfirmDialog
+        open={!!rejectTarget}
+        title="この仮予約を却下しますか"
+        confirmLabel="却下する"
+        pending={act.pending}
+        onCancel={() => setRejectTarget(null)}
+        onConfirm={() => {
+          const r = rejectTarget!;
+          setRejectTarget(null);
+          void act.run(() => api.post(`/reservations/${r.id}/decide`, { approve: false }), '却下しました。回数を戻しました');
+        }}
+      >
+        {rejectTarget && (
+          <p>
+            {rejectTarget.studentName}さん、{fmtDate(rejectTarget.startsAt)}
+            {fmtTime(rejectTarget.startsAt)}の予約です。回数を戻し、生徒にメールでお知らせします。
+          </p>
+        )}
+      </ConfirmDialog>
       <ConfirmDialog
         open={!!cancelTarget}
         title="この予約を取り消しますか"
@@ -200,7 +207,8 @@ export function Calendar() {
               <div>
                 <dt>日時</dt>
                 <dd>
-                  {fmtDate(cancelTarget.startsAt)} {fmtTime(cancelTarget.startsAt)}
+                  {fmtDate(cancelTarget.startsAt)}
+                  {fmtTime(cancelTarget.startsAt)}
                 </dd>
               </div>
               <div>
@@ -208,12 +216,22 @@ export function Calendar() {
                 <dd>{cancelTarget.studentName ?? '体験'}</dd>
               </div>
             </dl>
-            <label className="checkbox">
-              <input type="radio" name="refund" checked={refund} onChange={() => setRefund(true)} /> 回数を戻す（教室での取消・締切前の連絡）
-            </label>
-            <label className="checkbox">
-              <input type="radio" name="refund" checked={!refund} onChange={() => setRefund(false)} /> 回数を戻さない（締切後の連絡）
-            </label>
+            <div className="choices">
+              <label className="choice">
+                <input type="radio" name="refund" checked={refund} onChange={() => setRefund(true)} />
+                <span>
+                  <span className="list-title">回数を戻す</span>
+                  <span className="list-meta">教室の都合や、締切前の連絡のとき</span>
+                </span>
+              </label>
+              <label className="choice">
+                <input type="radio" name="refund" checked={!refund} onChange={() => setRefund(false)} />
+                <span>
+                  <span className="list-title">回数を戻さない</span>
+                  <span className="list-meta">締切を過ぎてからの連絡のとき</span>
+                </span>
+              </label>
+            </div>
             <p className="small muted">生徒にメールでお知らせします。</p>
           </div>
         )}
@@ -237,7 +255,7 @@ function useStudentTeachers(studentId: string) {
 }
 
 /** 管理者の代理予約。公開期間より先や締切後でも入れられる（RS-07） */
-function BookPanel({ types, students, onDone }: { teachers: Teacher[]; types: LessonType[]; students: StudentRow[]; onDone: () => void }) {
+function BookPanel({ types, students, onDone, onCancel }: { types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const [studentId, setStudentId] = useState('');
   const [teacherId, setTeacherId] = useState('');
@@ -260,10 +278,17 @@ function BookPanel({ types, students, onDone }: { teachers: Teacher[]; types: Le
     }
   });
   return (
-    <Panel title="代理予約">
+    <Panel
+      title="代理予約"
+      actions={
+        <button type="button" className="link-btn" onClick={onCancel}>
+          閉じる
+        </button>
+      }
+    >
       <div className="stack">
-        <p className="small muted">公開期間より先や締切後の日時でも予約できます。</p>
-        <div className="grid-2">
+        <p className="muted">公開前の日や、締切を過ぎた日時でも予約できます。</p>
+        <div className="grid-form">
           <Select label="生徒" value={studentId} onChange={(e) => (setStudentId(e.target.value), setTeacherId(''))}>
             <option value="">選んでください</option>
             {students.map((s) => (
@@ -286,9 +311,9 @@ function BookPanel({ types, students, onDone }: { teachers: Teacher[]; types: Le
           <Loadable state={slots.state} reload={slots.reload} skeleton={<Skeleton lines={2} />}>
             {() =>
               open.length === 0 ? (
-                <Empty icon={<IconCalendar />} message="この日は空いている枠がありません" />
+                <p className="muted">この日は空いている時間がありません。</p>
               ) : (
-                <div className="slot-grid">
+                <div className="slot-buttons">
                   {open.map((s) => (
                     <Button key={s.startsAt + s.lessonTypeId} variant="secondary" pending={book.pending} pendingLabel="…" onClick={() => void book.run(s)}>
                       {fmtTime(s.startsAt)} {types.find((t) => t.id === s.lessonTypeId)?.name}
@@ -305,12 +330,12 @@ function BookPanel({ types, students, onDone }: { teachers: Teacher[]; types: Le
 }
 
 /** 毎週の繰り返し予約（RS-07）。各月の回数から使い、足りない月は警告を出す */
-function SeriesPanel({ types, students, onDone }: { teachers: Teacher[]; types: LessonType[]; students: StudentRow[]; onDone: () => void }) {
+function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
     studentId: '',
     teacherId: '',
-    lessonTypeId: types[0]?.id ?? '',
+    lessonTypeId: '',
     weekday: '1',
     startTime: '16:00',
     startDate: dateKey(new Date()),
@@ -341,14 +366,19 @@ function SeriesPanel({ types, students, onDone }: { teachers: Teacher[]; types: 
     <Panel
       title="毎週の繰り返し予約"
       footer={
-        <Button onClick={() => void create.run()} pending={create.pending} disabled={!form.studentId || !form.teacherId}>
-          繰り返し予約を作る
-        </Button>
+        <>
+          <Button onClick={() => void create.run()} pending={create.pending} disabled={!form.studentId || !form.teacherId || !form.lessonTypeId}>
+            繰り返し予約を作る
+          </Button>
+          <Button variant="quiet" onClick={onCancel}>
+            やめる
+          </Button>
+        </>
       }
     >
       <div className="stack">
-        <p className="small muted">各月の回数から使います。回数が足りない月は警告を出します。</p>
-        <div className="grid-2">
+        <p className="muted">各月の回数から使います。回数が足りない月があるときは、お知らせします。</p>
+        <div className="grid-form">
           <Select label="生徒" value={form.studentId} onChange={set('studentId')}>
             <option value="">選んでください</option>
             {students.map((s) => (
@@ -365,8 +395,9 @@ function SeriesPanel({ types, students, onDone }: { teachers: Teacher[]; types: 
               </option>
             ))}
           </Select>
-          <Select label="レッスン種別" value={form.lessonTypeId} onChange={set('lessonTypeId')}>
-            {types.map((t) => (
+          <Select label="レッスンの種類" value={form.lessonTypeId} onChange={set('lessonTypeId')}>
+            <option value="">選んでください</option>
+            {types.filter((t) => t.active).map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>

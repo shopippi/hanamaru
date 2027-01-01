@@ -1,36 +1,32 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Empty,
-  IconAlert,
-  IconCalendar,
-  IconCheckCircle,
+  IconCheck,
   IconChevronLeft,
   IconChevronRight,
-  IconYen,
   Loadable,
+  METHOD_LABEL,
   PageHeader,
   Panel,
-  Segmented,
-  Stat,
   STUDENT_STATUS_LABEL,
+  Segmented,
   Skeleton,
   Warning,
+  dateKey,
   fmtDate,
   fmtDateKey,
-  dateKey,
   fmtMonth,
   fmtMonthShort,
-  fmtTime,
+  fmtTimeRange,
   fmtYen,
-  METHOD_LABEL,
   monthKey,
+  shiftMonthKey,
   useLoad,
-  TableWrap,
 } from '@hanamaru/ui';
 import { api } from '../api.js';
+import { Flag, None } from '../parts.js';
 
-// ダッシュボード（3.10）。カードを縦に並べ、スマホでも見やすくする
+// ダッシュボード（3.10）。今日やることが上に来る順に並べる: 対応が必要なこと、予約、未払い、人数、講師別
 
 interface Dash {
   studentCounts: Record<string, number>;
@@ -63,12 +59,6 @@ interface Res {
   online?: boolean;
 }
 
-const shiftMonth = (m: string, n: number) => {
-  const [y, mo] = m.split('-').map(Number) as [number, number];
-  const idx = y * 12 + mo - 1 + n;
-  return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`;
-};
-
 export function Dashboard() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [groupBy, setGroupBy] = useState<'teacher' | 'room'>('teacher');
@@ -77,40 +67,30 @@ export function Dashboard() {
 
   return (
     <div>
-      <PageHeader title="ダッシュボード" description={`今日は${fmtDateKey(dateKey(new Date()))}です`} />
-      <Loadable
-        state={state}
-        reload={reload}
-        skeleton={
-          <div className="stack-lg">
-            <div className="stat-grid">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton" style={{ height: 96 }} />)}</div>
-            <Skeleton block />
-            <Skeleton block />
-          </div>
-        }
-      >
+      <PageHeader title="ダッシュボード" description={fmtDateKey(dateKey(new Date()))} />
+      <Loadable state={state} reload={reload} skeleton={<Skeleton lines={12} />}>
         {(d) => {
           const todos = [
             d.todo.pendingApproval > 0 && <Link key="a" to="/students?pending=1">承認待ちの生徒 {d.todo.pendingApproval}人</Link>,
             d.todo.pendingReservations > 0 && <Link key="r" to="/calendar">仮予約 {d.todo.pendingReservations}件</Link>,
-            d.todo.newTrialRequests > 0 && <Link key="t" to="/trials">新しい体験の申込 {d.todo.newTrialRequests}件</Link>,
+            d.todo.newTrialRequests > 0 && <Link key="t" to="/trials">新しい体験の申し込み {d.todo.newTrialRequests}件</Link>,
             ...d.todo.creditShortages.map((s) => (
               <Link key={s.studentId + s.month} to={`/students/${s.studentId}`}>
-                {s.studentName}: {fmtMonthShort(s.month)}の回数が{s.shortBy}回足りません
+                {s.studentName}さんの{fmtMonthShort(s.month)}の回数が{s.shortBy}回足りません
               </Link>
             )),
-            d.todo.systemAttention > 0 && <Link key="sys" to="/system">システムに要確認があります（{d.todo.systemAttention}件）</Link>,
+            d.todo.systemAttention > 0 && <Link key="sys" to="/system">システムの要確認 {d.todo.systemAttention}件</Link>,
           ].filter(Boolean);
           const list = range === 'today' ? d.reservations.today : d.reservations.week;
           const groups = new Map<string, Res[]>();
           for (const r of list) {
-            const k = groupBy === 'teacher' ? r.teacherName : (r.roomName ?? '教室の指定なし');
+            const k = groupBy === 'teacher' ? r.teacherName : r.online ? 'オンライン' : (r.roomName ?? '部屋の指定なし');
             groups.set(k, [...(groups.get(k) ?? []), r]);
           }
           return (
-            <div className="stack-lg">
+            <div className="stack-xl">
               {todos.length > 0 ? (
-                <Warning title={`対応が必要なこと（${todos.length}件）`}>
+                <Warning title="対応が必要なこと">
                   <ul className="todo-list">
                     {todos.map((t, i) => (
                       <li key={i}>{t}</li>
@@ -118,86 +98,59 @@ export function Dashboard() {
                   </ul>
                 </Warning>
               ) : (
-                <div className="notice" role="note">
-                  <span className="notice-icon" aria-hidden="true">
-                    <IconCheckCircle />
-                  </span>
-                  <div className="notice-body">対応が必要なことはありません</div>
-                </div>
+                <p className="all-clear">
+                  <IconCheck size={18} />
+                  対応が必要なことはありません
+                </p>
               )}
 
-              <section aria-labelledby="db1">
-                <div className="section-title">
-                  <h2 id="db1">生徒の人数</h2>
-                  <Link className="small" to="/students">
-                    生徒の一覧へ
-                  </Link>
-                </div>
-                <div className="stat-grid">
-                  {Object.entries(STUDENT_STATUS_LABEL).map(([k, label]) => (
-                    <Link key={k} className="card card-link stat" to={`/students?status=${k}`}>
-                      <Stat label={label} value={d.studentCounts[k] ?? 0} unit="人" />
-                    </Link>
-                  ))}
-                </div>
-              </section>
-
-              <div className="dash-grid">
+              <div className="dash-cols">
                 <Panel
                   title="予約"
-                  className="dash-main"
                   flush
                   actions={
                     <>
                       <Segmented label="期間" value={range} options={[['today', '今日'], ['week', '今週']] as const} onChange={setRange} />
-                      <Segmented label="まとめ方" value={groupBy} options={[['teacher', '講師別'], ['room', '教室別']] as const} onChange={setGroupBy} />
+                      <Segmented label="まとめ方" value={groupBy} options={[['teacher', '講師別'], ['room', '部屋別']] as const} onChange={setGroupBy} />
                     </>
                   }
                 >
                   {list.length === 0 ? (
-                    <Empty
-                      icon={<IconCalendar />}
-                      message={range === 'today' ? '今日の予約はありません' : '今週の予約はありません'}
-                      action={
-                        <Link className="btn btn-secondary" to="/calendar">
-                          予約を見る
-                        </Link>
-                      }
-                    />
+                    <None>{range === 'today' ? '今日の予約はありません' : '今週の予約はありません'}</None>
                   ) : (
                     [...groups].map(([name, rs]) => (
-                      <div key={name} className="group">
+                      <section key={name} className="group">
                         <h3 className="group-title">
                           {name}
-                          <span className="badge badge-muted">{rs.length}件</span>
+                          <span>{rs.length}件</span>
                         </h3>
                         <ul className="list">
                           {rs.map((r) => (
                             <li key={r.id} className="list-row">
                               <span className="time-cell num">
-                                {range === 'week' && <span className="small muted">{fmtDate(r.startsAt)}</span>}
-                                <strong>{fmtTime(r.startsAt)}</strong>
+                                {range === 'week' && <span className="list-meta">{fmtDate(r.startsAt)}</span>}
+                                {fmtTimeRange(r.startsAt, r.endsAt)}
                               </span>
                               <span className="list-row-main">
-                                <span className="list-title">{r.studentName}</span>
+                                <span className="list-title">
+                                  {r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
+                                </span>
                                 <span className="list-meta">
                                   {r.lessonTypeName}
-                                  {r.online && '・オンライン'}
                                   {groupBy === 'room' ? `・${r.teacherName}` : ''}
                                 </span>
                               </span>
-                              {r.status === 'pending' && <span className="badge badge-strong">仮予約</span>}
                             </li>
                           ))}
                         </ul>
-                      </div>
+                      </section>
                     ))
                   )}
                 </Panel>
 
                 <Panel title="未払い・決済失敗" flush>
                   {d.unpaid.length === 0 ? (
-                    <Empty icon={<IconYen />} message="未払いの生徒はいません" />
+                    <None>未払いの生徒はいません</None>
                   ) : (
                     <ul className="list">
                       {d.unpaid.map((u) => (
@@ -207,19 +160,12 @@ export function Dashboard() {
                               {u.studentName}
                             </Link>
                             <span className="list-meta">
-                              {fmtMonthShort(u.month)}・{METHOD_LABEL[u.method]}・<span className="num">{fmtYen(u.amount)}</span>
+                              {fmtMonthShort(u.month)}分・{METHOD_LABEL[u.method]}・<span className="num">{fmtYen(u.amount)}</span>
                             </span>
                           </span>
-                          <span className="stack-sm" style={{ textAlign: 'right' }}>
-                            {u.status === 'failed' ? (
-                              <span className="badge badge-strong">
-                                <IconAlert size={14} />
-                                決済失敗
-                              </span>
-                            ) : (
-                              <span className="badge">未払い</span>
-                            )}
-                            <span className="small muted nowrap">{u.graceDaysLeft > 0 ? `猶予あと${u.graceDaysLeft}日` : <strong>猶予を過ぎています</strong>}</span>
+                          <span className="list-end">
+                            <Flag>{u.status === 'failed' ? '決済失敗' : '未払い'}</Flag>
+                            <span className="list-meta">{u.graceDaysLeft > 0 ? `猶予あと${u.graceDaysLeft}日` : <strong>猶予を過ぎています</strong>}</span>
                           </span>
                         </li>
                       ))}
@@ -228,45 +174,55 @@ export function Dashboard() {
                 </Panel>
               </div>
 
-              <Panel
-                title={`講師別（${fmtMonth(d.teacherStats.month)}）`}
-                flush
-                actions={
-                  <>
-                    <button type="button" className="btn btn-secondary btn-icon" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="前の月">
+              <section aria-labelledby="db1">
+                <h2 id="db1" className="section-title">
+                  生徒の人数
+                </h2>
+                <div className="count-row">
+                  {Object.entries(STUDENT_STATUS_LABEL).map(([k, label]) => (
+                    <Link key={k} to={`/students?status=${k}`}>
+                      <span>{label}</span>
+                      <strong className="num">{d.studentCounts[k] ?? 0}人</strong>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+
+              <section aria-labelledby="db2" className="narrow-table">
+                <div className="section-title">
+                  <h2 id="db2">{fmtMonth(d.teacherStats.month)}の講師別</h2>
+                  <div className="row">
+                    <button type="button" className="btn btn-icon" onClick={() => setMonth(shiftMonthKey(month, -1))} aria-label="前の月">
                       <IconChevronLeft />
                     </button>
-                    <button type="button" className="btn btn-secondary btn-icon" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="次の月">
+                    <button type="button" className="btn btn-icon" onClick={() => setMonth(shiftMonthKey(month, 1))} aria-label="次の月">
                       <IconChevronRight />
                     </button>
-                  </>
-                }
-              >
-                <TableWrap label="講師別のレッスン数" flush>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th scope="col">講師</th>
-                        <th scope="col" className="num">
-                          レッスン数
-                        </th>
-                        <th scope="col" className="num">
-                          講師都合キャンセル
-                        </th>
+                  </div>
+                </div>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">講師</th>
+                      <th scope="col" className="num">
+                        レッスン
+                      </th>
+                      <th scope="col" className="num">
+                        講師都合の中止
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.teacherStats.teachers.map((t) => (
+                      <tr key={t.teacherId}>
+                        <td>{t.name}</td>
+                        <td className="num">{t.lessons}回</td>
+                        <td className="num">{t.teacherCancels}回</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {d.teacherStats.teachers.map((t) => (
-                        <tr key={t.teacherId}>
-                          <td>{t.name}</td>
-                          <td className="num">{t.lessons}</td>
-                          <td className="num">{t.teacherCancels}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TableWrap>
-              </Panel>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
             </div>
           );
         }}

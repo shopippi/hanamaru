@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AuthFrame, Button, LoginPage, Notice, TextField, Warning } from '@hanamaru/ui';
+import { AuthFrame, Button, LoginPage, TextField, Warning } from '@hanamaru/ui';
 import { api } from '../api.js';
 
 // 管理者のログイン。二段階認証（AU-06）: 初回は認証アプリの登録、2回目以降は6桁の確認コード
@@ -11,7 +11,7 @@ export function Login() {
   const [step, setStep] = useState<'password' | 'verify' | 'setup'>(params.get('step') === 'mfa' ? 'verify' : 'password');
   const done = () => navigate(params.get('next') ?? '/', { replace: true });
   if (step === 'password') {
-    return <LoginPage api={api} title="管理画面ログイン" onLoggedIn={(r) => (r.mfa === 'none' ? done() : setStep(r.mfa))} />;
+    return <LoginPage api={api} title="管理画面ログイン" portal="管理" onLoggedIn={(r) => (r.mfa === 'none' ? done() : setStep(r.mfa))} />;
   }
   return <Mfa setup={step === 'setup'} onDone={done} />;
 }
@@ -27,7 +27,7 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
     try {
       setSecret(await api.post<{ secret: string; uri: string }>('/auth/mfa/setup'));
     } catch (e) {
-      setError(e instanceof Error ? e.message : '開始できませんでした');
+      setError(e instanceof Error ? e.message : '認証アプリの登録を始められませんでした。もう一度お試しください');
     } finally {
       setPending(false);
     }
@@ -48,11 +48,11 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   };
 
   return (
-    <AuthFrame title="二段階認証" description={setup ? undefined : '認証アプリに表示されている6桁の確認コードを入力してください。'}>
+    <AuthFrame portal="管理" title="二段階認証" description={setup ? undefined : '認証アプリに表示されている6桁の確認コードを入力してください。'}>
       <form className="stack-lg" onSubmit={submit} noValidate>
         {setup && !secret && (
           <div className="stack">
-            <Notice>管理画面では、パスワードに加えて認証アプリ（Google Authenticator など）の確認コードを使います。最初に認証アプリを登録してください。</Notice>
+            <p>管理画面では、パスワードに加えて認証アプリ（Google Authenticator など）の確認コードを使います。最初に認証アプリを登録してください。</p>
             <Button block onClick={() => void start()} pending={pending}>
               認証アプリを登録する
             </Button>

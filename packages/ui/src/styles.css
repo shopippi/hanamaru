@@ -385,7 +385,8 @@ legend {
   color: var(--text-muted);
   cursor: pointer;
 }
-.tabbar a[aria-current='page'] {
+.tabbar a[aria-current='page'],
+.tabbar button.current {
   color: var(--accent);
 }
 .tab-label {
@@ -502,8 +503,9 @@ legend {
 .sidebar-inner > .brand {
   flex: none;
   margin: 0;
+  gap: var(--s2);
   padding: var(--s3) var(--s4);
-  font-size: var(--t-base);
+  font-size: var(--t-sm);
 }
 .sidebar-inner .brand .hanamaru {
   width: 28px;
@@ -558,7 +560,7 @@ legend {
 @media (min-width: 900px) {
   .shell {
     display: grid;
-    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-columns: 232px minmax(0, 1fr);
   }
   .sidebar {
     display: block;
@@ -750,7 +752,7 @@ legend {
   align-items: center;
   justify-content: space-between;
   gap: var(--s1) var(--s3);
-  min-height: var(--tap);
+  min-height: calc(var(--tap) + 11px);
   padding-bottom: var(--s2);
   border-bottom: 1px solid var(--rule);
 }
@@ -1503,8 +1505,15 @@ table.table {
   .table.rows-sm tbody {
     display: block;
   }
-  .table.rows-sm {
+  .table.rows-sm .table-caption {
+    display: block;
+  }
+  .table.rows-sm tbody {
     border-top: 2px solid var(--accent);
+  }
+  /* 見出しの罫線のすぐ下では、線を重ねない */
+  .panel-header + .panel-body > .table.rows-sm tbody {
+    border-top: 0;
   }
   .table.rows-sm thead {
     position: absolute;
@@ -1526,6 +1535,7 @@ table.table {
   .table.rows-sm td {
     display: block;
     grid-column: 1 / -1;
+    width: auto;
     height: auto;
     padding: 0;
     border: 0;
@@ -1537,13 +1547,23 @@ table.table {
     display: none;
   }
   .table.rows-sm td[data-m='title'] {
-    grid-column: 1;
+    grid-area: 1 / 1;
     font-size: var(--t-base);
     font-weight: 700;
   }
   .table.rows-sm td[data-m='end'] {
-    grid-column: 2;
+    grid-area: 1 / 2;
     text-align: right;
+  }
+  /* 操作は右下に置き、行の高さを増やさない */
+  .table.rows-sm td[data-m='action'] {
+    grid-area: 2 / 2 / span 2;
+    align-self: end;
+    text-align: right;
+  }
+  .table.rows-sm td[data-m='action'] ~ td,
+  .table.rows-sm tr:has(> td[data-m='action']) > td:not([data-m]) {
+    grid-column: 1;
   }
   .table.rows-sm td[data-label]::before {
     content: attr(data-label) '\3000';
@@ -2524,4 +2544,316 @@ details[open] > summary::after {
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
   padding: var(--s3) var(--s4);
+}
+
+/* --- 管理の画面 ----------------------------------------------------------------- */
+
+.drawer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(var(--s1), env(safe-area-inset-top)) var(--s1) var(--s1) var(--s4);
+  border-bottom: 1px solid var(--rule-soft);
+}
+/* 一覧や表の代わりに出す1行 */
+.none-yet {
+  padding: var(--s3) 0;
+  color: var(--text-muted);
+}
+.all-clear {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.panel-header .link-btn,
+.list-row .link-btn,
+.section-title .link-btn,
+.spread > .link-btn,
+.row > .link-btn,
+.table .link-btn {
+  margin: 0;
+}
+.table .link-btn {
+  font-weight: 400;
+  min-height: 32px;
+}
+.break {
+  overflow-wrap: anywhere;
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.table tr.off td {
+  color: var(--text-muted);
+}
+
+/* ダッシュボード */
+.dash-cols {
+  display: grid;
+  gap: var(--s6);
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .dash-cols {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: var(--s6) 48px;
+  }
+}
+.group + .group {
+  border-top: 1px solid var(--rule);
+}
+.group-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) 0 0;
+  font-size: var(--t-base);
+}
+.group-title span {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.list-end {
+  flex: none;
+  max-width: 100%;
+  text-align: right;
+}
+.count-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.count-row a {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s3) 14px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.count-row a + a {
+  border-left: 1px solid var(--rule-soft);
+}
+.count-row span {
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+.count-row strong {
+  font-size: var(--t-lg);
+}
+@media (hover: hover) {
+  .count-row a:hover {
+    background: var(--wash);
+  }
+}
+@media (max-width: 759px) {
+  .count-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .count-row a {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--tap);
+    padding: var(--s1) 0;
+  }
+  .count-row a + a {
+    border-left: 0;
+    border-top: 1px solid var(--rule-soft);
+  }
+  .count-row span {
+    font-size: var(--t-base);
+  }
+  .count-row strong {
+    font-size: var(--t-md);
+  }
+}
+.narrow-table {
+  max-width: 560px;
+}
+
+/* 予約（週） */
+.res-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s4);
+}
+.res-row .time-cell {
+  min-width: 7.5em;
+}
+@media (max-width: 599px) {
+  .res-row .time-cell {
+    flex-basis: 100%;
+  }
+}
+.slot-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.filters {
+  gap: var(--s1) var(--s5);
+}
+.date-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* 生徒の詳細 */
+:where(.overview) {
+  margin: 0;
+}
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--rule-soft);
+  gap: 1px;
+  overflow: hidden;
+}
+.overview > div {
+  padding: 10px 14px 12px;
+  background: var(--paper);
+}
+.overview dt {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.overview dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.overview dd > strong {
+  font-size: var(--t-xl);
+  line-height: 1.2;
+}
+.detail-cols {
+  display: grid;
+  gap: var(--s6);
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .detail-cols {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: var(--s6) 48px;
+  }
+}
+/* 項目と中身。見出しに色を付けない、読むための一覧 */
+.facts {
+  margin: 0;
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(6em, 8em) minmax(0, 1fr);
+  gap: 0 var(--s3);
+  padding: 9px 0;
+}
+.facts > div + div {
+  border-top: 1px solid var(--rule-soft);
+}
+.facts dt {
+  font-size: var(--t-sm);
+  line-height: 1.85;
+  color: var(--text-muted);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.facts.wide > div {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+@media (min-width: 760px) {
+  .facts.wide > div {
+    grid-template-columns: 15em minmax(0, 1fr);
+  }
+}
+
+/* 体験 */
+.list > li.trial {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s5) 0;
+}
+.trial .facts > div {
+  padding: 5px 0;
+  border: 0;
+}
+
+/* 開いて中身を見る行（単発の請求） */
+.disclosure {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.disclosure .list-title {
+  color: var(--accent);
+}
+.disclosure[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.charge-items {
+  margin-top: var(--s2);
+  padding-left: var(--s4);
+  border-top: 1px solid var(--rule-soft);
+}
+
+/* 設定 */
+.settings {
+  max-width: 720px;
+}
+.save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) 0;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+/* 変えたところがあるときだけ、画面の下に付いてくる */
+.save-bar.changed {
+  position: sticky;
+  z-index: 5;
+  bottom: calc(60px + env(safe-area-inset-bottom));
+  border-top: 2px solid var(--accent);
+  font-weight: 700;
+}
+@media (min-width: 900px) {
+  .save-bar.changed {
+    bottom: 0;
+  }
+}
+
+/* 短い語（状態・方法）が1文字だけ次の行に落ちないようにする */
+@media (min-width: 760px) {
+  .table .short {
+    white-space: nowrap;
+  }
+}
+.trial > .stack {
+  padding: var(--s3) 0;
+}
+/* 生徒を選ぶチェック欄。幅に入るだけ横に並べる */
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0 var(--s5);
 }

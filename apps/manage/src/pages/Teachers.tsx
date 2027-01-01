@@ -3,14 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AvailabilityEditor,
   Button,
+  ConfirmDialog,
   Empty,
-  IconClock,
-  IconPlus,
-  IconTeacher,
   Loadable,
   IconChevronRight,
-  IconUser,
-  Notice,
   PageHeader,
   Panel,
   ProfileEditor,
@@ -20,6 +16,7 @@ import {
   TextField,
   Warning,
   fieldErrors,
+  focusFirstError,
   useAction,
   useLoad,
   useToast,
@@ -31,6 +28,7 @@ import {
   type AvRule,
 } from '@hanamaru/ui';
 import { api, type LessonType, type Teacher } from '../api.js';
+import { Flag, backTo } from '../parts.js';
 
 // 講師の管理と、講師の空き時間（AV-01: 講師本人と管理者が設定する）
 
@@ -51,22 +49,28 @@ export function Teachers() {
       navigate(`/teachers/${t.id}?new=1`);
     } catch (e) {
       setErrors(fieldErrors(e));
+      focusFirstError();
       setError(e instanceof Error ? e.message : '登録できませんでした');
     }
   });
+  const [target, setTarget] = useState<Teacher | null>(null);
   const toggle = useAction(async (t: Teacher) => {
-    await api.post(`/teachers/${t.id}/active`, { active: !t.active });
-    toast(t.active ? 'ログインと予約を止めました' : '再開しました');
-    reload();
+    try {
+      await api.post(`/teachers/${t.id}/active`, { active: !t.active });
+      toast(t.active ? 'ログインと予約を止めました' : `${t.name}さんを再開しました`);
+      reload();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
+    } finally {
+      setTarget(null);
+    }
   });
   return (
     <div>
       <PageHeader
         title="講師"
-        description="講師のアカウント、プロフィール（写真・担当の楽器・経歴）、空き時間を管理します。"
         actions={
-          <Button onClick={() => setAdding(!adding)} aria-expanded={adding}>
-            <IconPlus size={18} />
+          <Button variant={adding ? 'secondary' : 'primary'} onClick={() => setAdding(!adding)} aria-expanded={adding}>
             講師を登録
           </Button>
         }
@@ -77,70 +81,58 @@ export function Teachers() {
             title="講師を登録"
             footer={
               <>
-                <Button variant="secondary" onClick={() => setAdding(false)}>
-                  やめる
-                </Button>
                 <Button onClick={() => void add.run()} pending={add.pending}>
                   登録して招待メールを送る
+                </Button>
+                <Button variant="quiet" onClick={() => setAdding(false)}>
+                  やめる
                 </Button>
               </>
             }
           >
             <div className="stack">
               {error && <Warning title={error} />}
-              <div className="grid-2">
+              <div className="grid-form">
                 <TextField label="名前" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 <TextField label="メールアドレス" type="email" inputMode="email" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
-              <p className="small secondary">登録すると、講師に招待メールが届きます。続けてプロフィールと空き時間を入れます。</p>
+              <p className="muted">続けて、プロフィールと空き時間を入れます。</p>
             </div>
           </Panel>
         )}
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={5} />}>
           {(list) =>
             list.length === 0 ? (
-              <div className="panel">
-                <Empty icon={<IconTeacher />} message="講師が登録されていません" action={<Button onClick={() => setAdding(true)}>講師を登録</Button>} />
-              </div>
+              <Empty message="講師はまだいません" text="「講師を登録」から追加すると、招待メールが届きます。" />
             ) : (
-              <div className="panel">
-                <ul className="list">
-                  {list.map((t) => (
-                    <li key={t.id} className="list-row" style={{ flexWrap: 'wrap' }}>
-                      <span className="avatar" aria-hidden="true">
-                        {(t.name.trim().split(/\s+/).pop() ?? t.name).slice(0, 1)}
-                      </span>
-                      <span className="list-row-main">
-                        <Link className="list-title" to={`/teachers/${t.id}`}>
-                          {t.name}
-                        </Link>{' '}
-                        {!t.active && <span className="badge badge-strong">停止中</span>}
-                        <span className="list-meta">
-                          {t.instruments.length > 0 ? `${t.instruments.join('・')}　` : ''}
-                          {t.email}
-                        </span>
-                      </span>
-                      <span className="row">
-                        <Link className="btn btn-secondary" to={`/teachers/${t.id}`}>
-                          <IconUser size={18} />
-                          プロフィール
-                        </Link>
-                        <Link className="btn btn-secondary" to={`/teachers/${t.id}/availability`}>
-                          <IconClock size={18} />
-                          空き時間
-                        </Link>
-                        <Button variant="quiet" onClick={() => void toggle.run(t)}>
-                          {t.active ? '停止する' : '再開する'}
-                        </Button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <ul className="list ruled">
+                {list.map((t) => (
+                  <li key={t.id} className="list-row">
+                    <span className="list-row-main">
+                      <Link className="list-title" to={`/teachers/${t.id}`}>
+                        {t.name}
+                      </Link>
+                      {!t.active && <Flag>停止中</Flag>}
+                      <span className="list-meta break">{[t.instruments.join('・'), t.email].filter(Boolean).join('　')}</span>
+                    </span>
+                    <span className="res-actions">
+                      <Link className="link-btn" to={`/teachers/${t.id}/availability`}>
+                        空き時間
+                      </Link>
+                      <button type="button" className="link-btn" disabled={toggle.pending} onClick={() => (t.active ? setTarget(t) : void toggle.run(t))}>
+                        {t.active ? '停止する' : '再開する'}
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )
           }
         </Loadable>
       </div>
+      <ConfirmDialog open={!!target} title={`${target?.name ?? ''}さんを停止しますか`} confirmLabel="停止する" pending={toggle.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void toggle.run(target)}>
+        <p>ログインと、新しい予約ができなくなります。入っている予約は残ります。あとで再開できます。</p>
+      </ConfirmDialog>
     </div>
   );
 }
@@ -153,19 +145,11 @@ export function TeacherAvailability() {
       {([types, teachers]) => (
         <div>
           <PageHeader
-            title={`${teachers.find((t) => t.id === id)?.name}の空き時間`}
-            back={{
-              to: '/teachers',
-              label: '講師の一覧',
-              as: ({ to, className, children }) => (
-                <Link to={to} className={className}>
-                  {children}
-                </Link>
-              ),
-            }}
+            title={`${teachers.find((t) => t.id === id)?.name ?? '講師'}の空き時間`}
+            description="講師本人も、講師の画面から変えられます。"
+            back={backTo('/teachers', '講師の一覧')}
           />
           <div className="stack-lg">
-            <Notice>講師本人も講師の画面から設定できます。「体験専用」の枠は、設定で一般公開を ON にすると誰でも予約できます。</Notice>
             <AvailabilityEditor
               allowTrial
               lessonTypes={types}
@@ -196,32 +180,23 @@ export function TeacherDetail() {
     <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
       {(teachers) => {
         const t = teachers.find((x) => x.id === id);
-        if (!t) return <Empty icon={<IconTeacher />} message="講師が見つかりません" />;
+        if (!t) return <Empty message="講師が見つかりません" action={<Link className="btn btn-secondary" to="/teachers">講師の一覧へ</Link>} />;
         return (
           <div>
             <PageHeader
               title={t.name}
               description={t.email}
-              back={{
-                to: '/teachers',
-                label: '講師の一覧',
-                as: ({ to, className, children }) => (
-                  <Link to={to} className={className}>
-                    {children}
-                  </Link>
-                ),
-              }}
+              back={backTo('/teachers', '講師の一覧')}
               actions={
                 <Link className="btn btn-secondary" to={`/teachers/${t.id}/availability`}>
-                  <IconClock size={18} />
                   空き時間
                 </Link>
               }
             />
-            <div className="stack-lg">
+            <div className="stack-lg page-narrow">
               {isNew && (
                 <Panel title="次にすること">
-                  <p className="small secondary">招待メールを送りました。講師がメールのリンクからパスワードを決めると、講師の画面にログインできます。</p>
+                  <p>招待メールを送りました。講師がメールのリンクからパスワードを決めると、講師の画面にログインできます。</p>
                   <ol className="checklist">
                     <li>
                       <span className="grow">プロフィール（写真・担当の楽器・ひとこと・経歴）を入れる</span>
