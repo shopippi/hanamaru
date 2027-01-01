@@ -80,7 +80,9 @@ export function SlotPicker({
   const left = pick && credits ? credits(monthKey(pick.startsAt)) : null;
   return (
     <div className="stack-sm">
+      <div className="field-date">
       <TextField label="日付" type="date" value={from} hint="この日から7日間の空きが出ます" onChange={(e) => e.target.value && setFrom(e.target.value)} />
+      </div>
       <div>
         <div className="week-nav">
           <button type="button" className="btn btn-icon" aria-label="前の7日間" disabled={from <= today} onClick={() => setFrom(addDaysKey(from, -7) < today ? today : addDaysKey(from, -7))}>

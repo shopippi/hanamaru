@@ -20,8 +20,8 @@ export const datesOfMonth = (m: string) => {
 
 /** 時間帯を短く書く（カレンダーのマスの中）。10:00〜21:00 → 10〜21時、10:30〜13:00 → 10:30〜13:00 */
 export const compactRange = (start: string, end: string) => start.endsWith(':00') && end.endsWith(':00') ? `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2))}時` : `${start}〜${end}`;
-/** スマホの狭いマス用に、時だけで書く。10:30〜13:00 → 10〜13時 */
-export const hourRange = (start: string, end: string) => `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2)) + (end.endsWith(':00') ? 0 : 1)}時`;
+/** スマホの狭いマス用に、時だけで書く。10:30〜13:00 → 10〜13 */
+export const hourRange = (start: string, end: string) => `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2)) + (end.endsWith(':00') ? 0 : 1)}`;
 
 /** マスの中の1行。スマホでは短い書き方（short）を出す */
 export function CalLine({ full, short, strong }: { full: string; short?: string; strong?: boolean }) {

@@ -215,7 +215,7 @@ export function Charges() {
                       <span className="list-row-main">
                         <span className="list-title">{c.title}</span>
                         <span className="list-meta">
-                          {c.total}人のうち{c.paid}人が入金済み{c.dueDate ? `・期限 ${fmtDateKey(c.dueDate)}` : ''}
+                          {c.total}人のうち{c.paid}人が入金済み{c.dueDate && <span className="nowrap">・期限 {fmtDateKey(c.dueDate)}</span>}
                         </span>
                       </span>
                       <span className="num strong">{fmtYen(c.amount)}</span>

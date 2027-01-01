@@ -42,11 +42,11 @@ export function TeacherCard({
       <div className="accordion-body" id={bodyId} role="region" aria-label={`${teacher.name}のプロフィール`} inert={!open}>
         <div className="accordion-inner">
           <div className="panel-body stack">
-            {teacher.message && <blockquote className="profile-quote">{teacher.message}</blockquote>}
+            {teacher.message && <blockquote className="profile-quote prose-text">{teacher.message}</blockquote>}
             {teacher.career && (
               <div className="stack-sm">
                 <p className="card-title">経歴</p>
-                <p className="pre">{teacher.career}</p>
+                <p className="pre prose-text">{teacher.career}</p>
               </div>
             )}
             {children}

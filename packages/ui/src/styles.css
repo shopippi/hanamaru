@@ -149,7 +149,7 @@ summary,
   overflow-wrap: anywhere;
 }
 .summary.prose dd {
-  word-break: auto-phrase;
+  word-break: normal;
 }
 a {
   color: var(--accent);
@@ -915,7 +915,7 @@ legend {
  */
 .ticket {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(max(4rem, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(3.1rem, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
   gap: 6px;
   margin: var(--s3) 0 var(--s3);
   padding: 0;
@@ -2539,8 +2539,8 @@ details[open] > summary::after {
   max-width: 100%;
 }
 .time-pair .input {
-  flex: 1 1 auto;
-  width: auto;
+  flex: 1 1 6.4em;
+  width: 6.4em;
   min-width: min(6.4em, 100%);
   padding: 0 10px;
 }
@@ -3195,4 +3195,25 @@ details[open] > summary::after {
   display: inline-block;
   max-width: 100%;
   white-space: normal;
+}
+/* 説明も、カレンダーと同じ幅で略し方を切り替える */
+.cal-legend {
+  container: cal / inline-size;
+}
+.field-date {
+  max-width: 15rem;
+}
+@media (max-width: 599px) {
+  .rule-row > .time-pair,
+  .window-row > .time-pair {
+    flex: 1 1 14rem;
+  }
+}
+.table td[data-m='title'] a {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
+.prose-text {
+  word-break: normal;
 }

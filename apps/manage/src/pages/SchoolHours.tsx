@@ -136,7 +136,10 @@ export function SchoolHours() {
                   }}
                 />
                 <p className="cal-legend">
-                  <span>時刻: 受付時間</span>
+                  <span>
+                    <span className="cal-short">10〜21: 10時から21時まで受付</span>
+                    <span className="cal-full">時刻: 受付時間</span>
+                  </span>
                   {cal.days.some((x) => x.reservations > 0) && <span>予約: 入っている件数</span>}
                 </p>
                 <div className="stack-sm">

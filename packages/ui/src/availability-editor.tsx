@@ -407,7 +407,10 @@ function CalendarEditor({
               />
               {/* この月に出ている略し方だけを説明する */}
               <p className="cal-legend">
-                {cal.days.some((x) => x.windows.length > 0) && <span>時刻: 空き時間</span>}
+                {cal.days.some((x) => x.windows.length > 0) && <span>
+                    <span className="cal-short">15〜20: 15時から20時まで空き</span>
+                    <span className="cal-full">時刻: 空き時間</span>
+                  </span>}
                 {cal.days.some((x) => x.windows.length > 1) && <span>ほか1: ほかに1つの時間帯</span>}
                 {cal.days.some((x) => x.overridden) && <span>変更: この日だけ時間を変えた日</span>}
                 {cal.days.some((x) => x.reservations > 0) && <span>予約: 入っている件数</span>}
