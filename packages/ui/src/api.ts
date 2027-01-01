@@ -59,7 +59,7 @@ export function createApi(base: string, opts: { onLoginRequired?: (code: string)
       if (res.status === 401 && (err.code === 'login_required' || err.code === 'mfa_required')) {
         opts.onLoginRequired?.(err.code);
       }
-      throw new ApiError(res.status, err.error ?? 'エラーが発生しました', err.code, err.details);
+      throw new ApiError(res.status, err.error ?? 'うまくいきませんでした。時間をおいて、もう一度お試しください', err.code, err.details);
     }
     return data as T;
   };

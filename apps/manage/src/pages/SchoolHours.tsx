@@ -15,6 +15,7 @@ import {
   WEEKDAY_LABELS,
   Warning,
   CalLine,
+  CalKey,
   CalTimes,
   mergeRanges,
   datesOfMonth,
@@ -27,6 +28,7 @@ import {
   weekdayOfKey,
 } from '@hanamaru/ui';
 import { api } from '../api.js';
+import { CancelledPanel } from '../parts.js';
 
 // 教室の受付日（AV-06）。不定休なので、カレンダーで日付ごとに受け付ける時間を決める。
 // 受付時間のない日は予約を受け付けない。予約できるのは、講師の空き時間と重なる時間だけ（AV-08）
@@ -67,6 +69,8 @@ export function SchoolHours() {
   const setWindows = (w: Window[]) => (setEdited(true), setWindowsRaw(w));
   const [pending, setPending] = useState<{ body: { dates: string[]; windows: Window[] }; affected: Result['affected']; onlineLeft: number } | null>(null);
 
+  // 取り消した予約の一覧。電話でも伝えられるよう、閉じるまで残す
+  const [done, setDone] = useState<Result['affected'] | null>(null);
   const apply = useAction(async (body: { dates: string[]; windows: Window[] }, confirm: boolean) => {
     try {
       const res = await api.put<Result>('/school-hours', { ...body, confirm });
@@ -77,6 +81,7 @@ export function SchoolHours() {
       setPending(null);
       const what = body.windows.length ? '受付時間を設定しました' : '休みにしました';
       toast([`${body.dates.length}日の${what}`, res.affected.length ? `${res.affected.length}件の予約を、教室の都合で取り消しました` : '', res.onlineLeft ? `オンラインの予約${res.onlineLeft}件は残っています` : ''].filter(Boolean).join('。'));
+      if (res.affected.length) setDone(res.affected);
       setSelected([]);
       setEdited(false);
       reload();
@@ -90,6 +95,11 @@ export function SchoolHours() {
   return (
     <div>
       <PageHeader title="受付日" description="受付時間を設定していない日は、対面の予約を受け付けません。オンラインは、講師の空き時間で受け付けます。" />
+      {done && (
+        <div className="above">
+          <CancelledPanel affected={done} lead="教室の都合でお休みになったことを、" onClose={() => setDone(null)} />
+        </div>
+      )}
       <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
         {(cal) => {
           const byDate = new Map(cal.days.map((d) => [d.date, d]));
@@ -146,10 +156,8 @@ export function SchoolHours() {
                   }}
                 />
                 <p className="cal-legend">
-                  <span>
-                    マスの時刻は、予約を受け付ける時間です
-                  </span>
-                  {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">「件」は予約の数です</span>}
+                  <CalKey days={cal.days.map((x) => x.windows)}>受付時間</CalKey>
+                  {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">1件　予約の数</span>}
                 </p>
                 <div className="stack-sm">
                   <p className="field-label">曜日でまとめて選ぶ</p>

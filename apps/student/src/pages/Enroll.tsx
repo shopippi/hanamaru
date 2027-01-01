@@ -102,6 +102,7 @@ export function Enroll() {
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
                   {month}末（今日を入れてあと{daysLeft}日）までに通う回数を選んでください。
+                  <span className="block-note">空いている日時は、お支払いのあとに選べます。先に知りたいときは、教室にご連絡ください。</span>
                   {carry !== null && <span className="block-note">余った回数は、{carry}{nextMonth}末まで使えます。</span>}
                 </p>
                 <div className="choices">
@@ -173,7 +174,7 @@ export function Enroll() {
                     </dd>
                   </div>
                   <div>
-                    <dt>退会・休会</dt>
+                    <dt>休会・退会</dt>
                     <dd>
                       <p>教室にお申し出ください。</p>
                       <p>お申し出の月の末日まで通えます。翌月から、月謝はかかりません。</p>

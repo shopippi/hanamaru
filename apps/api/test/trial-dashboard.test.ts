@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { eq, like } from 'drizzle-orm';
 import { availabilityRules, creditLedger, payments, schoolHours, students } from '../src/db/schema.js';
 import { bookAsStudent, cancelAsAdmin, slotsForStudent } from '../src/domain/booking.js';
-import { recordCashPayment } from '../src/domain/billing.js';
+import { chargeDetail, createCharge, markChargePaid, recordCashPayment } from '../src/domain/billing.js';
 import { lessonsOfTeacher } from '../src/domain/people.js';
 import { jst } from '../src/lib/time.js';
 import { setupHttp } from './http.js';
@@ -209,6 +209,20 @@ describe('DB-01〜04 管理者のダッシュボード', () => {
     await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' });
     unpaid = (await admin.get('/dashboard')).data.unpaid;
     expect(unpaid).toEqual([]);
+  });
+
+  test('DB-03 / PY-17 期限を過ぎた単発の請求の未払いを、人数で知らせる。期限の日までは数えない', async () => {
+    const { f, admin } = await trialWorld();
+    const a = await f.mkStudent('太郎');
+    const b = await f.mkStudent('花子');
+    const charge = await createCharge(f.ctx, f.admin, { title: '発表会参加費', amount: 3000, studentIds: [a.student.id, b.student.id], dueDate: '2026-11-10' });
+    const overdue = async () => (await admin.get('/dashboard')).data.todo.overdueCharges;
+    f.clock.now = jst('2026-11-10', '23:00');
+    expect(await overdue()).toBe(0);
+    f.clock.now = jst('2026-11-11', '00:00');
+    expect(await overdue()).toBe(2);
+    await markChargePaid(f.ctx, f.admin, (await chargeDetail(f.ctx, f.admin, charge.id)).items[0]!.id);
+    expect(await overdue()).toBe(1);
   });
 
   test('DB-04 講師別の今月のレッスン数と講師都合キャンセル。月を切り替えて過去の月も見られる', async () => {

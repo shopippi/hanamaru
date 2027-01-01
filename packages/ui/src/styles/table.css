@@ -69,6 +69,9 @@ table.table {
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
+.table-caption .total {
+  display: block;
+}
 .table-caption strong {
   margin-right: var(--s3);
   color: var(--ink);
@@ -163,6 +166,13 @@ table.table {
     margin-top: var(--s2);
     margin-left: auto;
     text-align: right;
+  }
+  /* 文字をとても大きくしたときは、横に並べずに1つずつ積む */
+  @container place (max-width: 16rem) {
+    .table.rows-sm tr.row-link > td:is([data-m='end'], [data-m='sub'], [data-m='sub-end']) {
+      grid-area: auto / 1 / auto / -1;
+      text-align: left;
+    }
   }
   .table.rows-sm td[data-label]::before {
     content: attr(data-label) '\3000';

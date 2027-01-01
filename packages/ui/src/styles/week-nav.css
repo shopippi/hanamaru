@@ -29,7 +29,7 @@
   font-weight: 400;
 }
 /* 入りきらないときは、週の名前を上の段に置く */
-@container place (max-width: 22rem) {
+@container place (max-width: 24rem) {
   .week-nav.words {
     flex-wrap: wrap;
   }
@@ -66,9 +66,23 @@
 .filters .week-nav {
   flex: 0 0 auto;
 }
+/* 狭い場所では、上に週・月の切り替え、下に絞り込みを2つ並べる */
 @container place (max-width: 30rem) {
-  .filters .week-nav {
-    flex: 1 1 18rem;
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: var(--s2);
+  }
+  .filters > * {
+    grid-column: 1 / -1;
+  }
+  .filters > .select,
+  .filters > .select + .input {
+    grid-column: auto;
+  }
+  .filters > :is(.select, .input) {
+    width: 100%;
+    min-width: 0;
   }
 }
 .filters .link-btn {

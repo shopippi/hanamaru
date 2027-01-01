@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DayCell, Loadable, Skeleton, Stepper, addDaysKey, dateKey, focusSoon, fmtDate, fmtDayRange, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
+import { DayCell, DayDate, LessonName, Loadable, Skeleton, Stepper, addDaysKey, dateKey, focusSoon, fmtDate, fmtDayRange, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
 
 // 担当レッスン一覧（4.1）。1週間を7日とも並べ、終わったレッスンの記録をここから書く（SR-04）
@@ -64,7 +64,9 @@ export function Lessons() {
 
   return (
     <div className="stack">
-      <h1>担当レッスン</h1>
+      <h1>
+        <DayDate at={new Date()} label="担当レッスン" />
+      </h1>
       <div>
         <Stepper label={fmtDayRange(week, to)} prev="前の週" next="次の週" onPrev={() => setWeek(addDaysKey(week, -7))} onNext={() => setWeek(addDaysKey(week, 7))} />
         {week !== thisWeek && (
@@ -114,7 +116,7 @@ export function Lessons() {
                                   {l.attendance === 'no_show' && <span className="badge-strong">欠席</span>}
                                 </span>
                                 <span className="list-meta">
-                                  {l.lessonTypeName}
+                                  <LessonName>{l.lessonTypeName}</LessonName>
                                 </span>
                               </span>
                               {l.studentId && l.status !== 'pending' && (

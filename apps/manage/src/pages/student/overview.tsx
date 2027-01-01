@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dateKey, fmtDate, fmtMonthShort, fmtTime, monthKey } from '@hanamaru/ui';
 import { type Course } from '../../api.js';
@@ -10,7 +11,7 @@ import { type Detail, balance, PAY_STATUS } from './detail.js';
 const USED: [string, string][] = [
   ['attended', '出席'],
   ['absent', '欠席'],
-  ['late_cancel', '締切後の取り消し'],
+  ['late_cancel', '回数を戻さない取り消し'],
 ];
 function MiniTicket({ d, month }: { d: Detail; month: string }) {
   const taken = d.creditLedger.filter((l) => l.month === month && l.reason === 'consume' && l.outcome);
@@ -41,8 +42,9 @@ export function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
   // 電話で「次はいつですか」と聞かれたときに、その場で答えられるように
   const coming = d.creditLedger
     .filter((l) => l.reason === 'consume' && l.lessonAt && (l.outcome === 'booked' || l.outcome === 'pending') && new Date(l.lessonAt) > new Date())
-    .map((l) => l.lessonAt!)
-    .sort();
+    .map((l) => ({ at: l.lessonAt!, id: l.reservationId }))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const [all, setAll] = useState(false);
   return (
     <dl className="overview">
       <div>
@@ -61,13 +63,17 @@ export function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
         <dd>
           {coming.length === 0
             ? 'なし'
-            : coming.slice(0, 3).map((at) => (
-                <Link key={at} className="next-at num" to={`/calendar?date=${dateKey(at)}`}>
+            : (all ? coming : coming.slice(0, 3)).map(({ at, id }) => (
+                <Link key={at} className="next-at num" to={`/calendar?date=${dateKey(at)}${id ? `&r=${id}` : ''}`}>
                   {fmtDate(at)}
                   {fmtTime(at)}
                 </Link>
               ))}
-          {coming.length > 3 && <span className="list-meta">ほか{coming.length - 3}件</span>}
+          {!all && coming.length > 3 && (
+            <button type="button" className="link-btn" onClick={() => setAll(true)}>
+              ほか{coming.length - 3}件も見る
+            </button>
+          )}
         </dd>
       </div>
       <div>

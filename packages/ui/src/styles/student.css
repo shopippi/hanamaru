@@ -89,7 +89,7 @@
  */
 .ticket {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(max(3.4em, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(max(2.6em, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
   gap: 6px;
   margin: var(--s3) 0 var(--s3);
   padding: 0;
@@ -170,7 +170,7 @@
 .rows > * > :first-child,
 .summary dt {
   flex: 1 0 7.5em;
-  padding: 13px 12px 0 0;
+  padding: 13px 12px 12px 0;
   font-size: var(--t-sm);
   font-weight: 400;
   line-height: 1.75;
@@ -255,8 +255,12 @@
 /* 生徒のホーム: パソコンでは左に残り回数と次の予約、右に記録・お支払い・講師 */
 .home-cols {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s6);
   align-items: start;
+}
+.home-cols > * {
+  min-width: 0;
 }
 @container place (min-width: 52rem) {
   .home-cols {
@@ -285,8 +289,14 @@
   gap: 0 28px;
 }
 .month-left > span {
-  display: inline-flex;
-  gap: 6px;
+  white-space: nowrap;
+}
+.month-left strong {
+  margin: 0 2px;
+  font-size: 1.75rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--accent);
 }
 /* 時間割の下の、ほかにできること */
 .link-stack {

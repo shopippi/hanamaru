@@ -88,7 +88,7 @@ function Shell({ id, label, hint, error, optional, unit, children }: FieldShell 
       {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
       {hint && (
         <span className="field-hint" id={`${id}-hint`}>
-          {hint}
+          {sentence(hint)}
         </span>
       )}
     </div>
@@ -99,36 +99,40 @@ function Shell({ id, label, hint, error, optional, unit, children }: FieldShell 
 export const FieldError = ({ id, children }: { id: string; children: ReactNode }) => (
   <span className="field-error" id={id}>
     <IconAlert size={18} />
-    {children}
+    {sentence(children)}
   </span>
 );
+
+/** 文になっている説明には「。」を付ける（言葉だけの見出し・状態・例には付けない） */
+const PREDICATE = /(ます|です|ません|ました|でした|ください|ましょう)$/;
+export const sentence = (node: ReactNode): ReactNode => (typeof node === 'string' && PREDICATE.test(node) ? `${node}。` : node);
 
 const described = (id: string, hint?: ReactNode, error?: string) =>
   [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
 
-export function TextField({ label, hint, error, optional, unit, ...rest }: FieldShell & InputHTMLAttributes<HTMLInputElement>) {
+export function TextField({ label, hint, error, optional, unit, required, ...rest }: FieldShell & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
   return (
     <Shell id={id} label={label} hint={hint} error={error} optional={optional} unit={unit}>
-      <input id={id} className={unit ? 'input input-short' : 'input'} aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest} />
+      <input id={id} className={unit ? 'input input-short' : 'input'} aria-invalid={error ? true : undefined} aria-required={required} aria-describedby={described(id, hint, error)} {...rest} />
     </Shell>
   );
 }
 
-export function TextArea({ label, hint, error, optional, unit, ...rest }: FieldShell & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function TextArea({ label, hint, error, optional, unit, required, ...rest }: FieldShell & TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const id = useId();
   return (
     <Shell id={id} label={label} hint={hint} error={error} optional={optional} unit={unit}>
-      <textarea id={id} className="textarea" aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest} />
+      <textarea id={id} className="textarea" aria-invalid={error ? true : undefined} aria-required={required} aria-describedby={described(id, hint, error)} {...rest} />
     </Shell>
   );
 }
 
-export function Select({ label, hint, error, optional, unit, children, ...rest }: FieldShell & SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ label, hint, error, optional, unit, required, children, ...rest }: FieldShell & SelectHTMLAttributes<HTMLSelectElement>) {
   const id = useId();
   return (
     <Shell id={id} label={label} hint={hint} error={error} optional={optional} unit={unit}>
-      <select id={id} className="select" aria-invalid={error ? true : undefined} aria-describedby={described(id, hint, error)} {...rest}>
+      <select id={id} className="select" aria-invalid={error ? true : undefined} aria-required={required} aria-describedby={described(id, hint, error)} {...rest}>
         {children}
       </select>
       <PickedText />
@@ -252,12 +256,29 @@ export function Loadable<T>({
   skeleton: ReactNode;
   children: (data: T) => ReactNode;
 }) {
+  // 読み込み中と、読み込めたことを読み上げる。中身が入れ替わっても、この要素は残す
+  const waited = useRef(false);
+  if (state.kind === 'loading') waited.current = true;
+  const said = state.kind === 'loading' ? '読み込み中' : state.kind === 'ready' && waited.current ? '読み込みました' : '';
+  return (
+    <>
+      <LoadableBody state={state} reload={reload} skeleton={skeleton}>
+        {children}
+      </LoadableBody>
+      <span className="visually-hidden" role="status">
+        {said}
+      </span>
+    </>
+  );
+}
+
+function LoadableBody<T>({ state, reload, skeleton, children }: { state: LoadState<T>; reload: () => void; skeleton: ReactNode; children: (data: T) => ReactNode }) {
   if (state.kind === 'ready') {
     return (
       <>
         {state.outdated && (
           <div className="outdated" role="status">
-            <span>最新の内容を読み込めませんでした</span>
+            <span>最新の内容を読み込めませんでした。</span>
             <button type="button" className="link-btn" onClick={reload}>
               再読み込み
             </button>
@@ -269,8 +290,7 @@ export function Loadable<T>({
   }
   if (state.kind === 'error') return <LoadError message={state.message} onRetry={reload} />;
   return (
-    <div aria-busy="true" aria-live="polite">
-      <span className="visually-hidden">読み込み中</span>
+    <div aria-busy="true">
       {/* 0.3秒未満は透明にしてちらつきを防ぐ（UI-10）。場所だけは確保する */}
       <div style={{ visibility: state.kind === 'idle' ? 'hidden' : 'visible' }}>{skeleton}</div>
     </div>
@@ -284,8 +304,8 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
         <IconAlert />
       </span>
       <div className="notice-body stack-sm">
-        <p>読み込めませんでした</p>
-        {message !== '読み込めませんでした' && <p>{message}</p>}
+        <p>読み込めませんでした。</p>
+        {message !== '読み込めませんでした' && <p>{sentence(message)}</p>}
         <div>
           <Button variant="secondary" onClick={onRetry}>
             再読み込み
@@ -300,7 +320,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 export function Empty({ message, text, action }: { message: string; text?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
-      <p>{message}</p>
+      <p>{sentence(message)}</p>
       {text && <p className="empty-text">{text}</p>}
       {action}
     </div>
@@ -394,9 +414,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const { pathname } = useLocation();
   const clear = useCallback(() => setFailures((f) => (f.length ? [] : f)), []);
+  // 「閉じる」を押すとボタンが消えるので、前にいた所（なければ本文）へ戻す
+  const before = useRef<Element | null>(null);
+  const dismiss = () => {
+    clear();
+    const back = before.current instanceof HTMLElement && before.current.isConnected && before.current !== document.body ? before.current : document.getElementById('main');
+    back?.focus({ preventScroll: true });
+  };
   const show = useCallback((message: string, kind: ToastKind = 'success') => {
     const t = { id: ++seq.current, message };
     if (kind === 'error') {
+      before.current = document.activeElement;
       setFailures([t]);
       return;
     }
@@ -430,7 +458,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <div key={t.id} className="toast toast-error">
                   <IconAlert size={18} />
                   <span>{t.message}</span>
-                  <button type="button" className="link-btn" onClick={clear}>
+                  <button type="button" className="link-btn" onClick={dismiss}>
                     閉じる
                   </button>
                 </div>
@@ -454,7 +482,6 @@ export function ConfirmDialog({
   cancelLabel = '戻る',
   pending,
   confirmDisabled,
-  keep,
   onConfirm,
   onCancel,
 }: {
@@ -465,8 +492,6 @@ export function ConfirmDialog({
   cancelLabel?: string;
   pending?: boolean;
   confirmDisabled?: boolean;
-  /** 取り消しの確認。「やめておく」側を主なボタンにする */
-  keep?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -540,10 +565,10 @@ export function ConfirmDialog({
           )}
         </div>
         <div className="dialog-actions">
-          <Button variant={keep ? 'primary' : 'secondary'} onClick={close} disabled={pending}>
+          <Button variant="secondary" onClick={close} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button variant={keep ? 'secondary' : 'primary'} onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
+          <Button onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
             {confirmLabel}
           </Button>
         </div>
@@ -562,7 +587,6 @@ function LeaveDialog() {
       title="保存していない内容があります"
       confirmLabel="保存せずに進む"
       cancelLabel="入力に戻る"
-      keep
       onCancel={() => (setAsked(null), asked?.stay?.())}
       onConfirm={() => (setAsked(null), setTimeout(() => asked?.leave(), 0))}
     >
@@ -854,6 +878,18 @@ export function MailText({ children }: { children: string }) {
   );
 }
 
+/** レッスンの種類の名前。「ポピュラーピアノ（対面）60分」は、「（対面）60分」をひとまとまりで折り返す */
+export function LessonName({ children }: { children: string }) {
+  const at = children.lastIndexOf('（');
+  return at < 1 || children.length - at > 12 ? children : (
+    <>
+      {children.slice(0, at)}
+      <wbr />
+      <span className="nowrap">{children.slice(at)}</span>
+    </>
+  );
+}
+
 /** 左に見出しのマス、右に値を置く1行（.rows の中で使う） */
 export function Row({ id, title, children }: { id: string; title: ReactNode; children: ReactNode }) {
   return (
@@ -864,8 +900,7 @@ export function Row({ id, title, children }: { id: string; title: ReactNode; chi
   );
 }
 
-/** 一覧の左に置く日付のマス。今年でなければ年も出す */
-/** 今日の日付を大きく出す見出し（管理のホーム）。label は読み上げる画面の名前 */
+/** 今日の日付を大きく出す見出し（管理のホーム、講師の担当レッスン）。label は読み上げる画面の名前 */
 export function DayDate({ at, label }: { at: Date | string; label: string }) {
   const p = dateParts(at);
   return (
@@ -883,6 +918,7 @@ export function DayDate({ at, label }: { at: Date | string; label: string }) {
   );
 }
 
+/** 一覧の左に置く日付のマス。今年でなければ年も出す */
 export function DayCell({ at, as: As = 'p', month = true }: { at: Date | string; as?: 'p' | 'h2' | 'h3'; month?: boolean }) {
   const p = dateParts(at);
   return (

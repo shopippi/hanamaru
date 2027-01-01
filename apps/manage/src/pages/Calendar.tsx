@@ -4,6 +4,7 @@ import {
   Button,
   ConfirmDialog,
   DayCell,
+  LessonName,
   Loadable,
   PageHeader,
   Panel,
@@ -41,7 +42,8 @@ import { WeekGrid, teacherOpenHours } from '../week-grid.js';
 /** 取り消した予約の理由。誰が・いつ（締切の前か後か）・回数が戻ったかまで、1行で分かるように書く */
 const CANCELLED: Record<string, string> = {
   student: '本人・締切前',
-  student_late: '締切後。回数は戻していません',
+  // 締切のあとに本人が取り消したときと、教室が回数を戻さずに取り消したときの両方
+  student_late: '回数は戻していません',
   teacher: '講師の都合',
   school: '休講',
   admin: '教室で取り消し',
@@ -60,7 +62,7 @@ export function Calendar() {
   const setWeek = (day: string) => setParams({ date: day }, { replace: true });
   const [teacherId, setTeacherId] = useState('');
   // 生徒の詳細から来たときは、その生徒を選んだ状態で開く（?book= / ?series=）
-  const [forStudent, setForStudent] = useState({ id: params.get('book') ?? params.get('series') ?? '', teacherId: '', n: 0 });
+  const [forStudent, setForStudent] = useState<{ id: string; teacherId: string; date?: string; n: number }>({ id: params.get('book') ?? params.get('series') ?? '', teacherId: '', n: 0 });
   const [panel, setPanel] = useState<'none' | 'book' | 'series'>(params.get('book') ? 'book' : params.get('series') ? 'series' : 'none');
   const to = addDaysKey(week, 6);
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types'), api.get<StudentRow[]>('/students?status=active')]), []);
@@ -89,16 +91,30 @@ export function Calendar() {
     const past = week === thisWeek ? Array.from({ length: 7 }, (_, i) => addDaysKey(week, i)).filter((d) => d < today) : [];
     foldedRef.current = { key: foldKey, days: past.filter((d) => data.every((r) => dateKey(r.startsAt) !== d || r.status !== 'pending')) };
   }
-  const waiting = (data ?? []).filter((r) => r.status === 'confirmed' && r.attendance === 'scheduled' && dateKey(r.startsAt) < today).length;
+  const unmarkedRows = (data ?? []).filter((r) => r.status === 'confirmed' && r.attendance === 'scheduled' && dateKey(r.startsAt) < today);
+  const waiting = unmarkedRows.length;
   const [approveTarget, setApproveTarget] = useState<ReservationRow | null>(null);
   const top = useRef<HTMLDivElement>(null);
-  /** 取り消したあと、同じ生徒・同じ講師のまま、代理予約の欄を開く */
-  const rebook = (r: ReservationRow) => {
-    setForStudent((f) => ({ id: r.studentId!, teacherId: r.teacherId, n: f.n + 1 }));
+  const openBook = (next: { id: string; teacherId: string; date?: string }) => {
+    setForStudent((f) => ({ ...next, n: f.n + 1 }));
     setPanel('book');
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'start' }));
     focusSoon(() => top.current?.querySelector<HTMLElement>('select'));
   };
+  /** 取り消したあと、同じ生徒・同じ講師のまま、代理予約の欄を開く */
+  const rebook = (r: ReservationRow) => (setMoving(null), openBook({ id: r.studentId!, teacherId: r.teacherId }));
+  // 日時を移す: 先に新しい予約を入れ、済んだら元の予約の取り消しにつなぐ（空きがなくて、レッスンだけが消えることがないように）
+  const [moving, setMoving] = useState<{ from: ReservationRow; booked: boolean } | null>(null);
+  const askCancel = (r: ReservationRow, back: boolean) => (setRefund(back), setCancelTarget(r));
+  const booked = () => {
+    reload();
+    if (!moving) return;
+    setMoving({ ...moving, booked: true });
+    setPanel('none');
+    requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'start' }));
+  };
+  // 出欠を順に付けているとき。付けたら、次の未入力の予約を選ぶ
+  const inOrder = useRef(false);
   const pastRef = useRef<HTMLUListElement>(null);
   const openPast = () => (setShowPast(true), focusSoon(() => pastRef.current?.querySelector<HTMLElement>('a, button')));
   const folded = !showPast && foldedRef.current?.key === foldKey ? foldedRef.current.days : [];
@@ -111,6 +127,7 @@ export function Calendar() {
       toast(message);
       setRejectTarget(null);
       setApproveTarget(null);
+      if (moving?.from.id === id) setMoving(null);
       setCancelTarget(null);
       reload();
       pendings.reload();
@@ -131,7 +148,7 @@ export function Calendar() {
             {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : r.trialRequestId ? <Link to={`/trials#t-${r.trialRequestId}`}>{whoOf(r)}</Link> : whoOf(r)} {r.status === 'pending' && <Flag>仮予約</Flag>}
           </span>
           <span className="list-meta">
-            {r.teacherName}・{r.lessonTypeName}
+            {r.teacherName}・<LessonName>{r.lessonTypeName}</LessonName>
           </span>
         </span>
         <span className="res-actions">
@@ -145,9 +162,9 @@ export function Calendar() {
               </Button>
             </>
           )}
-          {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && <AttendanceToggle id={r.id} who={whoOf(r)} value={r.attendance} onDone={() => (reload(), unmarked.reload())} />}
+          {r.status === 'confirmed' && new Date(r.startsAt) < new Date() && <AttendanceToggle id={r.id} who={whoOf(r)} value={r.attendance} onDone={() => (reload(), unmarked.reload(), pickNext(r.id))} />}
           {r.status !== 'pending' && (
-            <button type="button" className="link-btn quiet" aria-label={`${nameAt(r)}の予約を取り消す`} onClick={() => (setRefund(new Date() <= new Date(r.cancelDeadline)), setCancelTarget(r))}>
+            <button type="button" className="link-btn quiet" aria-label={`${nameAt(r)}の予約を取り消す`} onClick={() => askCancel(r, new Date() <= new Date(r.cancelDeadline))}>
               取り消す
             </button>
           )}
@@ -168,12 +185,20 @@ export function Calendar() {
       </li>
   );
   const noteOf = (day: string) => (school.data?.unset.includes(day.slice(0, 7)) && school.data.days.get(day)?.closures.length === 0 ? '受付日が未設定' : dayNote(school.data?.days.get(day)));
-  const wide = useRoomy(52);
+  const wide = useRoomy(60);
   const [view, setView] = useView();
   const grid = wide && view === 'grid';
   // ホームで押した予約（?r=）は、選んだ状態で開いて、その場所まで送る
   const wanted = useRef(params.get('r'));
   const [picked, setPicked] = useState<string | null>(wanted.current);
+  const pickUnmarked = (r: ReservationRow | undefined) => {
+    if (!r) return;
+    setPicked(r.id);
+    requestAnimationFrame(() => document.querySelector('.wg-item[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }));
+  };
+  function pickNext(done: string) {
+    if (grid && inOrder.current) pickUnmarked(unmarkedRows.find((r) => r.id !== done));
+  }
   useEffect(() => {
     if (!data || !wanted.current) return;
     document.querySelector(grid ? '.wg-item[aria-pressed="true"]' : `#r-${CSS.escape(wanted.current)}`)?.scrollIntoView({ block: 'center' });
@@ -189,7 +214,7 @@ export function Calendar() {
             <Button variant="secondary" onClick={() => setPanel(panel === 'series' ? 'none' : 'series')} aria-expanded={panel === 'series'}>
               繰り返し予約する
             </Button>
-            <Button variant={panel === 'none' ? 'primary' : 'secondary'} onClick={() => setPanel(panel === 'book' ? 'none' : 'book')} aria-expanded={panel === 'book'}>
+            <Button variant={panel === 'none' ? 'primary' : 'secondary'} onClick={() => (setMoving(null), setPanel(panel === 'book' ? 'none' : 'book'))} aria-expanded={panel === 'book'}>
               代理予約する
             </Button>
           </>
@@ -199,7 +224,27 @@ export function Calendar() {
         <Loadable state={refs.state} reload={refs.reload} skeleton={<Skeleton lines={2} />}>
           {([, types, students]) => (
             <>
-              {panel === 'book' && <BookPanel key={forStudent.n} initial={forStudent.id} initialTeacher={forStudent.teacherId || teacherId} initialDate={week} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
+              {moving?.booked && (
+                <Warning title={`${whoOf(moving.from)}さんの元の予約が残っています`}>
+                  <p className="num">
+                    {fmtDate(moving.from.startsAt)}
+                    {fmtTimeRange(moving.from.startsAt, moving.from.endsAt)}
+                  </p>
+                  <div className="row">
+                    <Button onClick={() => askCancel(moving.from, true)}>元の予約を取り消す</Button>
+                    <button type="button" className="link-btn" onClick={() => setMoving(null)}>
+                      残しておく
+                    </button>
+                  </div>
+                </Warning>
+              )}
+              {panel === 'book' && moving && (
+                <p>
+                  {whoOf(moving.from)}さんの新しい日時を選んでください。元の予約（{fmtDate(moving.from.startsAt)}
+                  {fmtTime(moving.from.startsAt)}）は、そのあとで取り消します。
+                </p>
+              )}
+              {panel === 'book' && <BookPanel key={forStudent.n} initial={forStudent.id} initialTeacher={forStudent.teacherId || teacherId} initialDate={forStudent.date ?? week} types={types} students={students} onDone={booked} onCancel={() => (setMoving(null), setPanel('none'))} />}
               {panel === 'series' && <SeriesPanel initial={forStudent.id} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
             </>
           )}
@@ -253,10 +298,17 @@ export function Calendar() {
               )}
               {grid ? (
                 <>
-                  <WeekGrid days={Array.from({ length: 7 }, (_, i) => addDaysKey(week, i))} list={list} school={school.data?.days} noteOf={noteOf} open={theirs ? teacherOpenHours(theirs, refs.data![1]) : undefined} today={today} manyTeachers={!teacherId && (refs.data?.[0].length ?? 0) > 1} selected={picked} onSelect={(id) => setPicked(picked === id ? null : id)} />
+                  {waiting > 0 && (
+                    <p className="week-note">
+                      <button type="button" className="link-btn" onClick={() => ((inOrder.current = true), pickUnmarked(unmarkedRows[0]))}>
+                        {week === thisWeek ? '出欠が未入力の予約（今週）' : '出欠が未入力の予約'}
+                        {waiting}件
+                      </button>
+                    </p>
+                  )}
+                  <WeekGrid days={Array.from({ length: 7 }, (_, i) => addDaysKey(week, i))} list={list} school={school.data?.days} noteOf={noteOf} open={theirs ? teacherOpenHours(theirs, refs.data![1]) : undefined} today={today} manyTeachers={!teacherId && (refs.data?.[0].length ?? 0) > 1} selected={picked} onSelect={(id) => ((inOrder.current = false), setPicked(picked === id ? null : id))} onOpen={(day) => (setMoving(null), openBook({ id: '', teacherId: only, date: day }))} />
                   <p className="wg-legend">
-                    <span className="wg-key" aria-hidden="true" />
-                    {theirs ? `白いところは、${refs.data![0].find((t) => t.id === only)?.name ?? '講師'}の空き時間です（予約が入っている時間も含みます）。` : '白いところは、教室の受付時間です。上で講師を選ぶと、その講師の空き時間に変わります。'}
+                    {theirs ? `灰色の時間は、${refs.data![0].find((t) => t.id === only)?.name ?? '講師'}の空き時間の外です。` : '灰色の時間は、教室の受付時間の外です。上で講師を選ぶと、その講師の空き時間に変わります。'}
                   </p>
                   <div className="wg-picked" aria-live="polite">
                     {list.some((r) => r.id === picked) ? (
@@ -266,7 +318,7 @@ export function Calendar() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="muted">予約を押すと、出欠の記録や取り消しができます。</p>
+                      <p className="muted">空いているところを押すと代理予約、予約を押すと出欠の記録や取り消しができます。</p>
                     )}
                   </div>
                   {list.some((r) => r.cancelKind) && (
@@ -359,6 +411,14 @@ export function Calendar() {
       >
         {cancelTarget && (
           <div className="stack">
+            {cancelTarget.studentId && new Date(cancelTarget.startsAt) > new Date() && moving?.from.id !== cancelTarget.id && (
+              <p>
+                日時を移すだけなら、<wbr />
+                <button type="button" className="link-btn" onClick={() => (setMoving({ from: cancelTarget, booked: false }), setCancelTarget(null), openBook({ id: cancelTarget.studentId!, teacherId: cancelTarget.teacherId }))}>
+                  先に新しい日時を予約する
+                </button>
+              </p>
+            )}
             <dl className="summary">
               <div>
                 <dt>日時</dt>
@@ -373,7 +433,7 @@ export function Calendar() {
               </div>
               {cancelTarget.studentId && (
                 <div>
-                  <dt>キャンセルの締切</dt>
+                  <dt>締切</dt>
                   <dd>
                     {fmtDateTime(cancelTarget.cancelDeadline)}
                     {new Date() > new Date(cancelTarget.cancelDeadline) && '（過ぎています）'}
@@ -381,7 +441,9 @@ export function Calendar() {
                 </div>
               )}
             </dl>
-            {cancelTarget.studentId && <div className="choices">
+            {cancelTarget.studentId && <fieldset>
+              <legend className="field-label">回数の扱い</legend>
+              <div className="choices">
               <label className="choice">
                 <input type="radio" name="refund" checked={refund} onChange={() => setRefund(true)} />
                 <span>
@@ -396,21 +458,14 @@ export function Calendar() {
                   <span className="list-meta">締切を過ぎてからの連絡のとき</span>
                 </span>
               </label>
-            </div>}
+              </div>
+            </fieldset>}
             {new Date(cancelTarget.startsAt) < new Date() && <p>このレッスンの時刻は過ぎています。休んだ記録だけを残すときは、取り消さずに「欠席」を選んでください。</p>}
-            <div className="small muted stack-sm">
-              {cancelTarget.studentId ? (
-                <>
-                  <p>
-                    生徒にメールでお知らせします。メールには、
-                    {refund ? '「教室で、次のレッスンの予約を取り消しました」「回数は1回お戻ししました」' : `「次のレッスンの予約をキャンセルしました」「${new Date() > new Date(cancelTarget.cancelDeadline) ? '締切を過ぎていたため、' : ''}回数は戻りません」`}と書かれます。
-                  </p>
-                  {new Date(cancelTarget.startsAt) > new Date() && <p>日時を変更するときは、先に代理予約で新しい日時を入れてから、この予約を「回数を戻す」で取り消してください。途中で残りがマイナスになっても、取り消すと元に戻ります。生徒には、予約と取り消しのメールが1通ずつ届きます。</p>}
-                </>
-              ) : (
-                <p>申し込んだ方に「次の体験レッスンの予約を取り消しました。新しい日時は、教室からあらためてご連絡します」とメールで送ります。続けて、体験の画面で日時を決め直してください。</p>
-              )}
-            </div>
+            {cancelTarget.studentId ? (
+              <p>{refund ? '回数を1回戻します。' : '回数は戻りません。'}生徒にメールでお知らせします。</p>
+            ) : (
+              <p>申し込んだ方に、取り消したことをメールでお知らせします。続けて、体験の画面で日時を決め直してください。</p>
+            )}
           </div>
         )}
       </ConfirmDialog>

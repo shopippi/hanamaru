@@ -20,9 +20,8 @@ import {
   useLoad,
   useToast,
 } from '@hanamaru/ui';
-import { api, type ReservationRow, type StudentRow, whoOf } from '../api.js';
-import { None } from '../parts.js';
-import { type TrialRequest } from './Trials.js';
+import { api, type ReservationRow, whoOf } from '../api.js';
+import { CancelledPanel, None } from '../parts.js';
 
 // 休講（AV-04）
 
@@ -84,13 +83,6 @@ export function Closures() {
   const hit = (loaded ?? []).filter((r) => new Date(r.startsAt) > new Date()).filter((r) => form.allDay || (fmtTime(r.startsAt) < form.endTime && fmtTime(r.endsAt) > form.startTime));
   // 取り消した予約の一覧。メールのほかに電話もできるよう、閉じるまで残す
   const [done, setDone] = useState<{ date: string; rows: ReservationRow[] } | null>(null);
-  const phones = useLoad(
-    () =>
-      done
-        ? Promise.all([api.get<StudentRow[]>('/students'), api.get<TrialRequest[]>('/trial-requests')]).then(([ss, ts]) => new Map<string | null, string | null>([...ss.map((x) => [x.id, x.phone] as const), ...ts.map((x) => [x.id, x.phone] as const)]))
-        : Promise.resolve(new Map<string | null, string | null>()),
-    [done?.date],
-  );
   const create = useAction(async () => {
     try {
       const rows = hit;
@@ -125,24 +117,7 @@ export function Closures() {
       <PageHeader title="休講" description="対面もオンラインも、その時間の予約をすべて取り消し、回数を戻します。" />
       <div className="stack-lg">
         {done && (
-          <Panel title={`取り消した予約（${done.rows.length}件）`} flush onClose={() => setDone(null)}>
-            <p className="none-yet">{fmtDateKey(done.date)}の休講を、メールでお知らせしました。急ぐときは電話でもお伝えください。</p>
-            <ul className="list">
-              {done.rows.map((r) => {
-                const phone = phones.data?.get(r.studentId ?? r.trialRequestId);
-                return (
-                  <li key={r.id} className="list-row">
-                    <span className="time-cell num">{fmtTimeRange(r.startsAt, r.endsAt)}</span>
-                    <span className="list-row-main">
-                      <span className="list-title">{whoOf(r)}</span>
-                      <span className="list-meta">{r.teacherName}</span>
-                    </span>
-                    {phones.data && (phone ? <a className="nowrap" href={`tel:${phone}`}>{phone}</a> : <span className="muted">電話の登録なし</span>)}
-                  </li>
-                );
-              })}
-            </ul>
-          </Panel>
+          <CancelledPanel affected={done.rows.map((r) => ({ reservationId: r.id, startsAt: r.startsAt }))} lead={`${fmtDateKey(done.date)}の休講を、`} onClose={() => setDone(null)} />
         )}
         <Panel
           title="休講にする日"

@@ -48,7 +48,7 @@ function Editor({
   };
   return (
     <div className="stack-sm">
-      <TextArea label="レビュー" hint="レッスンの感想や、講師へのメッセージ" value={text} error={local ?? error} onChange={(e) => setText(e.target.value)} />
+      <TextArea label="レビュー" required hint="レッスンの感想や、講師へのメッセージ" value={text} error={local ?? error} onChange={(e) => setText(e.target.value)} />
       <p className="counter num">
         {text.trim().length} / {maxLength}文字
       </p>
@@ -145,6 +145,7 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
         open={confirming}
         title="このレビューを削除しますか"
         confirmLabel="削除する"
+        cancelLabel="削除しない"
         pending={remove.pending}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void remove.run()}

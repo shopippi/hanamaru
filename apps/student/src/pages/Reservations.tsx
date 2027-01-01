@@ -4,6 +4,7 @@ import {
   ConfirmDialog,
   DayCell,
   Empty,
+  LessonName,
   Loadable,
   Skeleton,
   Warning,
@@ -22,6 +23,7 @@ import {
 } from '@hanamaru/ui';
 import { api, type Home, type Reservation } from '../api.js';
 import { canBook, nextText } from '../credit-text.js';
+import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
 
 // 予約一覧・キャンセル（4.1）。キャンセルは確認画面を挟み、締切後は回数が戻らないことをはっきり書く（UI-15）
@@ -35,7 +37,8 @@ interface Preview {
 
 const CANCEL_LABEL: Record<string, string> = {
   student: 'キャンセル',
-  student_late: '締切後のキャンセル',
+  // 締切のあとに本人が取り消したときと、教室が回数を戻さずに取り消したときの両方。どちらも「1回使用」と並べて出す
+  student_late: 'キャンセル',
   teacher: '講師の都合でお休み',
   school: '休講',
   admin: '教室で取り消し',
@@ -47,7 +50,7 @@ const CANCEL_LABEL: Record<string, string> = {
 /** 過ぎた予約の結果と、回数がどうなったか。残り回数が合わないと感じたときに、ここで確かめられる */
 function pastResult(r: Reservation): [string, string] {
   const cancelled = r.status === 'cancelled';
-  const result = r.mark === 'attended' ? '受講' : cancelled ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席';
+  const result = r.mark === 'attended' ? '出席' : cancelled ? (CANCEL_LABEL[r.cancelKind ?? ''] ?? 'キャンセル') : '欠席';
   if (r.cancelKind === 'rescheduled') return [result, ''];
   return [result, r.refunded ? '回数は戻りました' : !cancelled || r.cancelKind === 'student_late' ? '1回使用' : ''];
 }
@@ -71,8 +74,8 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
             <div>
               <dt>キャンセル</dt>
               <dd>
-                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}まで</span>
-                <span className="nowrap">（回数が戻ります）</span>
+                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}までは、</span><wbr />
+                <span className="nowrap">回数が戻ります。</span>
               </dd>
             </div>
           )}
@@ -91,7 +94,7 @@ const PAGE = 20;
 
 function ListSkeleton() {
   return (
-    <div className="days" aria-hidden="true">
+    <div className="days mine" aria-hidden="true">
       {[0, 1, 2].map((i) => (
         <div key={i} className="day">
           <div className="day-cell" style={{ minHeight: 92 }} />
@@ -115,7 +118,7 @@ function PastList({ past }: { past: Reservation[] }) {
             <span className="list-row-main">
               <span className="num">{fmtDateTime(r.startsAt)}</span>
               <span className="list-meta">
-                {r.teacherName}・{r.lessonTypeName}
+                {r.teacherName}・<LessonName>{r.lessonTypeName}</LessonName>
               </span>
             </span>
             <span className="past-result">
@@ -201,7 +204,7 @@ export function Reservations() {
           const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now');
           const past = list.filter((r) => !upcoming.includes(r)).reverse();
           return (
-            <div className={past.length > 0 && upcoming.length > 0 ? 'list-cols' : 'stack-lg'}>
+            <div className={upcoming.length > 0 ? 'list-cols' : 'stack-lg'}>
               {upcoming.length === 0 ? (
                 // 入会前・休会中に予約のボタンを出すかは、予約の画面に任せる（理由はそこで出る）
                 <Empty
@@ -222,7 +225,7 @@ export function Reservations() {
                   }
                 />
               ) : (
-                <ul className="days">
+                <ul className="days mine">
                   {upcoming.map((r) => (
                     <li key={r.id} className="day">
                       <DayCell at={r.startsAt} />
@@ -233,7 +236,7 @@ export function Reservations() {
                           {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">{changed ? '変更しました' : '予約しました'}</span>}
                         </p>
                         <p className="list-meta">
-                          {r.teacherName}・{r.lessonTypeName}
+                          {r.teacherName}・<LessonName>{r.lessonTypeName}</LessonName>
                         </p>
                         {r.canCancel && (
                           <div className="reservation-actions">
@@ -259,7 +262,15 @@ export function Reservations() {
                   ))}
                 </ul>
               )}
-              {past.length > 0 && <PastList past={past} />}
+              <div className="stack-lg">
+                {upcoming.length > 0 && (
+                  <div>
+                    <p>当日のお休みや遅れは、教室にご連絡ください。</p>
+                    <Contact />
+                  </div>
+                )}
+                {past.length > 0 && <PastList past={past} />}
+              </div>
             </div>
           );
         }}
@@ -268,8 +279,7 @@ export function Reservations() {
         open={!!preview}
         title="この予約をキャンセルしますか"
         confirmLabel="予約をキャンセルする"
-        cancelLabel="キャンセルしない"
-        keep
+        cancelLabel="予約を残す"
         pending={cancel.pending}
         onCancel={() => setPreview(null)}
         onConfirm={() => preview && void cancel.run(preview.reservationId)}
@@ -293,7 +303,7 @@ export function Reservations() {
               <div>
                 <dt>日時</dt>
                 <dd className="num">
-                  <span className="nowrap">{fmtDate(preview.startsAt)}</span>
+                  <span className="nowrap">{fmtDate(preview.startsAt)}</span><wbr />
                   <span className="nowrap">{target ? fmtTimeRange(target.startsAt, target.endsAt) : fmtTime(preview.startsAt)}</span>
                 </dd>
               </div>
@@ -309,12 +319,12 @@ export function Reservations() {
                   </div>
                   <div>
                     <dt>レッスン</dt>
-                    <dd className="regular">{target.lessonTypeName}</dd>
+                    <dd className="regular"><LessonName>{target.lessonTypeName}</LessonName></dd>
                   </div>
                 </>
               )}
             </dl>
-            <p>キャンセルすると、元に戻せません。</p>
+            <p className="strong">キャンセルすると、元に戻せません。</p>
           </div>
         )}
       </ConfirmDialog>

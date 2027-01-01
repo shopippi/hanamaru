@@ -56,6 +56,7 @@ export interface Detail {
     createdAt: string;
     /** どのレッスンの分か（予約と、その取り消し） */
     lessonAt: string | null;
+    reservationId: string | null;
     /** 予約した回数が、そのあとどうなったか。取り消して回数が戻ったものは null */
     outcome: string | null;
   }[];

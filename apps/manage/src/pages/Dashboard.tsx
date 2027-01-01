@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  LessonName,
   ColumnsSkeleton,
   IconAlert,
   IconCheck,
@@ -54,6 +55,8 @@ interface Dash {
     firstUnmarkedDate: string | null;
     /** 予約を公開しているのに、受付日を決めていない月（AV-06） */
     monthWithoutHours: string | null;
+    /** 期限を過ぎた、単発の請求の未払い（PY-17） */
+    overdueCharges: number;
     creditShortages: { studentId: string; studentName: string; month: string; shortBy: number }[];
     /** システムの状態の要確認（OP-08） */
     systemAttention: number;
@@ -111,7 +114,7 @@ export function Dashboard() {
               to: `/payments?month=${overdue.map((u) => u.month).sort()[0]}&unpaid=1`,
               label: '猶予を過ぎた未払い・決済失敗',
               count: `${new Set(overdue.map((u) => u.studentId)).size}人`,
-              note: '予約が止まっています',
+              note: '予約が止まっています。',
               urgent: true,
             },
             !!d.todo.monthWithoutHours && {
@@ -119,14 +122,15 @@ export function Dashboard() {
               to: `/school-hours?month=${d.todo.monthWithoutHours}`,
               label: `${fmtMonthShort(d.todo.monthWithoutHours)}の受付日がまだ決まっていません`,
               count: '',
-              note: '決めるまで、対面の予約は受け付けません',
+              note: '決めるまで、対面の予約は受け付けません。',
               urgent: true,
             },
             d.todo.pendingApproval > 0 && { key: 'a', to: '/students?pending=1', label: '承認待ちの生徒', count: `${d.todo.pendingApproval}人` },
             d.todo.pendingReservations > 0 && { key: 'r', to: `/calendar?date=${d.todo.firstPendingDate}`, label: '仮予約', count: `${d.todo.pendingReservations}件` },
             d.todo.newTrialRequests > 0 && { key: 't', to: '/trials', label: '新しい体験の申し込み', count: `${d.todo.newTrialRequests}件` },
-            d.todo.finishedTrials > 0 && { key: 'f', to: d.todo.finishedTrials === 1 ? `/trials#t-${d.todo.finishedTrialId}` : '/trials', label: '終わった体験', count: `${d.todo.finishedTrials}件`, note: '「実施済み」にしてください' },
+            d.todo.finishedTrials > 0 && { key: 'f', to: d.todo.finishedTrials === 1 ? `/trials#t-${d.todo.finishedTrialId}` : '/trials', label: '終わった体験', count: `${d.todo.finishedTrials}件`, note: '「実施済み」にしてください。' },
             d.todo.unmarked > 0 && { key: 'm', to: `/calendar?date=${d.todo.firstUnmarkedDate}`, label: '出欠が未入力の予約', count: `${d.todo.unmarked}件` },
+            d.todo.overdueCharges > 0 && { key: 'c', to: '/charges', label: '期限を過ぎた単発の請求', count: `${d.todo.overdueCharges}人` },
             ...d.todo.creditShortages.map((s) => ({
               key: s.studentId + s.month,
               to: `/students/${s.studentId}`,
@@ -167,7 +171,7 @@ export function Dashboard() {
               ) : (
                 <p className="all-clear">
                   <IconCheck size={18} />
-                  対応が必要なことはありません
+                  対応が必要なことはありません。
                 </p>
               )}
 
@@ -205,7 +209,7 @@ export function Dashboard() {
                                   {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : r.trialRequestId ? <Link to={`/trials#t-${r.trialRequestId}`}>{r.studentName}</Link> : r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
                                 </span>
                                 <span className="list-meta">
-                                  {r.lessonTypeName}
+                                  <LessonName>{r.lessonTypeName}</LessonName>
                                   {groupBy === 'room' ? `・${r.teacherName}` : ''}
                                 </span>
                               </span>

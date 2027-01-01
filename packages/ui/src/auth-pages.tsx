@@ -373,6 +373,7 @@ export function SetPasswordPage({ api, mode, help }: { api: Api; mode: 'invite' 
         <PasswordField
           label="パスワード"
           hint="8文字以上"
+          required
           autoComplete="new-password"
           value={password}
           error={errors.password}
@@ -381,6 +382,7 @@ export function SetPasswordPage({ api, mode, help }: { api: Api; mode: 'invite' 
         <TextField
           label="パスワード（確認）"
           type="password"
+          required
           autoComplete="new-password"
           value={confirm}
           error={errors.confirm}

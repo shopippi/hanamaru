@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { payments, students } from '../src/db/schema.js';
-import { createCourse, handlePaymentEvent, prepareMonth, reconcilePayments, resendCardRequest, startCardRegistration } from '../src/domain/billing.js';
+import { billingPortal, createCourse, handlePaymentEvent, prepareMonth, reconcilePayments, resendCardRequest, startCardRegistration } from '../src/domain/billing.js';
 import { balance } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
 import { updateStudent } from '../src/domain/people.js';
-import { billingAnchor } from '../src/lib/time.js';
+import { billingAnchor, jst } from '../src/lib/time.js';
 import { setup } from './fixtures.js';
 
 // カードの登録（PY-03）: カード払いなのにカードがない在籍中の生徒は、生徒の画面からカードを登録する。
@@ -85,7 +85,31 @@ describe('PY-03 カードの登録', () => {
 
     // 管理画面から、もう一度お願いを送れる
     await resendCardRequest(f.ctx, f.admin, student.id);
-    expect(f.mail.sent.filter((m) => m.subject.includes('カードのご登録のお願い'))).toHaveLength(2);
+    const mails = f.mail.sent.filter((m) => m.subject.includes('カードのご登録のお願い'));
+    expect(mails).toHaveLength(2);
+    // お願いを送り直しただけなら、「変更しました」とは書かない
+    expect(mails[1]!.text).toContain('カードのご登録をお願いします');
+    expect(mails[1]!.text).not.toContain('変更しました');
+  });
+
+  test('PY-03 / PY-10 今月分が未払いなら、カードの登録のお願いに、予約を取り消す期限を書く。過ぎていれば書かない', async () => {
+    const f = await setup();
+    f.clock.now = jst('2026-11-02', '10:00');
+    const { student } = await f.mkStudent('花子', { autopay: false });
+    await f.db.insert(payments).values({ studentId: student.id, kind: 'monthly', method: 'card', month: '2026-11', amount: 14300, status: 'pending' });
+    await resendCardRequest(f.ctx, f.admin, student.id);
+    expect(f.mail.sent.at(-1)!.text).toMatch(/11月7日.*までにお支払いを確認できないと、2026年11月のご予約は取り消しになり/);
+    f.clock.now = jst('2026-11-09', '10:00');
+    await resendCardRequest(f.ctx, f.admin, student.id);
+    expect(f.mail.sent.at(-1)!.text).not.toContain('取り消しになり');
+  });
+
+  test('PY-07 カードの変更を終えると、変更を受け付けたことが分かる画面に戻る', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎');
+    await f.db.update(students).set({ stripeCustomerId: 'cus_x' }).where(eq(students.id, student.id));
+    await billingPortal(f.ctx, actor, student.id);
+    expect(f.gateway.portalReturns.at(-1)).toContain('card=changed');
   });
 
   test('PY-03 自動課金が始まっている生徒や、ほかの家庭の生徒はカードの登録を始められない', async () => {

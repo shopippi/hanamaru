@@ -53,29 +53,31 @@
   font-weight: 400;
   color: var(--text-muted);
 }
-/* 今日は、選べる時刻（塗った枠）と見間違えないように、下線で示す */
+/* 今日は、ほかの画面と同じ濃紺の面で示す */
 .timetable thead th.today {
   color: var(--accent);
   font-weight: 700;
 }
 .timetable thead th.today strong {
   width: fit-content;
-  min-width: 1.3em;
+  min-width: 1.7em;
   margin: 0 auto;
-  border-bottom: 2px solid var(--accent);
-  color: var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--paper);
 }
 .timetable thead th.past,
 .timetable thead th.past strong {
   color: var(--text-muted);
   font-weight: 400;
 }
-/* 空きのない日。列の先頭に短い線を置き、読み落としでないことを示す */
+/* 空きのない日。列の先頭に短く書き、読み落としでないことを示す */
 .timetable .no-slot {
+  display: inline-block;
+  font-size: clamp(11px, 0.6875rem, 20px);
+  line-height: 1.35;
+  letter-spacing: -0.04em;
   color: var(--text-muted);
-}
-.timetable .no-slot.closed {
-  font-size: max(12px, 0.75rem);
 }
 .timetable tbody td {
   height: 52px;

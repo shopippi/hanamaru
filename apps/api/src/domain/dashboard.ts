@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gte, inArray, lt, min, ne } from 'drizzle-orm';
-import { lessonTypes, payments, reservations, rooms, schoolHours, students, teachers, trialRequests } from '../db/schema.js';
+import { chargeItems, charges, lessonTypes, payments, reservations, rooms, schoolHours, students, teachers, trialRequests } from '../db/schema.js';
 import { addDays, addMonths, dateOf, DAY_MS, jst, monthOf, startOfMonth, weekdayOf, type Month } from '../lib/time.js';
 import { assertAdmin } from './access.js';
 import { creditShortages } from './booking.js';
@@ -136,7 +136,7 @@ export async function unpaidPayments(ctx: Ctx, actor: Actor) {
 export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } = {}) {
   assertAdmin(actor);
   const month = opts.month ?? monthOf(ctx.now());
-  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials, finishedTrials, cancelledToday, unmarked, noHours] =
+  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials, finishedTrials, cancelledToday, unmarked, noHours, overdueCharges] =
     await Promise.all([
       statusCounts(ctx),
       upcoming(ctx),
@@ -159,6 +159,12 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
         .where(and(eq(reservations.status, 'cancelled'), ne(reservations.cancelKind, 'rescheduled'), gte(reservations.startsAt, jst(dateOf(ctx.now()))), lt(reservations.startsAt, jst(addDays(dateOf(ctx.now()), 1))))),
       unmarkedReservations(ctx, actor, true),
       monthWithoutHours(ctx),
+      // 期限を過ぎた、単発の請求の未払い（PY-17）
+      ctx.db
+        .select({ n: count() })
+        .from(chargeItems)
+        .innerJoin(charges, eq(charges.id, chargeItems.chargeId))
+        .where(and(eq(chargeItems.paid, false), lt(charges.dueDate, dateOf(ctx.now())))),
     ]);
   return {
     studentCounts: counts,
@@ -180,6 +186,7 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
       firstUnmarkedDate: unmarked.firstDate,
       /** 教室の受付時間をまだ決めていない月（AV-06） */
       monthWithoutHours: noHours,
+      overdueCharges: overdueCharges[0]?.n ?? 0,
       creditShortages: shortages,
       // システムに要確認があること（OP-08）。中身は「システムの状態」の画面で見る
       systemAttention: await systemAttentionCount(ctx, actor),

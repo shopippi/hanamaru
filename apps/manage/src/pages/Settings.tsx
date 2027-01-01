@@ -53,7 +53,7 @@ const NOTIFY_GROUPS: [string, [string, string][]][] = [
     'お支払い',
     [
       ['payment_succeeded', 'お支払いの確認'],
-      ['payment_failed', 'お支払いの失敗'],
+      ['payment_failed', '決済失敗'],
       ['payment_link', 'コンビニ・PayPayの支払いリンク'],
       ['card_registration', 'カード登録のお願い'],
     ],

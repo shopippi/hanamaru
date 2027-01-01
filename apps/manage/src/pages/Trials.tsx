@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Button, ConfirmDialog, Empty, Loadable, MailText, PageHeader, RowsSkeleton, Select, fmtDate, fmtDateTime, fmtTime, fmtTimeRange, useAction, useLoad, useToast, focusSoon } from '@hanamaru/ui';
+import { Button, ConfirmDialog, Empty, LessonName, Loadable, MailText, PageHeader, RowsSkeleton, Select, fmtDate, fmtDateTime, fmtTime, fmtTimeRange, useAction, useLoad, useToast, focusSoon } from '@hanamaru/ui';
 import { api, type LessonType, type Teacher } from '../api.js';
 import { Flag, None, SlotPicker } from '../parts.js';
 
@@ -82,10 +82,10 @@ export function Trials() {
                       '決まった日時',
                       t.reservation && (
                         <strong className="num">
-                          <span className="nowrap">{fmtDate(t.reservation.startsAt)}</span>
+                          <span className="nowrap">{fmtDate(t.reservation.startsAt)}</span><wbr />
                           <span className="nowrap">{fmtTimeRange(t.reservation.startsAt, t.reservation.endsAt)}</span>
                           <span className="summary-note">
-                            {t.reservation.teacherName}・{t.reservation.lessonTypeName}
+                            {t.reservation.teacherName}・<LessonName>{t.reservation.lessonTypeName}</LessonName>
                           </span>
                         </strong>
                       ),

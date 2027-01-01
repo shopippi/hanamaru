@@ -2,7 +2,7 @@
 
 /* 1時間の高さは文字の大きさに合わせて伸びる */
 .week-grid {
-  --hour: 3.25rem;
+  --hour: 3.75rem;
   display: grid;
   margin-top: var(--s4);
   grid-template-columns: 3.25rem repeat(7, minmax(0, 1fr));
@@ -30,13 +30,16 @@
 .wg-day.past > h3 > strong {
   color: var(--text-muted);
 }
-.wg-day.today > h3,
-.wg-day.today > h3 > strong {
-  font-weight: 700;
-  color: var(--accent);
-}
 .wg-day.today > h3 {
-  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.wg-day.today > h3 > strong {
+  min-width: 1.7em;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--paper);
+  text-align: center;
 }
 .wg-note {
   height: 1.5rem;
@@ -65,7 +68,12 @@
 }
 .wg-open {
   inset-inline: 0;
+  border: 0;
+  border-block: 1px solid var(--field);
   background: repeating-linear-gradient(var(--rule-soft) 0 1px, var(--paper) 1px var(--hour));
+}
+.wg-open.free {
+  cursor: pointer;
 }
 .wg-axis {
   display: flex;
@@ -89,7 +97,7 @@
   min-height: 24px;
   margin-top: 1px;
   height: calc(var(--len) * var(--hour) - 2px);
-  padding: 4px 6px;
+  padding: 2px 6px;
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -97,27 +105,33 @@
   color: var(--accent);
   font: inherit;
   font-size: var(--t-xs);
-  line-height: 1.4;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
   scroll-margin-block: 72px 110px;
 }
+/* 名前は2行まで。1時間のマスに、時刻と2行が収まる行の高さにする */
 .wg-item strong {
+  flex: none;
+  display: -webkit-box;
+  overflow: hidden;
   font-size: var(--t-sm);
+  line-height: 1.25;
   color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .wg-line {
+  flex: none;
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.wg-item > em,
-.wg-sub {
-  display: block;
+.wg-line > em {
   font-style: normal;
-  color: var(--ink);
-  word-break: keep-all;
 }
 .wg-sub {
   color: var(--text-muted);
@@ -127,7 +141,34 @@
   display: none;
 }
 .wg-item.short {
+  flex-direction: row;
+  gap: 4px;
   padding-block: 1px;
+}
+.wg-item.short strong {
+  -webkit-line-clamp: 1;
+}
+/* 出席を付けた予約は引っ込め、出欠がまだのものを目立たせる */
+.wg-item.done {
+  background: var(--wash);
+  color: var(--text-muted);
+}
+.wg-item.done strong {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.wg-item.unmarked {
+  border-color: var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+.wg-item.unmarked em {
+  font-weight: 700;
+}
+.wg-item.absent {
+  border-color: var(--rule);
+  background: var(--paper);
+  color: var(--text-muted);
 }
 .wg-item.pending {
   border: 1px dashed var(--accent);
@@ -160,21 +201,10 @@
   bottom: 0;
   border-bottom: 1px solid var(--rule);
 }
-/* 白いところの意味 */
 .wg-legend {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s2);
   padding-top: var(--s2);
   font-size: var(--t-sm);
   color: var(--text-muted);
-}
-.wg-key {
-  flex: none;
-  width: 0.875em;
-  height: 0.875em;
-  border: 1px solid var(--field);
-  background: var(--paper);
 }
 .wg-picked > .muted {
   padding: var(--s1) 0;

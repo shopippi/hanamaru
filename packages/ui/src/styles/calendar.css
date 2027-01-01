@@ -7,11 +7,13 @@
 .cal-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--s3);
+  gap: 0 var(--s3);
   min-height: 60px;
 }
 .cal-title {
+  min-width: 0;
   font-size: var(--t-md);
   font-variant-numeric: tabular-nums;
 }
@@ -133,7 +135,7 @@
     background: var(--cell);
   }
 }
-@container cal (min-width: 620px) {
+@container cal (min-width: 38.75rem) {
   .cal-full {
     display: inline;
   }
@@ -159,7 +161,7 @@
   gap: var(--s6);
   align-items: start;
 }
-@container cal-area (min-width: 860px) {
+@container cal-area (min-width: 54rem) {
   .cal-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
   }
@@ -273,6 +275,18 @@
 }
 /* 置いた場所が狭いとき: 時刻と「削除する」で1段、種類で1段。どの行も同じ2段にする */
 @container place (max-width: 34rem) {
+  .rule-row + .rule-row,
+  .window-row + .window-row {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--rule-soft);
+  }
+  .rule-read li {
+    display: block;
+  }
+  .rule-read li > * {
+    display: block;
+  }
   .rule-row > .time-pair,
   .window-row > .time-pair {
     flex: 1 1 60%;
@@ -293,7 +307,15 @@
     order: 3;
   }
 }
-/* 開始〜終了は途中で折り返さない */
+/* 幅があれば、開始〜終了は途中で折り返さない */
+@container place (min-width: 34rem) {
+  .rule-row > .time-pair,
+  .window-row > .time-pair {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    min-width: 15em;
+  }
+}
 .time-pair {
   display: inline-flex;
   flex-wrap: wrap;

@@ -149,6 +149,30 @@ export async function layoutIssues(page: Page): Promise<string[]> {
           if (ox > 2 && oy > 2) issues.push(`重なっている ${label(ka)} と ${label(kb)}`);
         }
     }
+    // 重なり（親の違う、ボタン・リンク・見出し・入力欄どうし）。貼り付く帯と、重ねて出す部品は除く
+    const open = document.querySelector('dialog[open]');
+    const marks = [...(open ?? document).querySelectorAll('button,a[href],h1,h2,h3,select,input,summary')].filter((e) => {
+      if (!visible(e) || e.closest('.appbar,.tabbar,.sidebar,.save-bar,.toast,.toasts,.cal,' + scroller) || e.matches('input[type=radio],input[type=checkbox],input[type=file]')) return false;
+      for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) if (['absolute', 'fixed', 'sticky'].includes(getComputedStyle(p).position)) return !!open;
+      return true;
+    });
+    // 途中で折り返すリンクは、行ごとの四角で比べる。送って見る枠の中で、いま隠れている分は数えない
+    const boxes = marks.map((e) => {
+      const rects = getComputedStyle(e).display === 'inline' ? [...e.getClientRects()].map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })) : [seen(e)];
+      for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (getComputedStyle(p).overflowY === 'visible') continue;
+        const c = p.getBoundingClientRect();
+        for (const r of rects) (r.top = Math.max(r.top, c.top)), (r.bottom = Math.min(r.bottom, c.bottom));
+      }
+      return rects;
+    });
+    for (let i = 0; i < marks.length; i++)
+      for (let j = i + 1; j < marks.length; j++) {
+        const a = marks[i]!;
+        const b = marks[j]!;
+        if (a.contains(b) || b.contains(a)) continue;
+        if (boxes[i]!.some((x) => boxes[j]!.some((y) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 3 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 3))) issues.push(`押せる所が重なっている ${label(a)} と ${label(b)}`);
+      }
     // 押せる所は縦横44px以上（UI-04）。カレンダーのマスは7列で幅が決まるので除く
     for (const e of document.querySelectorAll('button,.btn,.choice,.tabbar a,select,input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden])')) {
       if (!visible(e) || e.closest('.cal')) continue;

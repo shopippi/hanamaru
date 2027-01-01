@@ -198,7 +198,7 @@ describe('PY-06 / PY-14 / SR-01 生徒の編集と現金の入金', () => {
     await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' });
     expect(f.gateway.voided).toEqual(['in_nov']);
     await handlePaymentEvent(f.ctx, invoice(subId, '2026-11', 'in_nov'));
-    const alert = f.mail.sent.find((m) => m.subject.includes('入金済みの月にカードの課金'));
+    const alert = f.mail.sent.find((m) => m.subject.includes('入金済みの月にカードの引き落とし'));
     expect(alert?.to).toBe('matsuda@example.test');
     expect(await balance(f.db, student.id, '2026-11')).toBe(4);
   });

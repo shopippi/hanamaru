@@ -32,7 +32,7 @@ import {
   type AvRule,
 } from '@hanamaru/ui';
 import { api, type LessonType, type Teacher } from '../api.js';
-import { Flag, backTo } from '../parts.js';
+import { CancelledPanel, Flag, backTo } from '../parts.js';
 
 // 講師の管理と、講師の空き時間（AV-01: 講師本人と管理者が設定する）
 
@@ -92,8 +92,8 @@ export function Teachers() {
           >
             <div className="stack">
               <div className="grid-form">
-                <TextField label="名前" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-                <TextField label="メールアドレス" type="email" inputMode="email" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <TextField label="名前" required value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <TextField label="メールアドレス" required type="email" inputMode="email" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <p className="muted">続けて、プロフィールと空き時間を入れます。</p>
               {error && <Warning live title={error} />}
@@ -145,6 +145,9 @@ export function Teachers() {
 export function TeacherAvailability() {
   const { id } = useParams();
   const { state, reload } = useLoad(() => Promise.all([api.get<LessonType[]>('/lesson-types'), api.get<Teacher[]>('/teachers')]), []);
+  // 取り消した予約の一覧。電話でも伝えられるよう、閉じるまで残す
+  const [gone, setGone] = useState<AvResult['affected'] | null>(null);
+  const keep = (result: Promise<AvResult>) => result.then((r) => (r.applied && r.affected.length > 0 && setGone(r.affected), r));
   return (
     <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
       {([types, teachers]) => (
@@ -155,18 +158,21 @@ export function TeacherAvailability() {
             back={backTo('/teachers', '講師の一覧')}
           />
           <div className="stack-lg">
+            {gone && <CancelledPanel affected={gone} lead="講師の都合でお休みになったことを、" onClose={() => setGone(null)} />}
             <AvailabilityEditor
               allowTrial
               lessonTypes={types}
               load={() => api.get<{ rules: AvRule[]; exceptions: AvException[] }>(`/teachers/${id}/availability`)}
               save={(change: AvChange, confirm: boolean) =>
-                api.post<AvResult>(`/teachers/${id}/availability`, {
-                  change,
-                  confirm,
-                })
+                keep(
+                  api.post<AvResult>(`/teachers/${id}/availability`, {
+                    change,
+                    confirm,
+                  }),
+                )
               }
               loadCalendar={(month) => api.get<AvCalendar>(`/teachers/${id}/availability/calendar?month=${month}`)}
-              saveDay={(input: AvDayInput, confirm: boolean) => api.put<AvResult>(`/teachers/${id}/availability/days`, { ...input, confirm })}
+              saveDay={(input: AvDayInput, confirm: boolean) => keep(api.put<AvResult>(`/teachers/${id}/availability/days`, { ...input, confirm }))}
             />
           </div>
         </div>

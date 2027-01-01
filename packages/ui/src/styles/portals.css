@@ -464,6 +464,8 @@
 }
 .contact a {
   display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-height: var(--tap);
   padding-block: 9px;
 }
@@ -556,7 +558,7 @@ html.large-text .pick-bar {
 .pick-target {
   scroll-margin-top: 72px;
 }
-@container cal-area (min-width: 860px) {
+@container cal-area (min-width: 54rem) {
   .pick-bar {
     display: none;
   }

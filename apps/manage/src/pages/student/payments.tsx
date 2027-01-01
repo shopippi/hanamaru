@@ -148,7 +148,7 @@ export function PaymentsSection({ d, packages, open, setOpen, onChanged }: { d: 
             : kind === 'monthly' && alreadyPaid
               ? `${fmtMonth(month)}分は入金済みです。`
               : byCard
-                ? `${fmtMonthShort(month)}分は、${fmtMonthShort(month)}1日にカードから引き落とします。現金で受け取るときは、先に「基本情報」で支払い方法を現金に変えてください。`
+                ? `${fmtMonthShort(month)}分は、${fmtMonthShort(month)}1日にカードから引き落とします。現金で受け取るときは、先に「基本情報」の支払い方法を現金に変えてください。`
                 : kind === 'monthly' && amount === null
                   ? '月額コースが決まっていません。先に「基本情報」でコースを選んでください。'
                   : undefined

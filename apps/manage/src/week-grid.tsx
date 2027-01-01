@@ -50,6 +50,7 @@ export function WeekGrid({
   manyTeachers,
   selected,
   onSelect,
+  onOpen,
 }: {
   days: string[];
   /** 取り消した予約も含む。表には、入っている予約だけを置く */
@@ -63,6 +64,8 @@ export function WeekGrid({
   manyTeachers: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
+  /** 空いているところを押したとき（マウスの近道。同じことは「代理予約する」からもできる） */
+  onOpen: (day: string) => void;
 }) {
   const live = list.filter((r) => !r.cancelKind);
   const openOf = (d: string) => (openHours ? (openHours.get(d) ?? []) : (school?.get(d)?.windows ?? []));
@@ -88,7 +91,7 @@ export function WeekGrid({
         const rs = live.filter((r) => dateKey(r.startsAt) === day);
         const note = noteOf(day);
         return (
-          <section key={day} className={['wg-day', day === today ? 'today' : day < today ? 'past' : ''].join(' ').trim()} aria-label={`${fmtDate(`${day}T12:00:00+09:00`)}${note ? ` ${note}` : ''} 予約${rs.length}件`}>
+          <section key={day} className={['wg-day', day === today ? 'today' : day < today ? 'past' : ''].join(' ').trim()} aria-label={`${fmtDate(`${day}T12:00:00+09:00`)}${note ? ` ${note}` : ''}${open.length ? ` ${openHours ? '空き時間' : '受付時間'} ${open.map((w) => `${w.startTime}〜${w.endTime}`).join('、')}` : ''} 予約${rs.length}件`}>
             <h3 aria-hidden="true">
               <strong className="num">{Number(day.slice(8))}</strong>
               {WEEKDAY_LABELS[weekdayOfKey(day)]}
@@ -98,18 +101,19 @@ export function WeekGrid({
             </p>
             <div className="wg-body">
               {open.map((w) => (
-                <span key={w.startTime} className="wg-open" style={place(minutes(w.startTime), minutes(w.endTime))} />
+                <span key={w.startTime} className={day < today ? 'wg-open' : 'wg-open free'} style={place(minutes(w.startTime), minutes(w.endTime))} onClick={day < today ? undefined : () => onOpen(day)} />
               ))}
               {lanes(rs).map(({ r, lane, of }) => {
                 const start = minutes(fmtTime(r.startsAt));
                 const length = (new Date(r.endsAt).getTime() - new Date(r.startsAt).getTime()) / 60_000;
-                const state =
-                  r.status === 'pending' ? '仮予約' : r.attendance === 'no_show' ? '欠席' : new Date(r.startsAt) < new Date() && r.attendance === 'scheduled' ? '出欠が未入力' : '';
+                const late = r.status !== 'pending' && new Date(r.startsAt) < new Date() && r.attendance === 'scheduled';
+                const state = r.status === 'pending' ? '仮予約' : r.attendance === 'no_show' ? '欠席' : late ? '出欠が未入力' : r.attendance === 'attended' ? '出席' : '';
+                const look = r.status === 'pending' ? 'pending' : r.attendance === 'no_show' ? 'absent' : late ? 'unmarked' : r.attendance === 'attended' ? 'done' : '';
                 return (
                   <button
                     key={r.id}
                     type="button"
-                    className={['wg-item', r.status === 'pending' ? 'pending' : '', length < 45 ? 'short' : '', of > 1 ? 'narrow' : ''].join(' ').trim()}
+                    className={['wg-item', look, length < 45 ? 'short' : '', of > 1 ? 'narrow' : ''].join(' ').trim()}
                     style={{ ...place(start, start + length), '--lane': lane, '--of': of } as CSSProperties}
                     aria-pressed={selected === r.id}
                     aria-label={`${fmtTimeRange(r.startsAt, r.endsAt)} ${whoOf(r)} ${r.teacherName}・${r.lessonTypeName}${state ? `（${state}）` : ''}`}
@@ -117,9 +121,9 @@ export function WeekGrid({
                     onClick={(e) => (onSelect(r.id), e.currentTarget.scrollIntoView({ block: 'nearest' }))}
                   >
                     <span className="wg-line">
-                      <span className="num">{fmtTime(r.startsAt)}</span> <strong>{whoOf(r)}</strong>
+                      <span className="num">{fmtTime(r.startsAt)}</span> {length >= 45 && (state ? <em>{late ? '未入力' : state}</em> : manyTeachers && <span className="wg-sub">{r.teacherName}</span>)}
                     </span>
-                    {state ? <em>{state}</em> : manyTeachers && <span className="wg-sub">{r.teacherName}</span>}
+                    <strong>{whoOf(r)}</strong>
                   </button>
                 );
               })}

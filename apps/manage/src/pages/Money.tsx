@@ -55,10 +55,14 @@ function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
   if (open.length === 0) return <span className="num">全員（{paid}件）入金済みです。合計 {fmtYen(rows.reduce((n, r) => n + r.amount, 0))}</span>;
   return (
     <>
-      <strong className="num">
-        未払い・決済失敗 {open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}
+      <strong className="total num">
+        未払い・決済失敗 <span className="nowrap">{open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}</span>
       </strong>
-      {paid > 0 && <span className="num">入金済み {paid}件・{fmtYen(rows.filter((r) => r.status === 'succeeded').reduce((n, r) => n + r.amount, 0))}</span>}
+      {paid > 0 && (
+        <span className="total num">
+          入金済み <span className="nowrap">{paid}件・{fmtYen(rows.filter((r) => r.status === 'succeeded').reduce((n, r) => n + r.amount, 0))}</span>
+        </span>
+      )}
     </>
   );
 }
@@ -100,6 +104,8 @@ export function Payments() {
   });
   // 同じ金額の未払いがほかにもあるときは、生徒を取り違えやすい
   const same = target ? (data ?? []).filter((r) => r.status !== 'succeeded' && r.amount === target.amount && r.studentId !== target.studentId).map((r) => `${r.studentName}さん`) : [];
+  // 決済失敗のメールを止めているか（設定）
+  const mails = useLoad(() => api.get<{ notifications: Record<string, boolean> }>('/settings'), []);
   const [from, setFrom] = useState(`${thisMonth}-01`);
   const [to, setTo] = useState(dateKey(new Date()));
   return (
@@ -126,7 +132,7 @@ export function Payments() {
         {due.n > 0 && (
           <p className="other-months">
             <Link to="/charges">
-              単発の請求の未払い {due.n}件・{fmtYen(due.yen)}
+              単発の請求の未払い{'\u00a0'}<span className="nowrap">{due.n}件・{fmtYen(due.yen)}</span>
             </Link>
           </p>
         )}
@@ -175,6 +181,10 @@ export function Payments() {
                         ) : (
                           <>
                             <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
+                            {/* カードの失敗は、生徒に何を伝えてあるかを書く。同じことを電話で言い直さなくてよいように */}
+                            {p.status === 'failed' && p.method === 'card' && mails.data && (
+                              <span className="list-meta">{mails.data.notifications.payment_failed === false ? 'メールは送っていません。電話でお伝えください。' : 'お支払いのお願いをメールで送りました。'}</span>
+                            )}
                             {/* 連絡しないと進まない行だけ、電話を出す */}
                             {(p.status === 'failed' || p.graceDaysLeft === 0) && p.phone && (
                               <span className="list-meta">
@@ -263,6 +273,7 @@ export function Charges() {
                             {c.paid === c.total ? `${c.total}人全員が入金済み` : `${c.total}人中${c.paid}人が入金済み`}
                           </span>
                           {c.dueDate && <span className="unit">期限 {fmtDateKey(c.dueDate)}</span>}
+                          {c.dueDate && c.dueDate < dateKey(new Date()) && c.paid < c.total && <Flag>期限切れ {c.total - c.paid}人</Flag>}
                         </span>
                       </span>
                       <span className="num">1人 <strong>{fmtYen(c.amount)}</strong>（税込）</span>
@@ -361,8 +372,8 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
     >
       <div className="stack">
       <div className="grid-form">
-      <TextField label="請求の名前" hint="例: 発表会参加費" value={title} onChange={(e) => setTitle(e.target.value)} />
-      <TextField label="1人あたりの金額（税込）" unit="円" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+      <TextField label="請求の名前" required hint="例: 発表会参加費" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <TextField label="1人あたりの金額（税込）" required unit="円" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
       <div className="field-date">
         <TextField label="期限" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
       </div>
@@ -410,7 +421,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
         </dl>
         <div className="stack-sm">
           <p>{(students.data ?? []).filter((s) => ids.includes(s.id)).map((s) => `${s.name}さん`).join('、')}に請求します。</p>
-          <p>作ったあとで、金額や生徒は変更できません。間違えたときは、正しい請求を作り直し、間違えたほうは生徒に「お支払い不要」とお伝えください。</p>
+          <p>作ったあとは直せず、消すこともできません。間違えると、入金の画面に未払いとして残り続けます。名前・金額・人数を確かめてください。</p>
           <p>生徒にメールは送らないので、別にお知らせください。</p>
         </div>
       </ConfirmDialog>

@@ -92,6 +92,12 @@ const SCREENS: Screen[] = [
     if (await p.locator('.wg-item').count()) await p.locator('.wg-item').last().click();
     await click('button', '取り消す')(p);
   }],
+  ['管理 日時を移す', MANAGE, '/calendar?date=2027-01-25', 'admin', async (p) => {
+    await p.locator('.wg-item, .res-row').first().waitFor();
+    if (await p.locator('.wg-item').count()) await p.locator('.wg-item').first().click();
+    await click('button', '取り消す')(p);
+    await p.getByRole('dialog').getByRole('button', { name: '先に新しい日時を予約する' }).click();
+  }],
   ['管理 生徒', MANAGE, '/students', 'admin'],
   ['管理 生徒の登録', MANAGE, '/students', 'admin', async (p) => (await click('button', '生徒を登録')(p), await click('button', /^登録して招待/)(p))],
   ['管理 CSV', MANAGE, '/students', 'admin', click('button', 'CSVで登録')],

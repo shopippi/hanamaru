@@ -40,10 +40,10 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
   }
   if (target === 'withdrawn' || target === 'suspended') {
     return [
-      `${STUDENT_STATUS_LABEL[target]!.replace(/中$/, '')}は${next}からです。今月末までは予約できます。返金はしません。`,
-      `${next}から月謝を止めます。${target === 'withdrawn' ? 'この生徒の画面は使えなくなります。' : '休会中は予約できません。'}`,
-      ...(left > 0 ? [`今月の残り${left}回は、${fmtMonthShort(thisMonth)}末を過ぎると使えなくなります。`] : []),
-      d.laterReservations > 0 ? `${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。` : `${next}以降の予約は入っていません。`,
+      target === 'withdrawn' ? `${next}に退会となり、月謝も止まります。この生徒の画面は使えなくなります。` : `${next}から休会になり、月謝も止まります。`,
+      `${fmtMonthShort(thisMonth)}末までは予約できます。${left > 0 ? `残りの${left}回は、${fmtMonthShort(shiftMonthKey(thisMonth, 1))}には使えません。` : ''}`,
+      'お支払い済みの月謝は返金しません。',
+      ...(d.laterReservations > 0 ? [`${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。`] : []),
     ];
   }
   if (target === 'active' && d.status === 'suspended') return ['今日から予約できる状態に戻ります。', `月謝は${next}から再開します。今月分の回数は付かないので、必要なら「回数を調整する」で足してください。`];
@@ -91,7 +91,7 @@ function StatusControl({ d, onChanged }: { d: Detail; onChanged: () => void }) {
       >
         <div className="stack">
           {!undo && (
-            <Select label="新しい状態" hint={d.autopay ? 'カードの自動引き落としが続いています。止めるときは、休会か退会を選んでください。' : undefined} value={target} onChange={(e) => setTarget(e.target.value as StudentStatus | '')}>
+            <Select label="新しい状態" hint={d.autopay && !target ? 'カードの自動引き落としが続いています。止めるときは、休会か退会を選んでください。' : undefined} value={target} onChange={(e) => setTarget(e.target.value as StudentStatus | '')}>
               <option value="">選んでください（今は{STUDENT_STATUS_LABEL[d.status]}）</option>
               {(['active', 'suspended', 'withdrawn', 'enrolling', 'trial'] as const)
                 .filter((s) => s !== d.status && !(d.autopay && (s === 'enrolling' || s === 'trial')))
@@ -135,7 +135,7 @@ function LoginMail({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   return (
     <>
       {d.accountEmail && <MailText>{d.accountEmail}</MailText>}
-      {d.invitePending && <span className="list-meta">招待を送りましたが、まだパスワードが決まっていません</span>}
+      {d.invitePending && <span className="list-meta">招待を送りましたが、まだパスワードが決まっていません。</span>}
       <span className="row fact-actions">
         {d.invitePending && (
           <button type="button" className="link-btn" onClick={() => setOpen('resend')}>
@@ -154,7 +154,7 @@ function LoginMail({ d, onChanged }: { d: Detail; onChanged: () => void }) {
         </div>
       </ConfirmDialog>
       <ConfirmDialog open={open === 'resend'} title="招待を送り直しますか" confirmLabel="招待を送り直す" pending={save.pending} onCancel={() => setOpen(null)} onConfirm={() => d.accountEmail && void save.run(d.accountEmail)}>
-        <p>{d.accountEmail}に送ります。前に送った招待のリンクは使えなくなります。</p>
+        <p>{d.accountEmail && <MailText>{d.accountEmail}</MailText>}に送ります。前に送った招待のリンクは使えなくなります。</p>
       </ConfirmDialog>
     </>
   );

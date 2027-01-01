@@ -308,6 +308,30 @@ test('RS-05 管理者が取り消した予約は、その日に細い行で残�
   await a.context().close();
 });
 
+test('RS-05 管理者が日時を移すときは、先に新しい予約を入れ、そのあと元の予約の取り消しにつなぐ', async ({ browser }) => {
+  const a = await adminPage(browser);
+  await adminNav(a, '予約');
+  const item = a.getByRole('button', { name: new RegExp(`^18:00〜19:00 ${NAME}`) });
+  await expect(async () => {
+    if (!(await item.count())) await a.getByRole('button', { name: '次の週' }).click();
+    await expect(item.first()).toBeVisible({ timeout: 1500 });
+  }).toPass();
+  await item.first().click();
+  await a.locator('.wg-picked').getByRole('button', { name: /取り消す/ }).click();
+  await a.getByRole('dialog').getByRole('button', { name: '先に新しい日時を予約する' }).click();
+  await expect(a.getByText(`${NAME}さんの新しい日時を選んでください`)).toBeVisible();
+  await expect(a.getByLabel('生徒', { exact: true }).locator('option:checked')).toContainText(NAME);
+  await a.locator('.slot:enabled').first().click();
+  await a.getByRole('button', { name: /^予約する|予約を確定する/ }).last().click();
+  // 予約が済んだら、残っている元の予約を、回数を戻して取り消せる
+  await expect(a.getByText(`${NAME}さんの元の予約が残っています`)).toBeVisible();
+  await a.getByRole('button', { name: '元の予約を取り消す' }).click();
+  await expect(a.getByRole('dialog').getByRole('radio', { name: /回数を戻す/ })).toBeChecked();
+  await a.getByRole('dialog').getByRole('button', { name: '取り消す', exact: true }).click();
+  await expect(a.getByText(`${NAME}さんの元の予約が残っています`)).toBeHidden();
+  await a.context().close();
+});
+
 test('SR-04 / SR-05 講師がレッスン記録を書くと、管理者と担当講師は見られ、生徒には出ない', async ({ browser }) => {
   // 記録は、始まったレッスンにだけ書ける。いちばん近い予約が終わった10分後に、サーバーと端末の時計を合わせる
   const student = await studentPage(browser);

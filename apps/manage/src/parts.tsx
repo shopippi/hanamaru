@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, RowsSkeleton, Segmented, Select, Stepper, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDateKey, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useToast } from '@hanamaru/ui';
-import { api, type LessonType, type Slot } from './api.js';
+import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, Panel, RowsSkeleton, Segmented, Select, Skeleton, Stepper, sentence, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDateKey, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useToast } from '@hanamaru/ui';
+import { api, whoOf, type LessonType, type ReservationRow, type Slot } from './api.js';
 
 // 管理の画面だけで使う小さな部品
 
@@ -44,6 +44,49 @@ export function AttendanceToggle({ id, who, value, onDone }: { id: string; who: 
   return <Segmented label={`${who}の出欠`} value={value} disabled={mark.pending} options={[['attended', '出席'], ['no_show', '欠席']]} onChange={(v) => v !== value && void mark.run(v)} />;
 }
 
+/** 教室や講師の都合で取り消した予約と、電話番号。メールのほかに電話でも伝えられるよう、閉じるまで残す（AV-02、AV-04、AV-06） */
+export function CancelledPanel({ affected, lead, onClose }: { affected: { reservationId: string; startsAt: string }[]; /** 何をしたか（「2月3日（水）の休講を」など） */ lead: string; onClose: () => void }) {
+  const ids = affected.map((a) => a.reservationId);
+  const days = affected.map((a) => dateKey(a.startsAt)).sort();
+  const { state, reload } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${days[0]}&to=${days.at(-1)}&cancelled=1`).then((rs) => rs.filter((r) => ids.includes(r.id))), [ids.join()]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'center' });
+    box.current?.focus({ preventScroll: true });
+  }, [ids.join()]);
+  return (
+    <div ref={box} tabIndex={-1}>
+      <Panel title={`取り消した予約（${affected.length}件）`} flush onClose={onClose}>
+        <p className="none-yet">{lead}メールでお知らせしました。急ぐときは電話でもお伝えください。</p>
+        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={2} />}>
+          {(rs) => (
+            <ul className="list">
+              {rs.map((r) => (
+                <li key={r.id} className="list-row">
+                  <span className="list-row-main">
+                    <span className="list-title">{whoOf(r)}</span>
+                    <span className="list-meta num">
+                      {fmtDate(r.startsAt)}
+                      {fmtTimeRange(r.startsAt, r.endsAt)}
+                    </span>
+                  </span>
+                  {r.phone ? (
+                    <a className="nowrap tel" href={`tel:${r.phone}`}>
+                      {r.phone}
+                    </a>
+                  ) : (
+                    <span className="muted">電話の登録なし</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Loadable>
+      </Panel>
+    </div>
+  );
+}
+
 /** 1つ上の一覧へ戻るリンク（PageHeader の back に渡す） */
 export const backTo = (to: string, label: string): NonNullable<Parameters<typeof PageHeader>[0]['back']> => ({
   to,
@@ -56,7 +99,7 @@ export const backTo = (to: string, label: string): NonNullable<Parameters<typeof
 });
 
 /** 表や一覧の代わりに出す、1行だけの「ありません」。パネルの中で使う */
-export const None = ({ children }: { children: ReactNode }) => <p className="none-yet">{children}</p>;
+export const None = ({ children }: { children: ReactNode }) => <p className="none-yet">{sentence(children)}</p>;
 
 /** 人が気づくべき状態の札。ふつうの状態（在籍中・入金済みなど）は文字だけにする */
 export const Flag = ({ children }: { children: ReactNode }) => <span className="badge-strong">{children}</span>;
@@ -226,7 +269,7 @@ export function CashDialog({
                 </div>
               </dl>
               {note && <p>{note}</p>}
-              {card && <Warning title="カード払いの生徒です">お支払いのお願いはメールで送っています。カードで支払われると自動で入金済みになるので、現金を受け取ったときだけ記録してください。</Warning>}
+              {card && <Warning title="カード払いの生徒です">カードで支払われると、自動で入金済みになります。現金を受け取ったときだけ記録してください。</Warning>}
               <ul className="effects">
                 {effect.map((e) => (
                   <li key={e}>{e}</li>
@@ -399,7 +442,7 @@ export function SlotPicker({
               <div>
                 <dt>日時</dt>
                 <dd className="num">
-                  <span className="nowrap">{fmtDate(pick.startsAt)}</span>
+                  <span className="nowrap">{fmtDate(pick.startsAt)}</span><wbr />
                   <span className="nowrap">{fmtTimeRange(pick.startsAt, pick.endsAt)}</span>
                 </dd>
               </div>

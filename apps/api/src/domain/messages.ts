@@ -80,11 +80,12 @@ export const messages = {
 /** 回数の履歴に残す、取り消しの理由 */
 export const CANCEL_REASON_LABEL: Record<string, string> = {
   student: '生徒のキャンセル',
-  student_late: '締切後のキャンセル',
+  // 締切のあとに本人が取り消したときと、教室が回数を戻さずに取り消したときの両方
+  student_late: '回数を戻さない取り消し',
   teacher: '講師の都合',
   school: '教室の都合・休講',
   admin: '教室での取り消し',
-  rejected: '仮予約を断ったため',
+  rejected: '仮予約の却下',
   unpaid: 'お支払いを確認できなかったため',
   rescheduled: '日時の変更',
 };

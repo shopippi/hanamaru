@@ -3,7 +3,7 @@ import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, PickedText, R
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
 import { focusNextRow, focusSoon, discard, useAction, useLoad, useUnsaved } from './hooks.js';
-import { CalLine, CalTimes, mergeRanges, MonthCalendar } from './month-calendar.js';
+import { CalLine, CalKey, CalTimes, mergeRanges, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
 // 「カレンダー」で日ごとに決め、「毎週の基本」で毎週同じ時間を決める。日ごとに決めた日は毎週の基本を使わない
@@ -459,8 +459,8 @@ function CalendarEditor({
               />
               {/* 略して書いているスマホでだけ、読み方を説明する */}
               <p className="cal-legend">
-                {cal.days.some((x) => x.windows.length > 0) && <span className="cal-short">マスの時刻は、空いている時間です</span>}
-                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">「件」は予約の数です</span>}
+                <CalKey days={cal.days.map((x) => x.windows)}>空き時間</CalKey>
+                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">1件　予約の数</span>}
               </p>
             </div>
             <div ref={panel} className="pick-target">
@@ -494,7 +494,7 @@ function CalendarEditor({
                   {day.closures.length > 0 && <p className="small secondary">休講: {day.closures.map((c) => (c.startTime ? `${c.startTime}〜${c.endTime}` : '終日')).join('、')}</p>}
                   <p>
                     {day.overridden ? 'この日だけの時間を使っています' : '「毎週の基本」の時間を使っています'}
-                    {day.reservations > 0 && `（予約${day.reservations}件）`}
+                    {day.reservations > 0 && `（予約${day.reservations}件）`}。
                   </p>
                   <DayWindowRows windows={draft} onChange={setDraft} types={types} allowTrial={allowTrial} />
                   {draft.length === 0 && <p className="small secondary">時間帯がないまま保存すると、この日は空いていない日になります。</p>}

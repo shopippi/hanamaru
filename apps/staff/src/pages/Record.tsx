@@ -93,7 +93,7 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
           {last.progress && <p className="small">進み具合: {last.progress}</p>}
         </section>
       )}
-      <TextArea label="レッスンの内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
+      <TextArea label="レッスンの内容" required value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
       <TextArea label="進み具合" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
       {error && <Warning live title={error} />}
       <Button type="submit" block pending={save.pending} disabled={!changed}>

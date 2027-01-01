@@ -588,7 +588,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           if (found.sameInvoice && p.method !== 'cash') return { status: 'processed' as const, notices: [] };
           return {
             status: 'processed' as const,
-            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月にカードの課金がありました', `カードの自動課金（Stripeの請求 ${ev.invoiceId}）`),
+            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月にカードの引き落としがありました', `カードの引き落とし（Stripeの請求 ${ev.invoiceId}）`),
           };
         }
         await tx.update(payments).set({ status: 'succeeded', paidAt: ctx.now(), failureReason: null }).where(eq(payments.id, p.id));
@@ -681,9 +681,9 @@ async function doublePaymentNotices(db: Db, p: Payment, subject: string, source:
 async function leftStudentChargedNotices(db: Db, student: Student, p: Payment, invoiceId: string): Promise<Notice[]> {
   const label = student.status === 'suspended' ? '休会' : '退会';
   const message: Message = {
-    subject: `【要確認】${label}中の生徒にカードの課金がありました`,
+    subject: `【要確認】${label}中の生徒にカードの引き落としがありました`,
     body:
-      `${student.name} さんは${label}中ですが、${monthLabel(p.month!)}分のカードの自動課金（Stripeの請求 ${invoiceId}、${yen(p.amount)}）がありました。\n` +
+      `${student.name} さんは${label}中ですが、${monthLabel(p.month!)}分のカードの引き落とし（Stripeの請求 ${invoiceId}、${yen(p.amount)}）がありました。\n` +
       `返金が必要か確かめ、必要ならStripeの管理画面から返金してください。` +
       SIGNATURE,
   };
@@ -951,7 +951,7 @@ export async function reconcilePayments(ctx: Ctx): Promise<number> {
 export async function billingPortal(ctx: Ctx, actor: Actor, studentId: string): Promise<{ url: string }> {
   const s = await studentForActor(ctx.db, actor, studentId);
   if (!s.stripeCustomerId) throw ruleViolation('カードが登録されていません');
-  return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, studentLink(ctx, s.id)) };
+  return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, studentLink(ctx, s.id, 'card=changed')) };
 }
 
 /**
@@ -1016,7 +1016,7 @@ export async function applyBillingChange(ctx: Ctx, before: Student, after: Stude
     await stopBilling(ctx, s);
   } else if (before.billingMethod !== 'card' && needsCard(s)) {
     // カードがまだ登録されていないかもしれないので、登録をお願いする。登録が済んだら翌月1日から自動課金を始める
-    await requestCardRegistration(ctx, s);
+    await requestCardRegistration(ctx, s, true);
   }
 }
 
@@ -1137,16 +1137,20 @@ export async function startMonthlyPayment(ctx: Ctx, actor: Actor, studentId: str
   return monthlyCheckout(ctx, s, p, p.method as 'konbini' | 'paypay', false);
 }
 
-/** カードの登録をお願いするメール。生徒の画面のリンクから登録できる */
-export async function requestCardRegistration(ctx: Ctx, s: Student): Promise<void> {
+/** カードの登録をお願いするメール。生徒の画面のリンクから登録できる。switched は、お支払い方法をカードに変えた直後 */
+export async function requestCardRegistration(ctx: Ctx, s: Student, switched = false): Promise<void> {
   // 今月分が未払いなら、登録の画面で一緒に払う（startCardRegistration）。いつ・いくら引き落とすかを、先に書く
   const due = await unpaidCardMonth(ctx, s);
   const month = monthOf(ctx.now());
+  // 過ぎると予約を取り消す日（PY-10）。画面の案内と同じことを、メールにも書く
+  const { graceDays } = await getSettings(ctx.db);
+  const dueBy = new Date(startOfMonth(month).getTime() + graceDays * DAY_MS - 1);
   await ctx.notifier.send('card_registration', await recipientOfStudent(ctx.db, s), {
     subject: '【はなまる音楽教室】カードのご登録のお願い',
     body:
-      `${s.name} 様\n\n月謝のお支払い方法をカードに変更しました。\n次のリンクからカードをご登録ください。\n\n` +
+      `${s.name} 様\n\n${switched ? '月謝のお支払い方法をカードに変更しました。' : '月謝をカードでお支払いいただくため、カードのご登録をお願いします。'}\n次のリンクからカードをご登録ください。\n\n` +
       (due ? `${monthLabel(month)}分（${yen(due.amount)}・税込）は、ご登録と一緒にお支払いいただきます。\n` : '') +
+      (due && dueBy > ctx.now() ? `${formatJa(dueBy, false)}までにお支払いを確認できないと、${monthLabel(month)}のご予約は取り消しになり、新しいご予約もできなくなります。\n` : '') +
       `${monthLabel(addMonths(month, 1))}分からは、毎月1日にカードで引き落とします。\n\n` +
       `${studentLink(ctx, s.id, 'billing=register')}` +
       SIGNATURE,

@@ -10,6 +10,7 @@ import {
   RowsSkeleton,
   dateKey,
   useReturnFocus,
+  useSideScroll,
   STUDENT_STATUS_LABEL,
   Select,
   Skeleton,
@@ -42,6 +43,8 @@ export function Students() {
   );
   const [mode, setMode] = useState<'list' | 'new' | 'csv'>('list');
   const [q, setQ] = useState('');
+  // 文字を大きくして入りきらないとき、横に続きがあることを示す
+  const tabs = useSideScroll<HTMLDivElement>([]);
 
   return (
     <div>
@@ -61,7 +64,7 @@ export function Students() {
       <div className="stack-lg">
         {mode === 'new' && <NewStudent onDone={() => (setMode('list'), reload())} onCancel={() => setMode('list')} />}
         {mode === 'csv' && <CsvImport onDone={() => (setMode('list'), reload())} onCancel={() => setMode('list')} />}
-        <div className="tabs" role="group" aria-label="状態で絞り込む">
+        <div ref={tabs.ref} className={['tabs', tabs.left ? 'more-left' : '', tabs.right ? 'more-right' : ''].join(' ').trim()} role="group" aria-label="状態で絞り込む">
           {[['', 'すべて'], ...Object.entries(STUDENT_STATUS_LABEL)].map(([k, label]) => (
             <button key={k} type="button" aria-pressed={!pending && status === k} onClick={() => setParams(k ? { status: k } : {})}>
               {label}
@@ -181,7 +184,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     e.preventDefault();
     const local: Record<string, string> = {};
     if (!form.name.trim()) local.name = '生徒の名前を入力してください';
-    if (!form.accountEmail.trim()) local.accountEmail = 'メールアドレスを入力してください';
+    if (!form.accountEmail.trim()) local.accountEmail = 'ログインメールを入力してください';
     else if (!form.accountEmail.includes('@')) local.accountEmail = 'メールアドレスの形式が正しくありません';
     setErrors(local);
     focusFirstError();
@@ -198,9 +201,9 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
       <div className="panel-body stack">
       <p>登録すると、ログインメールに招待が届きます。きょうだいは、同じログインメールで登録してください。</p>
       <div className="grid-form">
-        <TextField label="生徒の名前" value={form.name} error={errors.name} onChange={set('name')} />
+        <TextField label="生徒の名前" required value={form.name} error={errors.name} onChange={set('name')} />
         <TextField label="保護者の名前" optional value={form.guardianName} onChange={set('guardianName')} />
-        <TextField label="ログインメール" hint="保護者、または本人のメールアドレス" type="email" inputMode="email" value={form.accountEmail} error={errors.accountEmail} onChange={set('accountEmail')} />
+        <TextField label="ログインメール" required hint="保護者、または本人のメールアドレス" type="email" inputMode="email" value={form.accountEmail} error={errors.accountEmail} onChange={set('accountEmail')} />
         <TextField label="生徒のメール" optional hint={STUDENT_EMAIL_HINT} type="email" inputMode="email" value={form.email} error={errors.email} onChange={set('email')} />
         <TextField label="電話番号" optional type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} />
         <TextField label="住所" optional autoComplete="street-address" value={form.address} onChange={set('address')} />
@@ -284,6 +287,9 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
     const at = (name: string) => row[head.indexOf(name)] ?? '';
     return { name: at('生徒名'), email: at('ログインメール'), course: at('月額コース') };
   });
+  /** その列が空の人数（列そのものがなければ全員） */
+  const without = (name: string) => lines.slice(1).filter((l) => !cells(l)[head.indexOf(name)]).length;
+  const names = useLoad(() => Promise.all([api.get<Course[]>('/courses'), api.get<Teacher[]>('/teachers')]), []);
   const [result, setResult] = useState<{ created: number; errors: { line: number; message: string }[] } | null>(null);
   const run = useAction(async () => {
     try {
@@ -310,6 +316,13 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
       <ul className="effects">
         <li>1行目は見出しです。見本のファイルに書き足すと、列の順番を間違えません。</li>
         <li>コースと担当講師は名前で書きます。担当講師が複数のときは「、」で区切ります。空欄のままでも登録できます。</li>
+        {names.data && (
+          <li>
+            使えるコースの名前: {names.data[0].filter((c) => c.active).map((c) => c.name).join('、') || 'まだありません'}
+            <br />
+            使える講師の名前: {names.data[1].filter((t) => t.active).map((t) => t.name).join('、') || 'まだありません'}
+          </li>
+        )}
         <li>同じログインメールの行は、同じ家庭のきょうだいとして登録します。「生徒のメール」は、保護者と別のアドレスに知らせるときだけ書きます。</li>
       </ul>
       <div className="row">
@@ -366,6 +379,8 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         {count > first.length && <p>ほか{count - first.length}人</p>}
         <ul className="effects">
           <li>全員が「入会手続き中」・カード払いで登録されます。</li>
+          {without('月額コース') > 0 && <li>月額コースが空の人が{without('月額コース')}人います。登録のあとで、1人ずつ決めてください。</li>}
+          {without('担当講師') > 0 && <li>担当講師が空の人が{without('担当講師')}人います。決めるまで、予約できません。</li>}
           <li>登録するとすぐに、それぞれのログインメールへ招待を送ります。</li>
         </ul>
       </ConfirmDialog>

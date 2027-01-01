@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
+  LessonName,
   LoadError,
   Loadable,
   Notice,
@@ -60,9 +61,9 @@ const MARK_TEXT: Record<LessonMark, string> = {
   booked: '予約',
   pending: '仮予約',
   now: '受講中',
-  attended: '受講',
+  attended: '出席',
   absent: '欠席',
-  late_cancel: 'キャンセル',
+  late_cancel: '取消',
 };
 
 /** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
@@ -81,7 +82,10 @@ function Ticket({ h }: { h: HomeData }) {
               <strong aria-hidden="true">{Number(dateKey(l.startsAt).slice(8))}</strong>
               <span className="wd">{weekday?.replace('）', '')}</span>
             </span>
-            <span className="mark">{MARK_TEXT[l.mark]}</span>
+            <span className="mark">
+              {MARK_TEXT[l.mark]}
+              {l.mark === 'late_cancel' && <span className="visually-hidden">（回数を1回使いました）</span>}
+            </span>
           </li>
         );
       })}
@@ -124,15 +128,15 @@ function CreditPanel({ h }: { h: HomeData }) {
         <p className="credit-note">
           {h.carried > 0 && (
             <span>
-              {h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、{fmtMonthShort(h.month)}末まで使えます
+              {h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、{fmtMonthShort(h.month)}末まで使えます。
             </span>
           )}
           {h.carriesOver && (
             <span>
-              {h.carried > 0 ? 'ほかの使わなかった回数は' : `${fmtMonthShort(h.month)}に使わなかった回数は`}、{next}末まで使えます
+              {h.carried > 0 ? 'ほかの使わなかった回数は' : `${fmtMonthShort(h.month)}に使わなかった回数は`}、{next}末まで使えます。
             </span>
           )}
-          {h.expires && <span>使わなかった回数は、{fmtMonthShort(h.month)}の末日でなくなります</span>}
+          {h.expires && <span>使わなかった回数は、{fmtMonthShort(h.month)}の末日でなくなります。</span>}
         </p>
       )}
       {/* 今月分がなくても、来月分が予約できるなら、そこへ進める。まだなら、いつ・何をすれば予約できるかを書く */}
@@ -183,25 +187,37 @@ function Overdue({ h }: { h: HomeData }) {
   );
 }
 
+/** お支払いの期限と、過ぎるとどうなるか */
+const DueBy = ({ h }: { h: HomeData }) =>
+  h.paymentDueBy && (
+    <p>
+      <strong className="nowrap">{fmtDateKey(h.paymentDueBy)}まで</strong>に確認できないと、{fmtMonthShort(h.month)}の予約を取り消します。新しい予約もできなくなります。
+    </p>
+  );
+
 /** 今月分のお支払いが要るとき、いちばん上に出す。何をすればよいかと、そのボタンを同じ枠に置く */
-function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
+function PaymentRequest({ h, action, changed }: { h: HomeData; action: ReactNode; /** カードの画面から戻ってきた */ changed: boolean }) {
   const month = fmtMonthShort(h.month);
   const failed = h.payment === 'failed';
   const body = (
     <div className="stack-sm">
       {h.paymentAmount !== null && <Amount month={h.month} amount={h.paymentAmount} />}
       <p>
-        {failed
+        {failed && changed
+          ? 'カードの変更がお済みなら、このままお待ちください。数日のうちに、もう一度引き落とします。'
+          : failed
           ? 'カードを変更すると、数日のうちにもう一度引き落とします。お急ぎのときは教室にご連絡ください。'
           : h.paymentMethod === 'cash'
             ? '教室で、現金でお支払いください。'
-            : 'お支払い専用の画面（Stripe）が開きます。'}
+            : !action
+              ? 'お支払いの方法は、教室にご連絡ください。'
+              : 'お支払い専用の画面（Stripe）が開きます。'}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
-      {h.paymentDueBy && <p>{fmtDateKey(h.paymentDueBy)}までに確認できないと、{month}の予約を取り消します。新しい予約もできなくなります。</p>}
+      <DueBy h={h} />
       {action}
-      {(failed || h.blocker) && <Contact />}
+      {(failed || h.blocker || !action) && <Contact />}
     </div>
   );
   return failed || h.blocker ? (
@@ -252,6 +268,7 @@ export function Home() {
   const register = useOpen('card-registration', 'カードの登録画面');
 
   const cardDone = params.get('card') === 'done';
+  const cardChanged = params.get('card') === 'changed';
   // 登録の画面から戻ったら、登録の通知が届くまで数秒おきに確かめる
   const [cardPolls, setCardPolls] = useState(0);
   const waitingCard = cardDone && !!data?.needsCard && cardPolls < MAX_POLLS;
@@ -288,7 +305,7 @@ export function Home() {
             <span>カードを登録して<wbr />{month}分を払う</span>
           </Button>
         ) : h.payment === 'failed' ? (
-          <Button onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
+          <Button variant={cardChanged ? 'secondary' : 'primary'} onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
             カードを変更する
           </Button>
         ) : null;
@@ -311,6 +328,7 @@ export function Home() {
                     {cardPays && `${month}分は、登録と一緒にお支払いいただきます。`}
                     {fmtMonthShort(h.nextMonth.month)}分からは、毎月1日にカードで引き落とします。
                   </p>
+                  <DueBy h={h} />
                   <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="登録の画面へ移動しています…">
                     {cardPays ? <span>カードを登録して<wbr />{month}分を払う</span> : 'カードを登録する'}
                   </Button>
@@ -361,7 +379,7 @@ export function Home() {
                 <div className="stack-lg">
                   {h.overdue.length > 0 && <Overdue h={h} />}
                   {payRequest ? (
-                    <PaymentRequest h={h} action={payAction} />
+                    <PaymentRequest h={h} action={payAction} changed={cardChanged} />
                   ) : (
                     h.blocker && h.overdue.length === 0 && (
                       <Warning title={h.blocker}>
@@ -382,23 +400,23 @@ export function Home() {
                       {h.nextReservation ? (
                         <>
                           <p className="rows-value num">
-                            <span className="nowrap">{fmtDate(h.nextReservation.startsAt)}</span>
+                            <span className="nowrap">{fmtDate(h.nextReservation.startsAt)}</span><wbr />
                             <span className="nowrap">{fmtTimeRange(h.nextReservation.startsAt, h.nextReservation.endsAt)}</span>
                           </p>
                           <p className="rows-sub">
-                            {h.nextReservation.teacherName}・{h.nextReservation.lessonTypeName}
+                            {h.nextReservation.teacherName}・<LessonName>{h.nextReservation.lessonTypeName}</LessonName>
                           </p>
                           <Link className="link-btn" to="/reservations">
                             変更・キャンセル
                           </Link>
                           {h.nextReservation.status === 'pending' && (
                             <p className="rows-sub">
-                              <span className="badge-strong">仮予約</span> 教室の確認後に確定します
+                              <span className="badge-strong">仮予約</span> 教室の確認後に確定します。
                             </p>
                           )}
                         </>
                       ) : (
-                        <p>予約はまだありません</p>
+                        <p>予約はまだありません。</p>
                       )}
                     </Row>
                     <Row id="pay-title" title="月謝">
@@ -415,13 +433,14 @@ export function Home() {
                         <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge-strong' : undefined}>{PAYMENT_LABEL[h.payment]}</span>
                       </p>
                       {h.paymentAmount !== null && h.payment !== 'none' && <p className="rows-sub num">{fmtYen(h.paymentAmount)}（税込）</p>}
-                      {h.autopay && h.payment !== 'failed' && <p className="rows-sub">{h.nextChargeOn ? `次回は${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}に、カードから引き落とします` : '来月からの引き落としはありません'}</p>}
+                      {h.autopay && h.payment !== 'failed' && <p className="rows-sub">{h.nextChargeOn ? `次回は${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}に、カードから引き落とします。` : '来月からの引き落としはありません。'}</p>}
                       {h.autopay && !h.needsCard && !payRequest && (
                         <>
+                          <p className="rows-sub">領収書はメールでお送りします。</p>
                           <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
-                            {portal.pending ? '開いています…' : 'カードを変更する'}
+                            {portal.pending ? '開いています…' : <span>カードの変更・<wbr />お支払いの記録</span>}
                           </button>
-                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます。領収書はメールでお送りします。</p>
+                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます。</p>
                         </>
                       )}
                     </Row>

@@ -3,7 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
   ConfirmDialog,
+  sentence,
   Empty,
+  LessonName,
   Loadable,
   Segmented,
   Stepper,
@@ -91,8 +93,8 @@ function Timetable({
   return (
     <>
     {(side.left || side.right) && (
-      <p className="small muted" style={side.right ? undefined : { visibility: 'hidden' }}>
-        横に動かすと、ほかの曜日が出ます
+      <p className="muted" style={side.right ? undefined : { visibility: 'hidden' }}>
+        横に動かすと、ほかの曜日が出ます。
       </p>
     )}
     <div ref={side.ref} className={['timetable-wrap', side.left ? 'more-left' : '', side.right ? 'more-right' : ''].join(' ').trim()}>
@@ -131,10 +133,10 @@ function Timetable({
                 if (!slot) {
                   return (
                     <td key={d}>
-                      {/* 1つも空きのない日は、先頭に短い線を置く */}
-                      {i === 0 && !byDay.has(d) && !ownAt(d) && d >= today && d <= until && (
+                      {/* 1つも空きのない日は、先頭にそう書く（自分の予約が先頭にある日は、その下） */}
+                      {i === (ownAt(d, times[0]) ? 1 : 0) && !byDay.has(d) && d >= today && d <= until && (
                         <span className={d < closedUntil ? 'no-slot closed' : 'no-slot'} aria-hidden="true">
-                          {d < closedUntil ? '締切' : '−'}
+                          {d < closedUntil ? <span className="nowrap">締切</span> : <>空き<wbr />なし</>}
                         </span>
                       )}
                       <span className="visually-hidden">{d > until ? '受付前' : d < closedUntil ? '受付終了' : '空きなし'}</span>
@@ -392,10 +394,10 @@ export function Book() {
                   <div>
                     <dt>今の予約</dt>
                     <dd className="num">
-                      <span className="nowrap">{fmtDate(original.startsAt)}</span>
+                      <span className="nowrap">{fmtDate(original.startsAt)}</span><wbr />
                       <span className="nowrap">{fmtTimeRange(original.startsAt, original.endsAt)}</span>
                       <span className="summary-note">
-                        {original.teacherName}・{original.lessonTypeName}
+                        {original.teacherName}・<LessonName>{original.lessonTypeName}</LessonName>
                       </span>
                     </dd>
                   </div>
@@ -474,9 +476,15 @@ export function Book() {
                             .filter((m) => !m.blocker)
                             .map((m) => (
                               <span key={m.month}>
-                                {fmtMonthShort(m.month)} <strong>あと{m.remaining}回</strong>
+                                {fmtMonthShort(m.month)} あと<strong>{m.remaining}</strong>回
                               </span>
                             ))}
+                        </p>
+                      )}
+                      {/* 余った回数がどうなるか。月ごとの数だけを見て、急いで使い切らなくてもよいように */}
+                      {!changeId && h.carriesOver && (
+                        <p className="small muted month-carry">
+                          {fmtMonthShort(h.month)}に使わなかった回数は、{fmtMonthShort(h.nextMonth.month)}1日に{fmtMonthShort(h.nextMonth.month)}分へ足されます。
                         </p>
                       )}
                       <section aria-label="空いている時間" ref={slotsBox} tabIndex={-1}>
@@ -493,12 +501,12 @@ export function Book() {
                         {/* 押せない時刻の理由は、時間割より先に出す */}
                         {blockedNotes.map((b) => (
                           <p key={b} className="slot-note">
-                            {b}
+                            {sentence(b)}
                           </p>
                         ))}
                         {days.some((d) => byDay.has(d)) ? (
                           <>
-                            <p className="small muted slot-lead">色のついた時刻を押すと、{changeId ? '変更できます' : '予約できます'}</p>
+                            <p className="small muted slot-lead">色のついた時刻を押すと、{changeId ? '変更' : '予約'}できます。</p>
                             <Timetable
                               days={days}
                               today={today}
@@ -569,7 +577,7 @@ export function Book() {
                         <div>
                           <dt>変更前</dt>
                           <dd className="num regular">
-                            <span className="nowrap">{fmtDate(original.startsAt)}</span>
+                            <span className="nowrap">{fmtDate(original.startsAt)}</span><wbr />
                             <span className="nowrap">{fmtTimeRange(original.startsAt, original.endsAt)}</span>
                           </dd>
                         </div>
@@ -577,7 +585,7 @@ export function Book() {
                       <div>
                         <dt>{original ? '変更後' : '日時'}</dt>
                         <dd className="num">
-                          <span className="nowrap">{fmtDate(pick.startsAt)}</span>
+                          <span className="nowrap">{fmtDate(pick.startsAt)}</span><wbr />
                           <span className="nowrap">{fmtTimeRange(pick.startsAt, pick.endsAt)}</span>
                         </dd>
                       </div>
@@ -609,7 +617,7 @@ export function Book() {
                       </div>
                       <div>
                         <dt>レッスン</dt>
-                        <dd className="regular">{typeName(pick.lessonTypeId)}</dd>
+                        <dd className="regular"><LessonName>{typeName(pick.lessonTypeId)}</LessonName></dd>
                       </div>
                     </dl>
                     {original && typeName(pick.lessonTypeId) !== original.lessonTypeName && (

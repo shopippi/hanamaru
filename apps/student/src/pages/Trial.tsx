@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, MailText, useUnsaved } from '@hanamaru/ui';
+import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, LessonName, MailText, useUnsaved } from '@hanamaru/ui';
 import { SITE_URL, api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -89,7 +89,7 @@ export function Trial() {
             <div>
               <dt>日時</dt>
               <dd className="num">
-                <span className="nowrap">{fmtDate(done.slot.startsAt)}</span>
+                <span className="nowrap">{fmtDate(done.slot.startsAt)}</span><wbr />
                 <span className="nowrap">{fmtTimeRange(done.slot.startsAt, done.slot.endsAt)}</span>
               </dd>
             </div>
@@ -103,7 +103,7 @@ export function Trial() {
         )}
         <div className="stack-sm">
           <p>
-            <strong>{form.email}</strong> に確認のメールをお送りしました。届かないときは、迷惑メールのフォルダもご確認ください。
+            <strong><MailText>{form.email}</MailText></strong> に確認のメールをお送りしました。届かないときは、迷惑メールのフォルダもご確認ください。
           </p>
           <p>体験レッスンの料金は当日、教室で現金でお支払いください。</p>
           <p>宛先が違うときや、ご都合が変わったときは、教室にご連絡ください。</p>
@@ -115,7 +115,7 @@ export function Trial() {
 
   const when = (slot: PublicSlot): ReactNode => (
     <>
-      <span className="nowrap">{fmtDate(slot.startsAt)}</span>
+      <span className="nowrap">{fmtDate(slot.startsAt)}</span><wbr />
       <span className="nowrap">{fmtTimeRange(slot.startsAt, slot.endsAt)}</span>
     </>
   );
@@ -125,10 +125,9 @@ export function Trial() {
     <AuthFrame title="体験レッスンのお申し込み" description={
         <>
           <p>{hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}</p>
-          <p>料金は当日、教室で現金でお支払いください。</p>
           {SITE_URL ? (
             <p>
-              料金と教室の場所は、
+              料金は当日、現金でいただきます。金額と教室の場所は、
               <a href={SITE_URL} target="_blank" rel="noreferrer">
                 ホームページ
               </a>
@@ -136,7 +135,7 @@ export function Trial() {
             </p>
           ) : (
             <>
-              <p>料金と場所は、教室にお問い合わせください。</p>
+              <p>料金は当日、現金でいただきます。金額と教室の場所は、教室にお問い合わせください。</p>
               <Contact />
             </>
           )}
@@ -153,7 +152,7 @@ export function Trial() {
                   <span>
                     <span className="list-title num">{when(s)}</span>
                     <span className="list-meta">
-                      {s.teacherName}・{s.lessonTypeName}
+                      {s.teacherName}・<LessonName>{s.lessonTypeName}</LessonName>
                     </span>
                   </span>
                 </label>
@@ -162,7 +161,7 @@ export function Trial() {
                 <input type="radio" name="slot" checked={choice === 'other'} aria-invalid={errors.slot ? true : undefined} onChange={() => setChoice('other')} />
                 <span>
                   <span className="list-title">合う日時がない</span>
-                  <span className="list-meta">ご希望をうかがい、教室からメールでご連絡します</span>
+                  <span className="list-meta">ご希望をうかがい、教室からメールでご連絡します。</span>
                 </span>
               </label>
             </div>
@@ -178,9 +177,9 @@ export function Trial() {
         )}
         <fieldset className="form-group stack">
           <legend>連絡先</legend>
-          <TextField label="レッスンを受ける方のお名前" autoComplete="off" value={form.name} error={errors.name} onChange={set('name')} />
+          <TextField label="レッスンを受ける方のお名前" required autoComplete="off" value={form.name} error={errors.name} onChange={set('name')} />
           <TextField label="保護者のお名前" optional hint="お子さまのお申し込みのとき" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
-          <TextField label="メールアドレス" hint="この宛先に、日時をお送りします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
+          <TextField label="メールアドレス" required hint="この宛先に、日時をお送りします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
           <TextField label="電話番号" optional hint="メールが届かないときに、お電話します" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} error={errors.phone} onChange={set('phone')} />
         </fieldset>
         <fieldset className="form-group stack">
@@ -219,7 +218,7 @@ export function Trial() {
                 </div>
                 <div>
                   <dt>レッスン</dt>
-                  <dd className="regular">{picked.lessonTypeName}</dd>
+                  <dd className="regular"><LessonName>{picked.lessonTypeName}</LessonName></dd>
                 </div>
               </>
             )}
@@ -230,7 +229,7 @@ export function Trial() {
                 ['メール', <MailText>{form.email}</MailText>],
                 ['電話番号', form.phone],
                 ['習いたい楽器', form.instrument],
-                ['ご希望の日時', picked ? '' : form.preferredTimes.trim() || '書かれていません。教室から候補をご連絡します'],
+                ['ご希望の日時', picked ? '' : form.preferredTimes.trim() || '書かれていません。教室から候補をご連絡します。'],
                 ['ご質問など', form.message],
               ] as const
             ).map(

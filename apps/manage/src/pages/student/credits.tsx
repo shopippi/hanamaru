@@ -71,7 +71,7 @@ export function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => v
                   残り{c.remaining}回
                   {c.advance > 0 && (
                     <span className="summary-note">
-                      コースの{c.advance}回は{fmtMonthShort(c.month)}1日に付きますが、先に予約できます
+                      コースの{c.advance}回は{fmtMonthShort(c.month)}1日に付きますが、先に予約できます。
                     </span>
                   )}
                 </dd>
