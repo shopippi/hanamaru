@@ -215,7 +215,7 @@ describe('OP-08 システムの状態', () => {
     writeFileSync(file, new Date(f.clock.now.getTime() - 40 * 60 * MINUTE).toISOString());
     st = await systemStatus(f.ctx, f.admin);
     expect(st.stripeWebhook).toMatchObject({ state: 'attention', lastError: '署名は正しいが処理に失敗' });
-    expect(st.attention).toEqual(['Stripe の通知の処理が失敗しています', 'バックアップが36時間以上成功していません']);
+    expect(st.attention).toEqual(['Stripeの通知の処理が失敗しています', 'バックアップが36時間以上成功していません']);
     expect((await dashboard(f.ctx, f.admin)).todo.systemAttention).toBe(2);
 
     await expect(systemStatus(f.ctx, f.teacherA.actor)).rejects.toMatchObject({ code: 'forbidden' });

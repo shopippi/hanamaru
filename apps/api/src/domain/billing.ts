@@ -320,7 +320,7 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     // 設定で止めている支払い方法は出さない（PY-04）
     methods: (
       [
-        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple Pay・Google Payも使えます', recommended: true },
+        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple\u00a0Pay・Google\u00a0Payも使えます', recommended: true },
         { method: 'konbini', label: 'コンビニ払い', note: '毎月1日に、お支払い用のリンクをメールでお送りします', recommended: false },
         { method: 'paypay', label: 'PayPay', note: '毎月1日に、お支払い用のリンクをメールでお送りします', recommended: false },
       ] as const

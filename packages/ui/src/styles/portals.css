@@ -383,7 +383,20 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-/* 値の下に置く操作（状態を変える、招待を送り直す） */
+/* 値の右に置く操作（状態を変える、招待を送り直す）。入りきらなければ下へ */
+.facts dd:has(> .fact-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s4);
+}
+.facts dd > .fact-actions {
+  margin: -10px 0 -10px auto;
+}
+.facts dd:has(> .fact-actions) > .list-meta {
+  order: 1;
+  flex: 1 0 100%;
+}
 .fact-actions {
   gap: 0 var(--s4);
 }
@@ -435,6 +448,9 @@
 }
 .disclosure[aria-expanded='true'] svg {
   transform: rotate(180deg);
+}
+.charge-items .list-row-main {
+  flex-basis: 5em;
 }
 .charge-items {
   margin-top: var(--s2);
@@ -631,4 +647,22 @@ html.large-text .save-bar.changed {
 /* 名前や経歴の欄を、画面の幅いっぱいに広げない */
 .profile-form {
   max-width: 720px;
+}
+
+/* 幅のある場所では、週・月の名前を左端にそろえ、矢印をすぐ右に置く（3つの画面のどれも同じ） */
+@container place (min-width: 44rem) {
+  .week-nav,
+  .cal-head {
+    justify-content: flex-start;
+  }
+  .week-nav > .week-nav-label,
+  .cal-head > .cal-title {
+    order: -1;
+    flex: 0 0 auto;
+    min-width: 9.5em;
+    text-align: left;
+  }
+  .week-nav.words {
+    gap: var(--s4);
+  }
 }

@@ -255,6 +255,10 @@
   gap: var(--s1);
 }
 /* 文字の付いた矢印。入りきらないときは、週の名前を上の段に置く */
+.week-nav .btn:disabled {
+  background: none;
+  border-color: transparent;
+}
 .week-nav.words .btn {
   gap: 2px;
   padding: 6px 0;
@@ -278,23 +282,6 @@
   line-height: 1.4;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-/* 幅のある場所では、週・月の名前を左端にそろえ、矢印をすぐ右に置く（3つの画面のどれも同じ） */
-@container place (min-width: 44rem) {
-  .week-nav,
-  .cal-head {
-    justify-content: flex-start;
-  }
-  .week-nav > .week-nav-label,
-  .cal-head > .cal-title {
-    order: -1;
-    flex: 0 0 auto;
-    min-width: 9.5em;
-    text-align: left;
-  }
-  .week-nav.words {
-    gap: var(--s4);
-  }
 }
 /* 横が曜日。空いている時刻をそのまま押す。狭い画面や大きい文字では横に送る */
 .timetable-wrap {

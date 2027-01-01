@@ -132,8 +132,8 @@ export function Enroll() {
                     <dt>{nextMonth}からの月謝</dt>
                     <dd>
                       <p>
-                        {course.name}
-                        {course.amount !== null && <span className="nowrap">　{fmtYen(course.amount)}（税込）</span>}
+                        <span className="unit">{course.name}</span>{' '}
+                        {course.amount !== null && <span className="unit">{fmtYen(course.amount)}（税込）</span>}
                       </p>
                       <p>{nextMonth}から、毎月1日にお支払いいただきます。</p>
                       <p>日割りはありません。</p>

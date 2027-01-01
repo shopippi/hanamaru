@@ -797,8 +797,8 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
               </thead>
               <tbody>
                 {d.creditLedger.map((l) => (
-                  <tr key={l.id} role="row">
-                    <td role="cell" className="short">{fmtMonth(l.month)}</td>
+                  <tr key={l.id} role="row" className="inline">
+                    <td role="cell" className="short">{fmtMonth(l.month)}分</td>
                     <td role="cell" data-m="title">
                       {reasonOf(l)}
                       {l.lessonAt && <span className="list-meta num">{fmtDateTime(l.lessonAt)}のレッスン</span>}

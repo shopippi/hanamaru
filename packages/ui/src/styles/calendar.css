@@ -116,7 +116,7 @@
     background: var(--cell);
   }
 }
-@container cal (min-width: 660px) {
+@container cal (min-width: 620px) {
   .cal-full {
     display: inline;
   }

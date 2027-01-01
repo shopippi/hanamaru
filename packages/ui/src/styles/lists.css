@@ -480,6 +480,9 @@ table.table {
     min-height: var(--tap);
   }
 }
+.table td .list-meta {
+  font-weight: 400;
+}
 /* 料金の2つの表。上下で列の位置をそろえる */
 @container place (min-width: 36rem) {
   .table.prices {
@@ -493,7 +496,7 @@ table.table {
   }
 }
 /* 列の少ない表（講師別のレッスン数）は、もっと狭くなるまで表のまま出す */
-@container place (min-width: 24rem) {
+@container place (min-width: 20rem) {
   .table.rows-sm.few {
     display: table;
   }

@@ -277,6 +277,28 @@ test('RS-07 管理者が毎週の繰り返し予約を作ると、各回が生�
   await s.context().close();
 });
 
+test('RS-05 管理者が取り消した予約は、その日に細い行で残り、そこから同じ生徒の別の日時を予約できる', async ({ browser }) => {
+  const a = await adminPage(browser);
+  await adminNav(a, '予約');
+  // 繰り返し予約の最初の回がある週まで送る
+  const row = a.locator('li', { hasText: NAME }).filter({ hasText: '18:00〜19:00' }).filter({ has: a.getByRole('button', { name: /取り消す/ }) });
+  await expect(async () => {
+    if (!(await row.count())) await a.getByRole('button', { name: '次の週' }).click();
+    await expect(row.first()).toBeVisible({ timeout: 1500 });
+  }).toPass();
+  await row.first().getByRole('button', { name: /取り消す/ }).click();
+  const confirm = a.getByRole('dialog');
+  await expect(confirm).toContainText(NAME);
+  await confirm.getByRole('button', { name: '取り消す', exact: true }).click();
+  // 講師の都合や休講で消えた予約とは、書き分ける
+  const gone = a.locator('.gone-row', { hasText: NAME }).filter({ hasText: '教室で取り消し' });
+  await expect(gone).toHaveCount(1);
+  await gone.getByRole('button', { name: `${NAME}さんの別の日時を予約する` }).click();
+  await expect(a.getByLabel('生徒', { exact: true }).locator('option:checked')).toContainText(NAME);
+  await expect(a.getByLabel('担当講師').locator('option:checked')).toHaveText('松田 悠義');
+  await a.context().close();
+});
+
 test('SR-04 / SR-05 講師がレッスン記録を書くと、管理者と担当講師は見られ、生徒には出ない', async ({ browser }) => {
   // 記録は、始まったレッスンにだけ書ける。いちばん近い予約が終わった10分後に、サーバーと端末の時計を合わせる
   const student = await studentPage(browser);

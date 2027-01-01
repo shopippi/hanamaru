@@ -138,6 +138,15 @@
   padding-top: var(--s5);
   border-top: 1px solid var(--rule);
 }
+.form-group > legend {
+  /* 見出しを枠線の上に載せない（fieldset の見出しは、上の線に重なる決まりのため） */
+  float: left;
+  width: 100%;
+}
+.form-group > legend + * {
+  clear: both;
+  margin-top: 0;
+}
 .form-group > legend,
 .form-group > h2 {
   margin-bottom: var(--s4);

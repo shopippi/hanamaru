@@ -187,7 +187,8 @@ dialog.dialog[open] {
   margin-bottom: var(--s3);
 }
 /* 確認の窓の注意書きと、下の一覧の線がくっつかないようにする */
-.dialog .warning + .summary {
+.stack > * + .summary,
+.stack > * + .rows {
   margin-top: var(--s4);
 }
 /* 左に「戻る」、右に実行。見た目・Tab・読み上げの順が同じになる。入りきらないときは上下に並ぶ */
@@ -199,7 +200,9 @@ dialog.dialog[open] {
   padding: var(--s4) var(--s5) var(--s4);
 }
 .dialog-actions .btn {
+  /* 幅は同じ。文字が入らないほうだけ広げ、それでも入らなければ上下に並べる */
   flex: 1 1 9em;
+  min-width: fit-content;
   min-height: 48px;
 }
 .dialog-failure {
