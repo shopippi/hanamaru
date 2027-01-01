@@ -6,8 +6,10 @@ import {
   ConfirmDialog,
   Empty,
   Loadable,
+  MailText,
   PageHeader,
   Panel,
+  SaveBar,
   Select,
   Skeleton,
   TextField,
@@ -23,7 +25,7 @@ import {
   useToast,
   useUnsaved,
 } from '@hanamaru/ui';
-import { api, type AuditEntry, type LessonType, type ReservationRow, type Teacher, whoOf } from '../api.js';
+import { api, type AuditEntry, type LessonType, type ReservationRow, type StudentRow, type Teacher, whoOf } from '../api.js';
 import { Flag, None, SlotPicker } from '../parts.js';
 
 // 体験の申込（TR-01）、休講（AV-04）、設定（3.8）、操作記録（OP-03）
@@ -55,9 +57,12 @@ export function Trials() {
       await fn();
       toast(msg);
       setBooking(null);
+      setCancelTarget(null);
       reload();
+      return true;
     } catch (e) {
       toast(e instanceof Error ? e.message : '操作できませんでした', 'error');
+      return false;
     }
   });
   return (
@@ -97,7 +102,7 @@ export function Trials() {
                         ['楽器', t.instrument],
                         ['保護者', t.guardianName],
                         ['電話', t.phone && <a href={`tel:${t.phone}`}>{t.phone}</a>],
-                        ['メール', <a href={`mailto:${t.email}`}>{t.email}</a>],
+                        ['メール', <a href={`mailto:${t.email}`}><MailText>{t.email}</MailText></a>],
                         ['メッセージ', t.message && <span className="pre">{t.message}</span>],
                         ['申し込み', fmtDateTime(t.createdAt)],
                       ] as const
@@ -114,20 +119,20 @@ export function Trials() {
                   {(t.status === 'new' || t.status === 'scheduled') && (
                     <div className="row">
                       {t.status === 'new' ? (
-                        <Button variant={booking === t.id ? 'secondary' : 'primary'} aria-expanded={booking === t.id} onClick={() => setBooking(booking === t.id ? null : t.id)}>
+                        <Button variant={booking === t.id ? 'secondary' : 'primary'} aria-label={booking === t.id ? undefined : `${t.name}さんの日時を決める`} aria-expanded={booking === t.id} onClick={() => setBooking(booking === t.id ? null : t.id)}>
                           {booking === t.id ? '閉じる' : '日時を決める'}
                         </Button>
                       ) : (
                         // 体験の時間が来るまでは出さない
                         (!t.reservation || new Date(t.reservation.startsAt) < new Date()) && (
-                          <Button variant="secondary" onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'done' }), '実施済みにしました')}>
+                          <Button variant="secondary" aria-label={`${t.name}さんの体験を実施済みにする`} pending={act.pending} onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'done' }), '実施済みにしました')}>
                             実施済みにする
                           </Button>
                         )
                       )}
-                      <Button variant="quiet" onClick={() => setCancelTarget(t)}>
+                      <button type="button" className="link-btn quiet" aria-label={`${t.name}さんの申し込みを取り消す`} onClick={() => setCancelTarget(t)}>
                         申し込みを取り消す
-                      </Button>
+                      </button>
                     </div>
                   )}
                   {t.status === 'scheduled' && t.reservation && new Date(t.reservation.startsAt) > new Date() && (
@@ -143,6 +148,7 @@ export function Trials() {
                           {active.map((x) => (
                             <option key={x.id} value={x.id}>
                               {x.name}
+                              {x.instruments.length > 0 && `（${x.instruments.join('・')}）`}
                             </option>
                           ))}
                         </Select>
@@ -150,6 +156,7 @@ export function Trials() {
                       {teacherId && (
                         <SlotPicker
                           key={teacherId}
+                          trial
                           teacherId={teacherId}
                           teacherName={teachers.find((x) => x.id === teacherId)?.name ?? ''}
                           types={types}
@@ -183,7 +190,6 @@ export function Trials() {
         onCancel={() => setCancelTarget(null)}
         onConfirm={() => {
           const t = cancelTarget!;
-          setCancelTarget(null);
           void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'cancelled' }), '取り消しました');
         }}
       >
@@ -210,8 +216,18 @@ export function Closures() {
   // 日付を変えた直後に、前の日の一覧を見せない
   const loaded = affected.data?.date === form.date ? affected.data.rows : null;
   const hit = (loaded ?? []).filter((r) => new Date(r.startsAt) > new Date()).filter((r) => form.allDay || (fmtTime(r.startsAt) < form.endTime && fmtTime(r.endsAt) > form.startTime));
+  // 取り消した予約の一覧。メールのほかに電話もできるよう、閉じるまで残す
+  const [done, setDone] = useState<{ date: string; rows: ReservationRow[] } | null>(null);
+  const phones = useLoad(
+    () =>
+      done
+        ? Promise.all([api.get<StudentRow[]>('/students'), api.get<TrialRequest[]>('/trial-requests')]).then(([ss, ts]) => new Map<string | null, string | null>([...ss.map((x) => [x.id, x.phone] as const), ...ts.map((x) => [x.id, x.phone] as const)]))
+        : Promise.resolve(new Map<string | null, string | null>()),
+    [done?.date],
+  );
   const create = useAction(async () => {
     try {
+      const rows = hit;
       const r = await api.post<{ cancelled: number }>('/closures', {
         date: form.date,
         startTime: form.allDay ? null : form.startTime,
@@ -219,10 +235,11 @@ export function Closures() {
         reason: form.reason,
       });
       toast(r.cancelled ? `休講にしました。${r.cancelled}件の予約を取り消し、回数を戻しました` : '休講にしました');
+      setDone(rows.length ? { date: form.date, rows } : null);
+      setForm({ ...form, date: '', reason: '' });
       setConfirm(false);
       reload();
     } catch (e) {
-      setConfirm(false);
       toast(e instanceof Error ? e.message : '設定できませんでした', 'error');
     }
   });
@@ -231,19 +248,38 @@ export function Closures() {
     try {
       await api.del(`/closures/${id}`);
       toast('休講を取り消しました');
+      setTarget(null);
       reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : '休講を取り消せませんでした', 'error');
-    } finally {
-      setTarget(null);
     }
   });
   return (
     <div>
-      <PageHeader title="休講" description="休講にすると、その時間の予約を取り消し、回数を生徒に戻します。" />
+      <PageHeader title="休講" description="対面もオンラインも、その時間の予約をすべて取り消し、回数を戻します。" />
       <div className="stack-lg">
+        {done && (
+          <Panel title={`取り消した予約（${done.rows.length}件）`} flush onClose={() => setDone(null)}>
+            <p className="none-yet">{fmtDateKey(done.date)}の休講を、メールでお知らせしました。急ぐときは電話でもお伝えください。</p>
+            <ul className="list">
+              {done.rows.map((r) => {
+                const phone = phones.data?.get(r.studentId ?? r.trialRequestId);
+                return (
+                  <li key={r.id} className="list-row">
+                    <span className="time-cell num">{fmtTimeRange(r.startsAt, r.endsAt)}</span>
+                    <span className="list-row-main">
+                      <span className="list-title">{whoOf(r)}</span>
+                      <span className="list-meta">{r.teacherName}</span>
+                    </span>
+                    {phones.data && (phone ? <a className="nowrap" href={`tel:${phone}`}>{phone}</a> : <span className="muted">電話の登録なし</span>)}
+                  </li>
+                );
+              })}
+            </ul>
+          </Panel>
+        )}
         <Panel
-          title="休講を追加"
+          title="休講にする日"
           footer={
             <Button onClick={() => setConfirm(true)} disabled={!form.date}>
               休講にする
@@ -280,7 +316,7 @@ export function Closures() {
                         </span>
                         {c.reason && <span className="list-meta">{c.reason}</span>}
                       </span>
-                      <button type="button" className="link-btn" onClick={() => setTarget(c)}>
+                      <button type="button" className="link-btn quiet" aria-label={`${fmtDateKey(c.date)}の休講を取り消す`} onClick={() => setTarget(c)}>
                         休講を取り消す
                       </button>
                     </li>
@@ -313,7 +349,7 @@ export function Closures() {
           }
         </Loadable>
       </ConfirmDialog>
-      <ConfirmDialog open={!!target} title={`${target ? fmtDateKey(target.date) : ''}の休講を取り消しますか`} confirmLabel="休講を取り消す" cancelLabel="戻る" pending={remove.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void remove.run(target.id)}>
+      <ConfirmDialog open={!!target} title={`${target ? fmtDateKey(target.date) : ''}の休講を取り消しますか`} confirmLabel="休講を取り消す" pending={remove.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void remove.run(target.id)}>
         <p>また予約を受け付けます。取り消した予約は元に戻りません。</p>
       </ConfirmDialog>
     </div>
@@ -369,7 +405,7 @@ const NOTIFY_GROUPS: [string, [string, string][]][] = [
     [
       ['payment_succeeded', 'お支払いの確認'],
       ['payment_failed', 'お支払いの失敗'],
-      ['payment_link', 'コンビニ・PayPay の支払いリンク'],
+      ['payment_link', 'コンビニ・PayPayの支払いリンク'],
       ['card_registration', 'カード登録のお願い'],
     ],
   ],
@@ -424,7 +460,7 @@ export function SettingsPage() {
                   {numField('changeDeadlineHours', '変更の締切', '時間前まで')}
                   <Select
                     label="キャンセルの締切"
-                    hint="これより後のキャンセルは、回数が戻りません"
+                    hint="これより後のキャンセルは、回数が戻りません。"
                     value={s.cancelDeadlineMode}
                     onChange={(e) => set('cancelDeadlineMode', e.target.value as Settings['cancelDeadlineMode'])}
                   >
@@ -439,11 +475,11 @@ export function SettingsPage() {
                 <div className="stack">
                   {check('carryoverEnabled', '余った回数を翌月に繰り越す')}
                   {s.carryoverEnabled && numField('carryoverMax', '繰り越せる回数', '回まで')}
-                  {numField('graceDays', '未払いの予約を残しておく日数', '日間', '過ぎると、その月の予約を自動で取り消し、生徒にメールします。入金を確認するまで、新しい予約もできません')}
+                  {numField('graceDays', '未払いの猶予', '日間', '毎月1日から数えます。過ぎると、その月の予約を自動で取り消し、生徒にメールします。入金を確認するまで、新しい予約もできません。')}
                   <div>
                     {check('konbiniEnabled', 'コンビニ払いを使う')}
-                    {check('paypayEnabled', 'PayPay を使う')}
-                    <p className="small muted">カードと現金は、いつでも使えます。コンビニ払いと PayPay は、Stripe の審査が通ってから選んでください。</p>
+                    {check('paypayEnabled', 'PayPayを使う')}
+                    <p className="small muted">カードと現金は、いつでも使えます。コンビニ払いとPayPayは、Stripeの審査が通ってから選んでください。</p>
                   </div>
                 </div>
               </Panel>
@@ -475,37 +511,24 @@ export function SettingsPage() {
                   {numField('lockMinutes', 'ログインを止める時間', '分間')}
                   {numField('resetTokenMinutes', 'パスワード再設定のリンクが使える時間', '分間')}
                   {numField('inviteTokenDays', '招待のリンクが使える期間', '日間')}
-                  {numField('teacherPhotoRecommendedKB', '講師の写真のおすすめの大きさ', 'KBまで', '超えると、編集画面に「画質を下げる」を出します')}
+                  {numField('teacherPhotoRecommendedKB', '講師の写真のおすすめの大きさ', 'KBまで', '超えると、編集画面に「画質を下げる」を出します。')}
                   {numField('teacherPhotoHardMaxMB', '講師の写真の上限', 'MBまで')}
                   {numField('systemAlertIntervalHours', 'システムの失敗が続くときに、もう一度知らせる間隔', '時間ごと')}
-                  {numField('stripeEventRetentionDays', 'Stripe の通知の記録を残す期間', '日間')}
-                  {numField('notificationBodyRetentionDays', '送ったメールの本文を残す期間', '日間', '過ぎたら本文だけを消し、送った記録は残します')}
+                  {numField('stripeEventRetentionDays', 'Stripeの通知の記録を残す期間', '日間')}
+                  {numField('notificationBodyRetentionDays', '送ったメールの本文を残す期間', '日間', '過ぎたら本文だけを消し、送った記録は残します。')}
                 </div>
               </details>
-              <div className={draft ? 'save-bar changed' : 'save-bar'}>
-                <span role="status">{draft ? '保存していない変更があります' : '変更はありません'}</span>
-                <div className="row">
-                  <Button onClick={() => (Number(s.graceDays) < loaded.graceDays ? setShortening(true) : void save.run(s))} pending={save.pending} disabled={!draft || blank}>
-                    設定を保存する
-                  </Button>
-                  {draft && (
-                    <Button variant="quiet" onClick={() => setDraft(null)}>
-                      元に戻す
-                    </Button>
-                  )}
-                </div>
-              </div>
+              <SaveBar changed={draft !== null} pending={save.pending} disabled={blank} onSave={() => (Number(s.graceDays) < loaded.graceDays ? setShortening(true) : void save.run(s))} onReset={() => setDraft(null)} />
               <ConfirmDialog
                 open={shortening}
                 title="予約が取り消される生徒がいないか、確かめてください"
                 confirmLabel="短くして保存する"
-                cancelLabel="戻る"
                 pending={save.pending}
                 onCancel={() => setShortening(false)}
                 onConfirm={() => void save.run(s).finally(() => setShortening(false))}
               >
                 <p>
-                  未払いの予約を残しておく日数を、{loaded.graceDays}日から{s.graceDays}日に短くします。すでに{s.graceDays}日を過ぎている未払いの生徒は、このあとすぐにその月の予約が取り消され、メールが届きます。
+                  未払いの猶予を、{loaded.graceDays}日から{s.graceDays}日に短くします。すでに{s.graceDays}日を過ぎている未払いの生徒は、このあとすぐにその月の予約が取り消され、メールが届きます。
                 </p>
               </ConfirmDialog>
               <Catalog />
@@ -541,8 +564,8 @@ function Catalog() {
             title="レッスンの種類"
             flush
             actions={
-              <button type="button" className="link-btn" onClick={() => setAdding('type')}>
-                種類を追加
+              <button type="button" className="link-btn" aria-label="レッスンの種類を追加する" onClick={() => setAdding('type')}>
+                追加する
               </button>
             }
           >
@@ -561,7 +584,7 @@ function Catalog() {
                         {t.kind === 'group' ? `グループ（定員${t.capacity}人）` : '個人'}・{t.durationMinutes}分{t.online ? '・オンライン' : ''}
                       </span>
                     </span>
-                    <button type="button" className="link-btn" disabled={run.pending} onClick={() => void run.run(() => api.patch(`/lesson-types/${t.id}`, { ...t, active: !t.active }), t.active ? `${t.name}を止めました` : `${t.name}を再開しました`)}>
+                    <button type="button" className={t.active ? 'link-btn quiet' : 'link-btn'} aria-label={`${t.name}を${t.active ? '停止する' : '再開する'}`} disabled={run.pending} onClick={() => void run.run(() => api.patch(`/lesson-types/${t.id}`, { ...t, active: !t.active }), t.active ? `${t.name}を停止しました` : `${t.name}を再開しました`)}>
                       {t.active ? '停止する' : '再開する'}
                     </button>
                   </li>
@@ -573,8 +596,8 @@ function Catalog() {
             title="部屋"
             flush
             actions={
-              <button type="button" className="link-btn" onClick={() => setAdding('room')}>
-                部屋を追加
+              <button type="button" className="link-btn" aria-label="部屋を追加する" onClick={() => setAdding('room')}>
+                追加する
               </button>
             }
           >
@@ -590,7 +613,7 @@ function Catalog() {
                         {!r.active && '（停止中）'}
                       </span>
                     </span>
-                    <button type="button" className="link-btn" disabled={run.pending} onClick={() => void run.run(() => api.patch(`/rooms/${r.id}`, { name: r.name, active: !r.active }), r.active ? `${r.name}を止めました` : `${r.name}を再開しました`)}>
+                    <button type="button" className={r.active ? 'link-btn quiet' : 'link-btn'} aria-label={`${r.name}を${r.active ? '停止する' : '再開する'}`} disabled={run.pending} onClick={() => void run.run(() => api.patch(`/rooms/${r.id}`, { name: r.name, active: !r.active }), r.active ? `${r.name}を停止しました` : `${r.name}を再開しました`)}>
                       {r.active ? '停止する' : '再開する'}
                     </button>
                   </li>
@@ -600,7 +623,7 @@ function Catalog() {
           </Panel>
           <ConfirmDialog
             open={adding === 'type'}
-            title="レッスンの種類を追加"
+            title="レッスンの種類を追加する"
             confirmLabel="追加する"
             pending={run.pending}
             confirmDisabled={!lt.name.trim() || !Number(lt.durationMinutes)}
@@ -629,7 +652,7 @@ function Catalog() {
           </ConfirmDialog>
           <ConfirmDialog
             open={adding === 'room'}
-            title="部屋を追加"
+            title="部屋を追加する"
             confirmLabel="追加する"
             pending={run.pending}
             confirmDisabled={!room.trim()}
@@ -666,12 +689,11 @@ function InviteCodes() {
   const stop = useAction(async (id: string) => {
     try {
       await api.del(`/invite-codes/${id}`);
-      toast('招待コードを止めました');
+      toast('招待コードを停止しました');
+      setTarget(null);
       reload();
     } catch (e) {
-      toast(e instanceof Error ? e.message : '止められませんでした', 'error');
-    } finally {
-      setTarget(null);
+      toast(e instanceof Error ? e.message : '停止できませんでした', 'error');
     }
   });
   return (
@@ -699,7 +721,7 @@ function InviteCodes() {
                     </span>
                   </span>
                   {c.active && (
-                    <button type="button" className="link-btn" onClick={() => setTarget(c)}>
+                    <button type="button" className="link-btn quiet" aria-label={`招待コード ${c.code} を停止する`} onClick={() => setTarget(c)}>
                       停止する
                     </button>
                   )}
@@ -709,9 +731,9 @@ function InviteCodes() {
           )
         }
       </Loadable>
-      <ConfirmDialog open={!!target} title="この招待コードを止めますか" confirmLabel="停止する" pending={stop.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void stop.run(target.id)}>
+      <ConfirmDialog open={!!target} title="この招待コードを停止しますか" confirmLabel="停止する" pending={stop.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void stop.run(target.id)}>
         <p>
-          <code>{target?.code}</code> では登録できなくなります。元には戻せません。
+          <code>{target?.code}</code>では登録できなくなります。元には戻せません。
         </p>
       </ConfirmDialog>
     </Panel>

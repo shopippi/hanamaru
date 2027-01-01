@@ -5,6 +5,7 @@ import {
   Empty,
   IconChevronRight,
   Loadable,
+  MailText,
   PageHeader,
   Skeleton,
   TextArea,
@@ -85,7 +86,7 @@ function Detail({ s }: { s: StudentDetail }) {
           </div>
           <div>
             <dt>メール</dt>
-            <dd>{s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : '登録なし'}</dd>
+            <dd>{s.email ? <a href={`mailto:${s.email}`}><MailText>{s.email}</MailText></a> : '登録なし'}</dd>
           </div>
         </dl>
         <section className="stack-sm">

@@ -4,14 +4,13 @@ import {
   Button,
   ConfirmDialog,
   DayCell,
-  IconChevronLeft,
-  IconChevronRight,
   Loadable,
   PageHeader,
   Panel,
   Segmented,
   Select,
   Skeleton,
+  Stepper,
   TextField,
   WEEKDAY_LABELS,
   Warning,
@@ -20,6 +19,7 @@ import {
   fmtDate,
   fmtDateKey,
   fmtDateTime,
+  fmtDayRange,
   fmtTime,
   fmtTimeRange,
   useAction,
@@ -28,12 +28,10 @@ import {
   weekdayOfKey,
 } from '@hanamaru/ui';
 import { api, whoOf, type LessonType, type ReservationRow, type Slot, type StudentRow, type Teacher } from '../api.js';
-import { Flag, SlotPicker } from '../parts.js';
+import { Flag, SlotPicker, UnpaidNotice, type Credit } from '../parts.js';
 
 // 予約カレンダー・代理予約・繰り返し予約（4.1、RS-06、RS-07）
 
-/** 「1月18日」。曜日は日付のマスに出るので省く */
-const fmtDay = (key: string) => fmtDateKey(key).replace(/（.*/, '');
 const mondayOf = (key: string) => addDaysKey(key, -((weekdayOfKey(key) + 6) % 7));
 
 export function Calendar() {
@@ -44,7 +42,9 @@ export function Calendar() {
   const week = mondayOf(/^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : dateKey(new Date()));
   const setWeek = (day: string) => setParams({ date: day }, { replace: true });
   const [teacherId, setTeacherId] = useState('');
-  const [panel, setPanel] = useState<'none' | 'book' | 'series'>('none');
+  // 生徒の詳細から来たときは、その生徒を選んだ状態で開く（?book= / ?series=）
+  const [forStudent] = useState(params.get('book') ?? params.get('series') ?? '');
+  const [panel, setPanel] = useState<'none' | 'book' | 'series'>(params.get('book') ? 'book' : params.get('series') ? 'series' : 'none');
   const to = addDaysKey(week, 6);
   const refs = useLoad(() => Promise.all([api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types'), api.get<StudentRow[]>('/students?status=active')]), []);
   const { state, reload, data } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${week}&to=${to}${teacherId ? `&teacherId=${teacherId}` : ''}`), [week, teacherId]);
@@ -65,14 +65,20 @@ export function Calendar() {
   }
   const folded = !showPast && foldedRef.current?.key === foldKey ? foldedRef.current.days : [];
 
-  const act = useAction(async (fn: () => Promise<unknown>, message: string) => {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const act = useAction(async (id: string, fn: () => Promise<unknown>, message: string) => {
+    setBusyId(id);
     try {
       await fn();
       toast(message);
+      setRejectTarget(null);
+      setCancelTarget(null);
       reload();
       pendings.reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : '操作できませんでした', 'error');
+    } finally {
+      setBusyId(null);
     }
   });
 
@@ -83,52 +89,42 @@ export function Calendar() {
         actions={
           <>
             <Button variant="secondary" onClick={() => setPanel(panel === 'series' ? 'none' : 'series')} aria-expanded={panel === 'series'}>
-              繰り返し予約
+              繰り返し予約する
             </Button>
             <Button variant={panel === 'none' ? 'primary' : 'secondary'} onClick={() => setPanel(panel === 'book' ? 'none' : 'book')} aria-expanded={panel === 'book'}>
-              代理予約
+              代理予約する
             </Button>
           </>
         }
       />
       <div className="stack-lg">
         <Loadable state={refs.state} reload={refs.reload} skeleton={<Skeleton lines={2} />}>
-          {([teachers, types, students]) => (
+          {([, types, students]) => (
             <>
-              {panel === 'book' && <BookPanel types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
-              {panel === 'series' && <SeriesPanel types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
-              {teachers.length > 1 && (
-                <select aria-label="講師で絞り込む" className="select inline" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
-                  <option value="">すべての講師</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+              {panel === 'book' && <BookPanel initial={forStudent} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
+              {panel === 'series' && <SeriesPanel initial={forStudent} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
             </>
           )}
         </Loadable>
         <div>
-          <div className="week-nav">
-            <button type="button" className="btn btn-icon" aria-label="前の週" onClick={() => setWeek(addDaysKey(week, -7))}>
-              <IconChevronLeft />
-            </button>
-            <h2 className="week-nav-label" aria-live="polite">
-              {fmtDay(week)}〜{to.slice(0, 7) === week.slice(0, 7) ? `${Number(to.slice(8))}日` : fmtDay(to)}
-            </h2>
-            <button type="button" className="btn btn-icon" aria-label="次の週" onClick={() => setWeek(addDaysKey(week, 7))}>
-              <IconChevronRight />
-            </button>
-          </div>
-          {week !== thisWeek && (
-            <p className="week-note center">
+          <div className="row filters">
+            <Stepper label={fmtDayRange(week, to)} prev="前の週" next="次の週" onPrev={() => setWeek(addDaysKey(week, -7))} onNext={() => setWeek(addDaysKey(week, 7))} />
+            {(refs.data?.[0].length ?? 0) > 1 && (
+              <select aria-label="講師で絞り込む" className="select inline" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                <option value="">すべての講師</option>
+                {refs.data![0].map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {week !== thisWeek && (
               <button type="button" className="link-btn" onClick={() => setWeek(today)}>
                 今週へ戻る
               </button>
-            </p>
-          )}
+            )}
+          </div>
           <Loadable state={state} reload={reload} skeleton={<Skeleton lines={10} />}>
             {(list) => (
               <>
@@ -172,10 +168,10 @@ export function Calendar() {
                                 <span className="res-actions">
                                   {r.status === 'pending' && (
                                     <>
-                                      <Button onClick={() => void act.run(() => api.post(`/reservations/${r.id}/decide`, { approve: true }), '承認しました')} disabled={act.pending}>
+                                      <Button aria-label={`${nameAt(r)}の仮予約を承認する`} onClick={() => void act.run(r.id, () => api.post(`/reservations/${r.id}/decide`, { approve: true }), '承認しました')} pending={busyId === r.id && !rejectTarget} disabled={act.pending}>
                                         承認する
                                       </Button>
-                                      <Button variant="secondary" onClick={() => setRejectTarget(r)}>
+                                      <Button variant="secondary" aria-label={`${nameAt(r)}の仮予約を却下する`} onClick={() => setRejectTarget(r)}>
                                         却下する
                                       </Button>
                                     </>
@@ -186,15 +182,15 @@ export function Calendar() {
                                       label={`${whoOf(r)}の出欠`}
                                       value={r.attendance as string}
                                       disabled={act.pending}
-                                      options={[['attended', '出席'], ['no_show', '無断欠席']]}
+                                      options={[['attended', '出席'], ['no_show', '欠席']]}
                                       onChange={(v) =>
                                         v !== r.attendance &&
-                                        void act.run(() => api.post(`/reservations/${r.id}/attendance`, { attendance: v }), v === 'attended' ? '出席にしました' : '無断欠席にしました（回数は戻りません）')
+                                        void act.run(r.id, () => api.post(`/reservations/${r.id}/attendance`, { attendance: v }), v === 'attended' ? '出席にしました' : '欠席にしました（回数は戻りません）')
                                       }
                                     />
                                   )}
                                   {r.status !== 'pending' && (
-                                    <button type="button" className="link-btn quiet" onClick={() => (setRefund(new Date() <= new Date(r.cancelDeadline)), setCancelTarget(r))}>
+                                    <button type="button" className="link-btn quiet" aria-label={`${nameAt(r)}の予約を取り消す`} onClick={() => (setRefund(new Date() <= new Date(r.cancelDeadline)), setCancelTarget(r))}>
                                       取り消す
                                     </button>
                                   )}
@@ -221,8 +217,7 @@ export function Calendar() {
         onCancel={() => setRejectTarget(null)}
         onConfirm={() => {
           const r = rejectTarget!;
-          setRejectTarget(null);
-          void act.run(() => api.post(`/reservations/${r.id}/decide`, { approve: false }), '却下しました。回数を戻しました');
+          void act.run(r.id, () => api.post(`/reservations/${r.id}/decide`, { approve: false }), '却下しました。回数を戻しました');
         }}
       >
         {rejectTarget && (
@@ -241,8 +236,7 @@ export function Calendar() {
         onCancel={() => setCancelTarget(null)}
         onConfirm={() => {
           const r = cancelTarget!;
-          setCancelTarget(null);
-          void act.run(() => api.post(`/reservations/${r.id}/cancel`, { refund }), !r.studentId ? '取り消しました。体験の申し込みは「日時が未定」に戻りました' : refund ? '取り消しました。回数を戻しました' : '取り消しました（回数は戻していません）');
+          void act.run(r.id, () => api.post(`/reservations/${r.id}/cancel`, { refund }), !r.studentId ? '取り消しました。体験の申し込みは「日時が未定」に戻りました' : refund ? '取り消しました。回数を戻しました' : '取り消しました（回数は戻していません）');
         }}
       >
         {cancelTarget && (
@@ -285,7 +279,7 @@ export function Calendar() {
                 </span>
               </label>
             </div>}
-            {new Date(cancelTarget.startsAt) < new Date() && <p>このレッスンの時刻は過ぎています。休んだ記録だけを残すときは、取り消さずに「無断欠席」を選んでください。</p>}
+            {new Date(cancelTarget.startsAt) < new Date() && <p>このレッスンの時刻は過ぎています。休んだ記録だけを残すときは、取り消さずに「欠席」を選んでください。</p>}
             <p className="small muted">{cancelTarget.studentId ? '生徒' : '申し込んだ方'}にメールでお知らせします。{cancelTarget.studentId && !refund && 'メールには「ご本人のキャンセル（締切後）」と書かれます。'}{!cancelTarget.studentId && '体験の画面で、日時を決め直せます。'}</p>
           </div>
         )}
@@ -294,6 +288,9 @@ export function Calendar() {
   );
 }
 
+/** だれの、いつの予約か（ボタンの読み上げに使う） */
+const nameAt = (r: ReservationRow) => `${whoOf(r)}${r.studentId ? 'さん' : ''} ${fmtDate(r.startsAt)}${fmtTime(r.startsAt)}`;
+
 function useStudentTeachers(studentId: string) {
   return useLoad(
     () =>
@@ -301,9 +298,10 @@ function useStudentTeachers(studentId: string) {
         ? api
             .get<{
               teachers: { id: string; name: string }[];
-              creditLedger: { month: string; delta: number }[];
+              credits: Credit[];
+              unpaidMonths: string[];
             }>(`/students/${studentId}`)
-        : Promise.resolve({ teachers: [], creditLedger: [] }),
+        : Promise.resolve({ teachers: [], credits: [], unpaidMonths: [] }),
     [studentId],
   );
 }
@@ -318,9 +316,9 @@ function NoTeacher({ studentId }: { studentId: string }) {
 }
 
 /** 管理者の代理予約。公開期間より先や締切後でも入れられる（RS-07） */
-function BookPanel({ types, students, onDone, onCancel }: { types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
+function BookPanel({ initial, types, students, onDone, onCancel }: { initial: string; types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
-  const [studentId, setStudentId] = useState('');
+  const [studentId, setStudentId] = useState(initial);
   const [chosen, setChosen] = useState('');
   const assigned = useStudentTeachers(studentId);
   const teachers = assigned.data?.teachers ?? [];
@@ -338,8 +336,10 @@ function BookPanel({ types, students, onDone, onCancel }: { types: LessonType[];
       toast(`${studentName}さんの${fmtDate(s.startsAt)}${fmtTime(s.startsAt)}を予約しました${r.warning ? `（${r.warning}）` : ''}`, r.warning ? 'error' : 'success');
       assigned.reload();
       onDone();
+      return true;
     } catch (e) {
       toast(e instanceof Error ? e.message : '予約できませんでした', 'error');
+      return false;
     }
   });
   return (
@@ -365,6 +365,7 @@ function BookPanel({ types, students, onDone, onCancel }: { types: LessonType[];
           </Select>
         </div>
         {studentId && assigned.data && teachers.length === 0 && <NoTeacher studentId={studentId} />}
+        {studentId && assigned.data && <UnpaidNotice studentId={studentId} months={assigned.data.unpaidMonths} />}
         {teacherId && assigned.data && (
           <SlotPicker
             key={studentId + teacherId}
@@ -376,7 +377,8 @@ function BookPanel({ types, students, onDone, onCancel }: { types: LessonType[];
             personName={studentName}
             title="この内容で予約しますか"
             note="回数を1回使い、生徒に確定のメールを送ります。"
-            credits={(m) => assigned.data!.creditLedger.filter((l) => l.month === m).reduce((n, l) => n + l.delta, 0)}
+            credits={assigned.data.credits}
+            blockedMonths={assigned.data.unpaidMonths}
             confirmLabel="予約する"
             pending={book.pending}
             onBook={book.run}
@@ -388,10 +390,10 @@ function BookPanel({ types, students, onDone, onCancel }: { types: LessonType[];
 }
 
 /** 毎週の繰り返し予約（RS-07）。各月の回数から使い、足りない月は警告を出す */
-function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
+function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: string; types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({
-    studentId: '',
+    studentId: initial,
     teacherId: '',
     lessonTypeId: '',
     weekday: String(weekdayOfKey(dateKey(new Date()))),
@@ -406,8 +408,16 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
   const assigned = useStudentTeachers(form.studentId);
   const teachers = assigned.data?.teachers ?? [];
   const teacherId = form.teacherId || (teachers.length === 1 ? teachers[0]!.id : '');
-  // 何回分を作るか。休みや埋まっている日は、作るときに除かれる
-  const count = first && form.endDate && first <= form.endDate ? Math.floor((Date.parse(form.endDate) - Date.parse(first)) / (7 * 86_400_000)) + 1 : 0;
+  // 作る前に、入れられる日・除く日・回数が足りない月を API に調べてもらう。取り消しは1件ずつなので、先に見せる
+  const [preview, setPreview] = useState<{ dates: string[]; skipped: { date: string; reason: string }[]; warnings: string[] } | null>(null);
+  const check = useAction(async () => {
+    try {
+      setPreview(await api.post('/series/preview', { ...form, teacherId, weekday: Number(form.weekday) }));
+      setConfirming(true);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '確かめられませんでした', 'error');
+    }
+  });
   const [result, setResult] = useState<{
     created: unknown[];
     skipped: { date: string; reason: string }[];
@@ -425,7 +435,6 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
       setResult({ ...r, studentName: students.find((s) => s.id === form.studentId)?.name ?? '' });
       onDone();
     } catch (e) {
-      setConfirming(false);
       toast(e instanceof Error ? e.message : '作れませんでした', 'error');
     }
   });
@@ -435,8 +444,8 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
       onClose={onCancel}
       footer={
         result ? undefined : (
-          <Button onClick={() => setConfirming(true)} pending={create.pending} disabled={!form.studentId || !teacherId || !form.lessonTypeId || !form.startTime || !first || !form.endDate || first > form.endDate}>
-            繰り返し予約を作る
+          <Button onClick={() => void check.run()} pending={check.pending} pendingLabel="確かめています…" disabled={!form.studentId || !teacherId || !form.lessonTypeId || !form.startTime || !first || !form.endDate || first > form.endDate}>
+            内容を確かめる
           </Button>
         )
       }
@@ -462,7 +471,7 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
           )}
           <p>
             <Button variant="secondary" onClick={() => setResult(null)}>
-              続けて作る
+              続けて予約する
             </Button>
           </p>
         </div>
@@ -506,7 +515,8 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
           <TextField label="最後の日" type="date" value={form.endDate} onChange={set('endDate')} />
         </div>
         {form.studentId && assigned.data && teachers.length === 0 && <NoTeacher studentId={form.studentId} />}
-        <ConfirmDialog open={confirming} title="この内容で繰り返し予約を作りますか" confirmLabel="繰り返し予約を作る" cancelLabel="戻る" pending={create.pending} onCancel={() => setConfirming(false)} onConfirm={() => void create.run()}>
+        {form.studentId && assigned.data && <UnpaidNotice studentId={form.studentId} months={assigned.data.unpaidMonths} />}
+        <ConfirmDialog open={confirming} title="この内容で予約しますか" confirmLabel={preview?.dates.length ? `${preview.dates.length}回を予約する` : '予約する'} confirmDisabled={!preview?.dates.length} pending={create.pending} onCancel={() => setConfirming(false)} onConfirm={() => void create.run()}>
           <div className="stack">
             <dl className="summary">
               <div>
@@ -535,10 +545,24 @@ function SeriesPanel({ types, students, onDone, onCancel }: { types: LessonType[
               </div>
               <div>
                 <dt>回数</dt>
-                <dd className="num">最大{count}回</dd>
+                <dd className="num">{preview?.dates.length ?? 0}回</dd>
               </div>
             </dl>
-            <p>教室の休みや、ほかの予約と重なる日は除きます。生徒にメールは送りません。あとで取り消すときは1件ずつで、そのたびに生徒へメールが届きます。</p>
+            {preview && (preview.warnings.length > 0 || preview.skipped.length > 0) && (
+              <Warning title={preview.dates.length ? '確かめてください' : '予約できる日がありません'}>
+                <ul className="todo-list">
+                  {preview.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                  {preview.skipped.map((s) => (
+                    <li key={s.date}>
+                      {fmtDateKey(s.date)}は除きます（{s.reason}）
+                    </li>
+                  ))}
+                </ul>
+              </Warning>
+            )}
+            <p>生徒にメールは送りません。あとで取り消すときは1件ずつで、そのたびに生徒へメールが届きます。</p>
           </div>
         </ConfirmDialog>
       </div>

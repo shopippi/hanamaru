@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
   Checkbox,
@@ -11,6 +11,7 @@ import {
   PageHeader,
   Panel,
   Skeleton,
+  Stepper,
   TextField,
   addDaysKey,
   dateKey,
@@ -26,7 +27,7 @@ import {
   useToast,
 } from '@hanamaru/ui';
 import { api, type Course, type Package, type StudentRow } from '../api.js';
-import { Flag, None, UnpaidFlag } from '../parts.js';
+import { Flag, MonthSelect, None, UnpaidFlag } from '../parts.js';
 
 // 入金状況（PY-09）、現金の入金（PY-06）、CSV（PY-15）、単発の請求（PY-17）、料金（PY-01、PY-02、PY-14）
 
@@ -40,6 +41,8 @@ interface PaymentRow {
   paidAt: string | null;
   graceDaysLeft: number | null;
 }
+/** 未払いの一覧（どの月のものか付き） */
+type UnpaidRow = PaymentRow & { month: string };
 
 /** まだの分を先に言う。済んだ分は続けて小さく */
 function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
@@ -58,8 +61,22 @@ function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
 
 export function Payments() {
   const toast = useToast();
-  const [month, setMonth] = useState(monthKey(new Date()));
-  const [unpaid, setUnpaid] = useState(false);
+  // 見ている月は URL に持つ。生徒の詳細から戻っても、同じ月が開く
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('month') ?? '';
+  const thisMonth = monthKey(new Date());
+  const urlMonth = /^\d{4}-\d{2}$/.test(asked) ? asked : thisMonth;
+  const urlUnpaid = params.get('unpaid') === '1';
+  // URL の書き換えは一拍遅れて届くので、押した結果は手元の値ですぐ見せる
+  const [{ month, unpaid }, setView] = useState({ month: urlMonth, unpaid: urlUnpaid });
+  useEffect(() => setView({ month: urlMonth, unpaid: urlUnpaid }), [urlMonth, urlUnpaid]);
+  const show = (m: string, u: boolean) => {
+    setView({ month: m, unpaid: u });
+    setParams({ ...(m === thisMonth ? {} : { month: m }), ...(u ? { unpaid: '1' } : {}) }, { replace: true });
+  };
+  const open = useLoad(() => api.get<UnpaidRow[]>('/payments/unpaid'), []);
+  // 見ている月のほかに、未払いが残っている月（古い順）
+  const others = [...new Set((open.data ?? []).map((u) => u.month))].filter((m) => m !== month).sort();
   const { state, reload } = useLoad(() => api.get<PaymentRow[]>(`/payments?month=${month}${unpaid ? '&unpaid=1' : ''}`), [month, unpaid]);
   // どの月の行を押したかを、行と一緒に持つ。確かめている間に月を切り替えても、別の月を入金済みにしない
   const [target, setTarget] = useState<(PaymentRow & { month: string }) | null>(null);
@@ -69,21 +86,31 @@ export function Payments() {
       toast(`${p.studentName}さんの${fmtMonthShort(p.month)}分を入金済みにしました`);
       setTarget(null);
       reload();
+      open.reload();
     } catch (e) {
-      setTarget(null);
       toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
     }
   });
-  const [from, setFrom] = useState(`${month}-01`);
+  const [from, setFrom] = useState(`${thisMonth}-01`);
   const [to, setTo] = useState(dateKey(new Date()));
   return (
     <div>
       <PageHeader title="入金" />
       <div className="stack-lg">
         <div className="row filters">
-          <input aria-label="対象月" type="month" className="input inline" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
-          <Checkbox label="未払い・決済失敗だけ" checked={unpaid} onChange={(e) => setUnpaid(e.target.checked)} />
+          <Stepper label={fmtMonth(month)} prev="前の月" next="次の月" onPrev={() => show(shiftMonthKey(month, -1), unpaid)} onNext={() => show(shiftMonthKey(month, 1), unpaid)} />
+          <Checkbox label="未払い・決済失敗だけ" checked={unpaid} onChange={(e) => show(month, e.target.checked)} />
         </div>
+        {others.length > 0 && (
+          <p className="other-months">
+            ほかの月の未払い:
+            {others.map((m) => (
+              <Link key={m} to={`/payments?month=${m}&unpaid=1`}>
+                {fmtMonth(m)} {open.data!.filter((u) => u.month === m).length}件
+              </Link>
+            ))}
+          </p>
+        )}
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
           {(rows) =>
             rows.length === 0 ? (
@@ -122,19 +149,18 @@ export function Payments() {
                       <td role="cell" className="short">{METHOD_LABEL[p.method]}</td>
                       <td role="cell">
                         {p.status === 'succeeded' ? (
-                          <>
-                            入金済み {p.paidAt && <span className="muted">{fmtDateTime(p.paidAt)}</span>}
-                          </>
+                          <span className="flag-note">
+                            <span>入金済み</span>
+                            {p.paidAt && <span className="muted">{fmtDateTime(p.paidAt)}</span>}
+                          </span>
                         ) : (
-                          <>
-                            <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
-                          </>
+                          <UnpaidFlag status={p.status} graceDaysLeft={p.graceDaysLeft} />
                         )}
                       </td>
                       <td role="cell" data-m="action" className="right">
                         {p.status !== 'succeeded' && (
-                          <Button variant="secondary" onClick={() => setTarget({ ...p, month })}>
-                            現金の入金を記録
+                          <Button variant="secondary" aria-label={`${p.studentName}さんの現金の入金を記録する`} onClick={() => setTarget({ ...p, month })}>
+                            現金の入金を記録する
                           </Button>
                         )}
                       </td>
@@ -214,8 +240,11 @@ export function Charges() {
                     <button type="button" className="list-row disclosure" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
                       <span className="list-row-main">
                         <span className="list-title">{c.title}</span>
-                        <span className="list-meta">
-                          {c.total}人のうち{c.paid}人が入金済み{c.dueDate && <span className="nowrap">・期限 {fmtDateKey(c.dueDate)}</span>}
+                        <span className="list-meta parts">
+                          <span className="unit">
+                            入金済み {c.paid}／{c.total}人
+                          </span>
+                          {c.dueDate && <span className="unit">期限 {fmtDateKey(c.dueDate)}</span>}
                         </span>
                       </span>
                       <span className="num strong">{fmtYen(c.amount)}</span>
@@ -241,12 +270,11 @@ function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () 
     try {
       await api.post(`/charge-items/${id}/paid`);
       toast('入金済みにしました');
+      setTarget(null);
       reload();
       onChanged();
     } catch (e) {
       toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
-    } finally {
-      setTarget(null);
     }
   });
   return (
@@ -261,7 +289,7 @@ function ChargeItems({ chargeId, onChanged }: { chargeId: string; onChanged: () 
               ) : (
                 <>
                   <Flag>未払い</Flag>
-                  <Button variant="secondary" onClick={() => setTarget(i)}>
+                  <Button variant="secondary" aria-label={`${i.studentName}さんを入金済みにする`} onClick={() => setTarget(i)}>
                     入金済みにする
                   </Button>
                 </>
@@ -297,7 +325,6 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
       await api.post('/charges', { id, title, amount: Number(amount), dueDate, studentIds: ids });
       onDone(`${ids.length}人に「${title}」を請求しました`);
     } catch (e) {
-      setConfirming(false);
       toast(e instanceof Error ? e.message : '作れませんでした', 'error');
     }
   });
@@ -336,7 +363,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
         )}
       </Loadable>
       </div>
-      <ConfirmDialog open={confirming} title="この内容で請求しますか" confirmLabel="請求する" cancelLabel="戻る" pending={save.pending} onCancel={() => setConfirming(false)} onConfirm={() => void save.run()}>
+      <ConfirmDialog open={confirming} title="この内容で請求しますか" confirmLabel="請求する" pending={save.pending} onCancel={() => setConfirming(false)} onConfirm={() => void save.run()}>
         <dl className="summary">
           <div>
             <dt>請求の名前</dt>
@@ -390,8 +417,8 @@ export function Pricing() {
               title="入会セット（税込）"
               flush
               actions={
-                <button type="button" className="link-btn" onClick={() => setAdding('package')}>
-                  入会セットを追加
+                <button type="button" className="link-btn" aria-label="入会セットを追加する" onClick={() => setAdding('package')}>
+                  追加する
                 </button>
               }
             >
@@ -437,7 +464,8 @@ export function Pricing() {
                           <td role="cell" data-m="action" className="fit right">
                             <button
                               type="button"
-                              className="link-btn"
+                              className={p.active ? 'link-btn quiet' : 'link-btn'}
+                              aria-label={`${p.name}を${p.active ? '非表示にする' : '表示する'}`}
                               disabled={run.pending}
                               onClick={() => void run.run(() => api.patch(`/packages/${p.id}`, { ...p, active: !p.active }), p.active ? '入会画面に出さないようにしました' : '入会画面に出しました')}
                             >
@@ -454,8 +482,8 @@ export function Pricing() {
               title="月額コース（税込）"
               flush
               actions={
-                <button type="button" className="link-btn" onClick={() => setAdding('course')}>
-                  月額コースを追加
+                <button type="button" className="link-btn" aria-label="月額コースを追加する" onClick={() => setAdding('course')}>
+                  追加する
                 </button>
               }
             >
@@ -498,6 +526,7 @@ export function Pricing() {
                             <button
                               type="button"
                               className="link-btn"
+                              aria-label={`${c.name}の料金を改定する`}
                               onClick={() => setRevise({ courseId: c.id, name: c.name, current: c.amount, amount: '', applyToExisting: false, effectiveMonth: '' })}
                             >
                               料金を改定する
@@ -514,7 +543,7 @@ export function Pricing() {
       </Loadable>
       <ConfirmDialog
         open={adding === 'package'}
-        title="入会セットを追加"
+        title="入会セットを追加する"
         confirmLabel="追加する"
         pending={run.pending}
         confirmDisabled={!pkg.name || !pkg.lessonCount || !pkg.lessonsPrice}
@@ -536,7 +565,7 @@ export function Pricing() {
       </ConfirmDialog>
       <ConfirmDialog
         open={adding === 'course'}
-        title="月額コースを追加"
+        title="月額コースを追加する"
         confirmLabel="追加する"
         pending={run.pending}
         confirmDisabled={!course.name || !course.lessonsPerMonth || !course.amount}
@@ -557,9 +586,8 @@ export function Pricing() {
       </ConfirmDialog>
       <ConfirmDialog
         open={!!revise}
-        title={`${revise?.name ?? ''}の料金を改定`}
+        title={`${revise?.name ?? ''}の料金を改定する`}
         confirmLabel={revising ? '改定する' : '内容を確かめる'}
-        cancelLabel={revising ? '戻る' : undefined}
         pending={run.pending}
         confirmDisabled={!revise?.amount || num(revise.amount) === revise.current || (revise.applyToExisting && !revise.effectiveMonth)}
         onCancel={() => (revising ? setRevising(false) : setRevise(null))}
@@ -630,7 +658,7 @@ export function Pricing() {
               </div>
             </fieldset>
             {revise.applyToExisting && (
-              <TextField label="適用する月" type="month" hint="この月の月謝から新しい料金になります" value={revise.effectiveMonth} onChange={(e) => setRevise({ ...revise, effectiveMonth: e.target.value })} />
+              <MonthSelect label="適用する月" from={1} to={12} hint="この月の月謝から、新しい料金になります。" value={revise.effectiveMonth} onChange={(m) => setRevise({ ...revise, effectiveMonth: m })} />
             )}
             <p className="small muted">入会セットの金額は変わりません。変えるときは、新しいセットを追加して、古いセットを非表示にしてください。</p>
           </div>

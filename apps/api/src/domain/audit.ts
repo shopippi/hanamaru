@@ -71,7 +71,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 
 const STATUS: Record<string, string> = { trial: '体験', enrolling: '入会手続き中', active: '在籍中', suspended: '休会', withdrawn: '退会' };
 const METHOD: Record<string, string> = { card: 'カード', konbini: 'コンビニ', paypay: 'PayPay', cash: '現金' };
-const ATTENDANCE: Record<string, string> = { scheduled: '予定', attended: '出席', no_show: '無断欠席' };
+const ATTENDANCE: Record<string, string> = { scheduled: '予定', attended: '出席', no_show: '欠席' };
 const TRIAL_STATUS: Record<string, string> = { new: '日時が未定', scheduled: '日時確定', contacted: '連絡済み', booked: '日時確定', done: '実施済み', cancelled: '取り消し' };
 
 const yen = (n: unknown) => (typeof n === 'number' ? `${n.toLocaleString('ja-JP')}円` : '');

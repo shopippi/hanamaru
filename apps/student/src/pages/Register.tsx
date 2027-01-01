@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, Loadable, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, focusFirstError } from '@hanamaru/ui';
+import { Button, Loadable, PasswordField, Skeleton, TextField, Turnstile, Warning, fieldErrors, useLoad, AuthFrame, focusFirstError, useUnsaved } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -13,6 +13,7 @@ export function Register() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  useUnsaved(!done && !pending && Object.values(form).some(Boolean));
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = async (e: FormEvent) => {
@@ -53,6 +54,10 @@ export function Register() {
             ) : done ? (
               <div className="stack">
                 <p>登録しました。教室で確認したあと、予約できるようになります。</p>
+                <p>
+                  ログインには <strong>{form.email}</strong> を使います。宛先が違うときは、教室にご連絡ください。
+                </p>
+                <Contact />
                 <a className="btn btn-primary btn-block" href="/login">
                   ログイン画面へ
                 </a>
@@ -61,13 +66,13 @@ export function Register() {
               <form className="stack" onSubmit={submit} noValidate>
                 {error && <Warning title={error} />}
                 {opt.inviteCodeRequired && (
-                  <TextField label="招待コード" hint="入会時にお渡ししたコード" autoCapitalize="characters" autoComplete="off" value={form.inviteCode} error={errors.inviteCode} onChange={set('inviteCode')} />
+                  <TextField label="招待コード" hint="入会のときにお渡ししたコード" autoCapitalize="characters" autoComplete="off" value={form.inviteCode} error={errors.inviteCode} onChange={set('inviteCode')} />
                 )}
-                <TextField label="レッスンを受ける方のお名前" autoComplete="name" value={form.studentName} error={errors.studentName} onChange={set('studentName')} />
+                <TextField label="レッスンを受ける方のお名前" autoComplete="off" value={form.studentName} error={errors.studentName} onChange={set('studentName')} />
                 <TextField label="保護者のお名前" optional hint="レッスンを受ける方が未成年のとき" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
                 <TextField label="電話番号" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} error={errors.phone} onChange={set('phone')} />
                 <TextField label="メールアドレス" hint="ログインに使います" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
-                <TextField label="パスワード" hint="8文字以上" type="password" autoComplete="new-password" value={form.password} error={errors.password} onChange={set('password')} />
+                <PasswordField label="パスワード" hint="8文字以上" autoComplete="new-password" value={form.password} error={errors.password} onChange={set('password')} />
                 <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
                 <Button type="submit" block pending={pending}>
                   登録する

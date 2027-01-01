@@ -114,7 +114,7 @@ export async function retryNotifications(ctx: Ctx): Promise<number> {
 async function loadFailedNotification(ctx: Ctx, id: string) {
   const [n] = await ctx.db.select().from(notifications).where(eq(notifications.id, id));
   if (!n) throw notFound('通知が見つかりません');
-  if (n.status !== 'failed') throw conflict('この通知は、送れなかった通知ではありません');
+  if (n.status !== 'failed') throw conflict('この通知は再送の対象ではありません');
   return n;
 }
 

@@ -134,7 +134,7 @@ test('UI-01 / UI-03 / UI-04 / UI-05 / UI-19 管理の画面', async ({ page }) =
   // 講師の詳細（プロフィールと写真: TC-06）
   await page.goto(`${MANAGE}/teachers`);
   await page.locator('main .list-title').first().click();
-  await page.getByRole('button', { name: 'プロフィールを保存' }).waitFor();
+  await page.getByLabel('担当の楽器').waitFor();
   await page.waitForTimeout(400);
   expect(await audit(page), '/teachers/:id').toEqual([]);
 });

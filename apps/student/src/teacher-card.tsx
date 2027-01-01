@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { IconChevronDown, IconTeacher } from '@hanamaru/ui';
+import { Avatar, IconChevronDown } from '@hanamaru/ui';
 import type { TeacherProfile } from './api.js';
 
 // 講師のプロフィール（TC-05）。名前と写真だけを出しておき、押すとメッセージと経歴が下へ滑らかに伸びる。
@@ -24,13 +24,7 @@ export function TeacherCard({
     <article className="accordion" data-open={open || undefined}>
       <Heading className="accordion-heading">
         <button type="button" className="accordion-trigger" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
-          {teacher.photo ? (
-            <img className="profile-photo" src={teacher.photo} alt="" width={64} height={64} />
-          ) : (
-            <span className="profile-photo photo-empty" aria-hidden="true">
-              <IconTeacher size={28} />
-            </span>
-          )}
+          <Avatar name={teacher.name} photo={teacher.photo} />
           <span className="accordion-title">
             <span className="accordion-name">{teacher.name}</span>
             {teacher.instruments.length > 0 && <span className="list-meta">{teacher.instruments.join('、')}</span>}
@@ -41,7 +35,8 @@ export function TeacherCard({
       </Heading>
       <div className="accordion-body" id={bodyId} role="region" aria-label={`${teacher.name}のプロフィール`} inert={!open}>
         <div className="accordion-inner">
-          <div className="panel-body stack">
+          <div className={children ? 'panel-body profile-cols' : 'panel-body'}>
+            <div className="stack">
             {teacher.message && <blockquote className="profile-quote prose-text">{teacher.message}</blockquote>}
             {teacher.career && (
               <div className="stack-sm">
@@ -49,6 +44,7 @@ export function TeacherCard({
                 <p className="pre prose-text">{teacher.career}</p>
               </div>
             )}
+            </div>
             {children}
           </div>
         </div>

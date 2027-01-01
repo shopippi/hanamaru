@@ -13,11 +13,19 @@ import { cancelDeadlineLabel, getSettings } from './settings.js';
 /** 保護者アカウントの子ども一覧（ST-04 の切り替え用） */
 export async function myStudents(ctx: Ctx, actor: Actor) {
   if (actor.kind !== 'account') return [];
-  return ctx.db
-    .select({ id: students.id, name: students.name, status: students.status })
-    .from(students)
-    .where(eq(students.accountId, actor.accountId))
-    .orderBy(asc(students.createdAt));
+  const list = await ctx.db.select().from(students).where(eq(students.accountId, actor.accountId)).orderBy(asc(students.createdAt));
+  if (list.length === 0) return [];
+  const due = await ctx.db
+    .select({ studentId: payments.studentId, status: payments.status })
+    .from(payments)
+    .where(and(inArray(payments.studentId, list.map((s) => s.id)), eq(payments.kind, 'monthly'), inArray(payments.status, ['pending', 'failed'])));
+  return list.map((s) => ({
+    id: s.id,
+    name: s.name,
+    status: s.status,
+    /** お支払いが要る（引き落としの失敗、自分で払う月謝の未払い）。きょうだいの切り替えに出す */
+    paymentDue: due.some((p) => p.studentId === s.id && (p.status === 'failed' || !hasAutopay(s))),
+  }));
 }
 
 export type PaymentState = 'paid' | 'confirming' | 'unpaid' | 'failed' | 'none';
@@ -112,6 +120,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     carriedIn: await carriedInto(ctx.db, s.id, month),
     /** 使わなかった分が、すべて翌月末まで使えるか（PY-07）。休会・退会の予定があるときは案内しない */
     carriesOver: own > 0 && settings.carryoverEnabled && own <= settings.carryoverMax && s.status === 'active' && !s.scheduledStatus,
+    /** 使わなかった分が、今月の末日でなくなる（繰り越しをしない設定のとき） */
+    expires: remaining > 0 && !settings.carryoverEnabled && s.status === 'active',
     nextMonth: {
       month: addMonths(month, 1),
       remaining: Math.max(0, await availableCredits(ctx.db, s, addMonths(month, 1), now)),

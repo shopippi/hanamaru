@@ -14,7 +14,7 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       if (head && getComputedStyle(head).position === 'absolute') return false;
       const r = e.getBoundingClientRect();
       const s = getComputedStyle(e);
-      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !e.closest('[aria-hidden="true"],.visually-hidden');
+      return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && !e.closest('[aria-hidden="true"],.visually-hidden');
     };
     const label = (e: Element) =>
       `${e.tagName.toLowerCase()}${typeof (e as HTMLElement).className === 'string' && (e as HTMLElement).className ? '.' + (e as HTMLElement).className.trim().split(/\s+/).slice(0, 2).join('.') : ''} 「${((e as HTMLElement).innerText || e.getAttribute('aria-label') || '').trim().slice(0, 20)}」`;
@@ -28,6 +28,9 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       const r = e.getBoundingClientRect();
       if (r.right > W + 1) issues.push(`画面の右へはみ出している ${label(e)}`);
     }
+    // 値が入らずに崩れた文
+    const broken = /undefined|NaN|\[object |Invalid Date|null[回円日月人件]/.exec(document.body.innerText);
+    if (broken) issues.push(`文が崩れている 「${document.body.innerText.slice(Math.max(0, broken.index - 15), broken.index + 15)}」`);
     // 枠からのはみ出し（長い URL など）
     for (const e of document.querySelectorAll('p,span,a,strong,dd,li,h1,h2,h3')) {
       if (!visible(e) || e.closest(scroller)) continue;
@@ -91,8 +94,8 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       if (d.left < t.left || d.right > t.right || d.top < t.top || d.bottom > t.bottom) issues.push('お知らせの点がタブの外に出ている');
       if (text && d.right > text.left && d.left < text.right && d.bottom > text.top + 2) issues.push('お知らせの点がタブの文字に重なっている');
     }
-    // 画面に貼り付く帯（上の帯と下のタブ）が、高さの3分の1を超えない
-    const fixed = [...document.querySelectorAll('.appbar,.tabbar')].filter((e) => visible(e) && ['fixed', 'sticky'].includes(getComputedStyle(e).position)).reduce((n, e) => n + e.getBoundingClientRect().height, 0);
+    // 画面に貼り付く帯（上の帯・下のタブ・保存の帯）が、高さの3分の1を超えない
+    const fixed = [...document.querySelectorAll('.appbar,.tabbar,.save-bar')].filter((e) => visible(e) && ['fixed', 'sticky'].includes(getComputedStyle(e).position)).reduce((n, e) => n + e.getBoundingClientRect().height, 0);
     if (fixed > window.innerHeight * 0.34) issues.push(`上下の帯が画面の${Math.round((fixed / window.innerHeight) * 100)}%をふさいでいる`);
     // 確認画面は、画面に収まり、ボタンがいつも見えている
     const dialog = document.querySelector('dialog[open].dialog');

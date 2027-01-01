@@ -127,10 +127,10 @@ export function SchoolHours() {
                         {x.windows.length === 0 ? (
                           <CalLine full="休み" short="休み" />
                         ) : (
-                          x.windows.map((w) => <CalLine key={w.startTime} strong full={compactRange(w.startTime, w.endTime)} short={hourRange(w.startTime, w.endTime)} />)
+                          x.windows.map((w) => <CalLine key={w.startTime} full={compactRange(w.startTime, w.endTime)} short={hourRange(w.startTime, w.endTime)} />)
                         )}
                         {x.closures.length > 0 && <CalLine full="休講" short="休講" />}
-                        {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`予約${x.reservations}`} />}
+                        {x.reservations > 0 && <CalLine count full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
                       </>
                     );
                   }}
@@ -140,7 +140,7 @@ export function SchoolHours() {
                     <span className="cal-short">10〜21: 10時から21時まで受付</span>
                     <span className="cal-full">時刻: 受付時間</span>
                   </span>
-                  {cal.days.some((x) => x.reservations > 0) && <span>予約: 入っている件数</span>}
+                  {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">件: 予約の数</span>}
                 </p>
                 <div className="stack-sm">
                   <p className="field-label">曜日でまとめて選ぶ</p>
@@ -176,9 +176,9 @@ export function SchoolHours() {
                           <input aria-label={`受付時間${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => updateWindow(i, { endTime: e.target.value })} />
                           </span>
                           {windows.length > 1 && (
-                            <Button variant="quiet" onClick={() => setWindows(windows.filter((_, j) => j !== i))} aria-label={`受付時間${i + 1}を削除`}>
-                              削除
-                            </Button>
+                            <button type="button" className="link-btn quiet" onClick={() => setWindows(windows.filter((_, j) => j !== i))} aria-label={`受付時間${i + 1}を削除する`}>
+                              削除する
+                            </button>
                           )}
                         </div>
                       ))}
@@ -193,7 +193,7 @@ export function SchoolHours() {
                       <Button block onClick={() => void apply.run({ dates: selected, windows }, false)} pending={apply.pending} disabled={windows.length === 0}>
                         この時間で受け付ける
                       </Button>
-                      <Button variant="secondary" block onClick={() => void apply.run({ dates: selected, windows: [] }, false)} disabled={apply.pending}>
+                      <Button variant="secondary" block onClick={() => void apply.run({ dates: selected, windows: [] }, false)} pending={apply.pending}>
                         休みにする
                       </Button>
                     </div>

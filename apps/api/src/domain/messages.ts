@@ -32,10 +32,18 @@ export const messages = {
     body: `${pending ? '日時の変更を仮予約として受け付けました。教室が確認すると確定します。' : 'レッスンの日時を変更しました。'}\n\n変更前: ${formatJa(from)}\n` + lesson(r) + onlineNote(r) + SIGNATURE,
   }),
   /** credits: 回数がどうなったか。お支払いの前の月や休会・退会のように、使える回数が変わらないときは別の一文か、何も書かない */
-  reservationCancelled: (r: R, reason: string, credits: string | null): Message => ({
-    subject: '【予約キャンセル】レッスンの予約をキャンセルしました',
+  reservationCancelled: (r: R, reason: string, credits: string | null, kind?: string): Message => ({
+    subject:
+      kind === 'rejected'
+        ? '【仮予約】ご希望の日時で予約をお取りできませんでした'
+        : '【予約キャンセル】レッスンの予約をキャンセルしました',
     body:
-      `次のレッスンの予約をキャンセルしました（${reason}）。\n\n` +
+      (kind === 'rejected'
+        ? '次の仮予約は、ご希望の日時でお取りできませんでした。\n申し訳ありません。別の日時をお選びください。\n\n'
+        : kind === 'school' || kind === 'teacher'
+          ? // 教室や講師の都合で取り消したときは、おわびと、次にすることを書く
+            `次のレッスンの予約をキャンセルしました（${reason}）。\nご迷惑をおかけし申し訳ありません。別の日時をお選びください。\n\n`
+          : `次のレッスンの予約をキャンセルしました（${reason}）。\n\n`) +
       lesson(r) +
       (credits ? `\n\n${credits}` : '') +
       SIGNATURE,

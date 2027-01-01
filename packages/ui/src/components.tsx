@@ -17,7 +17,7 @@ import type { LoadState } from './hooks.js';
 import { useAction, useOnline, usePageEffects } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
 import { dateParts } from './format.js';
-import { IconAlert, IconCheckCircle, IconChevronLeft, IconInbox, IconInfo, IconLogout, IconWifiOff } from './icons.js';
+import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo, IconLogout, IconWifiOff } from './icons.js';
 
 // 3つのロールで共通の部品（UI-06）
 
@@ -26,15 +26,21 @@ import { IconAlert, IconCheckCircle, IconChevronLeft, IconInbox, IconInfo, IconL
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'secondary' | 'ghost' | 'quiet';
   block?: boolean;
-  /** 処理中は押せなくし、処理中の表示を出す（UI-13） */
+  /**
+   * 処理中は押せなくし、処理中の表示を出す（UI-13）。サーバーに送る操作のボタンには必ず渡す。
+   * 渡したボタンは、電波がないあいだ押せなくなる（PW-04）
+   */
   pending?: boolean;
   pendingLabel?: string;
 };
 
-export function Button({ variant = 'primary', block, pending, pendingLabel = '処理中…', className, children, disabled, ...rest }: ButtonProps) {
+export function Button({ variant = 'primary', block, pending, pendingLabel = '処理中…', className, children, disabled, type = 'button', onClick, ...rest }: ButtonProps) {
+  const online = useOnline();
+  const offline = pending !== undefined && !online;
   const cls = ['btn', `btn-${variant}`, block ? 'btn-block' : '', className ?? ''].join(' ').trim();
   return (
-    <button type="button" className={cls} disabled={disabled || pending} aria-busy={pending || undefined} {...rest}>
+    // 処理中は disabled にしない。キーボードの位置が外れて、どこにいたか分からなくなるため
+    <button type={pending ? 'button' : type} className={cls} disabled={(disabled && !pending) || offline} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={pending ? undefined : onClick} {...rest} aria-label={pending ? undefined : rest['aria-label']}>
       {pending ? (
         <>
           <span className="spinner" aria-hidden="true" />
@@ -217,9 +223,10 @@ export function Empty({ message, text, action }: { message: string; text?: React
 
 // --- 案内・警告（UI-02） ------------------------------------------------------
 
-export function Notice({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
+/** live: 待っているあいだに内容が変わるもの（お支払いの確認など）。変わったら読み上げる */
+export function Notice({ children, icon, live }: { children: ReactNode; icon?: ReactNode; live?: boolean }) {
   return (
-    <div className="notice" role="note">
+    <div className="notice" role={live ? 'status' : 'note'}>
       <span className="notice-icon" aria-hidden="true">
         {icon ?? <IconInfo />}
       </span>
@@ -247,28 +254,66 @@ export function Warning({ title, children, icon }: { title: string; children?: R
 
 // --- トースト（UI-14） --------------------------------------------------------
 
-type Toast = { id: number; message: string; kind: 'success' | 'error' };
-const ToastContext = createContext<(message: string, kind?: Toast['kind']) => void>(() => {});
+type Toast = { id: number; message: string };
+type ToastKind = 'success' | 'error';
+const ToastContext = createContext<(message: string, kind?: ToastKind) => void>(() => {});
+/** 失敗の知らせ。確認の窓が開いているときは、窓の中に出す（窓の裏に隠れないように） */
+const FailureContext = createContext<{ failures: Toast[]; clear: () => void; setCovered: (on: boolean) => void }>({ failures: [], clear: () => {}, setCovered: () => {} });
 
+/**
+ * 操作の結果の知らせ。うまくいったときは数秒で消える。
+ * 失敗は、読み終わる前に消えないよう、閉じるか次の操作をするまで残す
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [failures, setFailures] = useState<Toast[]>([]);
+  const [covered, setCovered] = useState(false);
   const seq = useRef(0);
-  const show = useCallback((message: string, kind: Toast['kind'] = 'success') => {
-    const id = ++seq.current;
-    setToasts((t) => [...t, { id, message, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 8000 : Math.max(3500, message.length * 180));
+  const { pathname } = useLocation();
+  const clear = useCallback(() => setFailures((f) => (f.length ? [] : f)), []);
+  const show = useCallback((message: string, kind: ToastKind = 'success') => {
+    const t = { id: ++seq.current, message };
+    if (kind === 'error') {
+      setFailures([t]);
+      return;
+    }
+    setFailures([]);
+    setToasts((list) => [...list, t]);
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== t.id)), Math.max(3500, message.length * 180));
   }, []);
+  // ほかの画面へ移ったら、前の画面の失敗は残さない
+  const shownOn = useRef(pathname);
+  useEffect(() => {
+    if (shownOn.current !== pathname) clear();
+    shownOn.current = pathname;
+  }, [pathname, clear]);
   return (
     <ToastContext.Provider value={show}>
-      {children}
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind === 'error' ? 'toast-error' : ''}`}>
-            {t.kind === 'error' ? <IconAlert size={18} /> : <IconCheckCircle size={18} />}
-            <span>{t.message}</span>
+      <FailureContext.Provider value={{ failures, clear, setCovered }}>
+        {children}
+        <div className="toasts">
+          <div role="status" aria-live="polite">
+            {toasts.map((t) => (
+              <div key={t.id} className="toast">
+                <IconCheckCircle size={18} />
+                <span>{t.message}</span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+          <div aria-live="assertive">
+            {!covered &&
+              failures.map((t) => (
+                <div key={t.id} className="toast toast-error">
+                  <IconAlert size={18} />
+                  <span>{t.message}</span>
+                  <button type="button" className="link-btn" onClick={clear}>
+                    閉じる
+                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+      </FailureContext.Provider>
     </ToastContext.Provider>
   );
 }
@@ -282,7 +327,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
-  cancelLabel = 'やめる',
+  cancelLabel = '戻る',
   pending,
   confirmDisabled,
   onConfirm,
@@ -301,6 +346,14 @@ export function ConfirmDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const { failures, clear, setCovered } = useContext(FailureContext);
+  // 開いているあいだの失敗は、この窓の中に出す。開いたとき・閉じたときに、前の失敗は消す
+  useEffect(() => {
+    if (!open) return;
+    clear();
+    setCovered(true);
+    return () => setCovered(false);
+  }, [open, clear, setCovered]);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -310,24 +363,53 @@ export function ConfirmDialog({
     }
     if (!open && d.open) d.close();
   }, [open]);
+  const close = () => (clear(), onCancel());
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby={titleId} onCancel={(e) => (e.preventDefault(), !pending && onCancel())}>
+    <dialog ref={ref} className="dialog" aria-labelledby={titleId} onCancel={(e) => (e.preventDefault(), !pending && close())}>
       <div className="dialog-body">
         {/* 中身が長いときは、ここだけを送る。下のボタンはいつも見える */}
         <div className="dialog-scroll" ref={scroll}>
           <h2 id={titleId}>{title}</h2>
           {children}
         </div>
+        <div className="dialog-failure" aria-live="assertive">
+          {open &&
+            failures.map((f) => (
+              <p key={f.id}>
+                <IconAlert size={18} />
+                {f.message}
+              </p>
+            ))}
+        </div>
         <div className="dialog-actions">
-          <Button variant="quiet" onClick={onCancel} disabled={pending}>
+          <Button variant="quiet" onClick={close} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button onClick={onConfirm} pending={pending} disabled={confirmDisabled}>
+          <Button onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
             {confirmLabel}
           </Button>
         </div>
       </div>
     </dialog>
+  );
+}
+
+/** 設定などの、まとめて保存する帯。変えたところがあるあいだ、画面の下に付いてくる */
+export function SaveBar({ changed, pending, disabled, onSave, onReset }: { changed: boolean; pending: boolean; disabled?: boolean; onSave: () => void; onReset: () => void }) {
+  return (
+    <div className={changed ? 'save-bar changed' : 'save-bar'}>
+      <span role="status">{changed ? '未保存の変更があります' : '変更はありません'}</span>
+      <div className="row">
+        {changed && (
+          <Button variant="quiet" onClick={onReset} disabled={pending}>
+            元に戻す
+          </Button>
+        )}
+        <Button onClick={onSave} pending={pending} disabled={!changed || disabled}>
+          保存する
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -361,7 +443,7 @@ export function OfflineBanner() {
   if (online) return null;
   return (
     <Warning title={OFFLINE_MESSAGE} icon={<IconWifiOff />}>
-      予約やキャンセルは、電波のある場所で開き直してから行ってください。
+      予約や保存は、電波のある場所で行ってください。
     </Warning>
   );
 }
@@ -493,7 +575,8 @@ export function Segmented<T extends string>({
   /** 見出しを左に出す（画面に同じ形の切り替えが並ぶとき） */
   caption?: boolean;
   value: T;
-  options: readonly (readonly [T, string, string?])[];
+  /** [値, 名前, 顔写真（無い人は null）, 名前の下の補足] */
+  options: readonly (readonly [T, string, (string | null)?, string?])[];
   onChange: (v: T) => void;
   /** 横幅いっぱいに広げる */
   full?: boolean;
@@ -502,10 +585,17 @@ export function Segmented<T extends string>({
 }) {
   const group = (
     <div className={['segmented', full ? 'full' : '', many ? 'many' : ''].join(' ').trim()} role="group" aria-label={label}>
-      {options.map(([k, text, image]) => (
+      {options.map(([k, text, image, note]) => (
         <button key={k} type="button" aria-pressed={value === k} disabled={disabled} onClick={() => onChange(k)}>
-          {image && <img src={image} alt="" />}
-          {text}
+          {image !== undefined && <Avatar name={text} photo={image} size={34} />}
+          {note ? (
+            <span>
+              {text}
+              <span className="seg-note">{note}</span>
+            </span>
+          ) : (
+            text
+          )}
         </button>
       ))}
     </div>
@@ -519,6 +609,46 @@ export function Segmented<T extends string>({
     </div>
   ) : (
     group
+  );
+}
+
+/** 前後に送る見出し（週・月）。どの画面でも同じ形で、左右の矢印と真ん中の名前 */
+export function Stepper({ label, prev, next, onPrev, onNext, canPrev = true, canNext = true, as: As = 'h2' }: { label: ReactNode; prev: string; next: string; onPrev: () => void; onNext: () => void; canPrev?: boolean; canNext?: boolean; as?: 'h2' | 'h3' | 'p' }) {
+  return (
+    <div className="week-nav">
+      <button type="button" className="btn btn-icon" aria-label={prev} disabled={!canPrev} onClick={onPrev}>
+        <IconChevronLeft />
+      </button>
+      <As className="week-nav-label" aria-live="polite">
+        {label}
+      </As>
+      <button type="button" className="btn btn-icon" aria-label={next} disabled={!canNext} onClick={onNext}>
+        <IconChevronRight />
+      </button>
+    </div>
+  );
+}
+
+/** 顔写真。まだ無い人は、名字の1文字を同じ大きさの枠に入れる */
+export function Avatar({ name, photo, size = 64 }: { name: string; photo?: string | null; size?: number }) {
+  return photo ? (
+    <img className="profile-photo" src={photo} alt="" width={size} height={size} style={{ width: size, height: size }} />
+  ) : (
+    <span className="profile-photo photo-empty" aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.4 }}>
+      {[...name.trim()][0]}
+    </span>
+  );
+}
+
+/** メールアドレス。長いときは「@」の前で折り返す */
+export function MailText({ children }: { children: string }) {
+  const at = children.lastIndexOf('@');
+  return at < 1 ? children : (
+    <>
+      {children.slice(0, at)}
+      <wbr />
+      {children.slice(at)}
+    </>
   );
 }
 

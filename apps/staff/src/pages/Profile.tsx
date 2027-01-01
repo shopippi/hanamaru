@@ -5,7 +5,7 @@ import { api } from '../api.js';
 
 export function Profile() {
   return (
-    <div className="page-narrow">
+    <div>
       <PageHeader title="プロフィール" description="生徒の「ホーム」と「講師」の画面に出ます。" />
       <ProfileEditor
         load={() => api.get<TeacherProfileData>('/profile')}

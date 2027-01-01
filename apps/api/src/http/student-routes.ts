@@ -89,10 +89,10 @@ export function studentRoutes(deps: AppDeps) {
     photoResponse(c, await photoForStudent(ctx, c.get('actor'), c.req.param('sid'), c.req.param('tid'))),
   );
   app.get('/students/:sid/slots', async (c) => {
-    const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam }));
-    const slots = await slotsForStudent(ctx, c.get('actor'), c.req.param('sid'), q.teacherId, q.from, q.to);
+    const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam, change: z.string().uuid().optional() }));
+    const slots = await slotsForStudent(ctx, c.get('actor'), c.req.param('sid'), q.teacherId, q.from, q.to, q.change);
     // 生徒には空いている枠だけを出す。他の生徒の予約の有無は見せない
-    return c.json(slots.map((s) => ({ teacherId: s.teacherId, lessonTypeId: s.lessonTypeId, startsAt: s.startsAt, endsAt: s.endsAt })));
+    return c.json(slots.map((s) => ({ teacherId: s.teacherId, lessonTypeId: s.lessonTypeId, startsAt: s.startsAt, endsAt: s.endsAt, cancelDeadline: s.cancelDeadline })));
   });
   app.get('/students/:sid/reservations', async (c) =>
     c.json(await reservationsOfStudent(ctx, c.get('actor'), c.req.param('sid'))),

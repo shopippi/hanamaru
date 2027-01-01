@@ -7,6 +7,7 @@ import {
   bookAsAdmin,
   cancelAsAdmin,
   createSeries,
+  previewSeries,
   creditShortages,
   decidePending,
   markAttendance,
@@ -29,7 +30,7 @@ import {
   updateCourse,
 } from '../domain/billing.js';
 import { listLessonTypes, listRooms, saveLessonType, saveRoom } from '../domain/catalog.js';
-import { dashboard, pendingReservations } from '../domain/dashboard.js';
+import { dashboard, pendingReservations, unpaidPayments } from '../domain/dashboard.js';
 import { dismissNotification, resendNotification, systemStatus } from '../domain/system.js';
 import { bookTrialAsAdmin, listTrialRequests, setTrialStatus } from '../domain/trial.js';
 import { adjustCredits } from '../domain/credits.js';
@@ -201,6 +202,7 @@ export function manageRoutes(deps: AppDeps) {
     const settings = await getSettings(ctx.db);
     return c.json(rows.map((r) => ({ ...r, cancelDeadline: cancelDeadlineOf(settings, r.startsAt) })));
   });
+  priv.get('/payments/unpaid', async (c) => c.json(await unpaidPayments(ctx, c.get('actor'))));
   priv.get('/reservations/pending', async (c) => c.json(await pendingReservations(ctx, c.get('actor'))));
   priv.get('/slots', async (c) => {
     const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam }));
@@ -225,21 +227,17 @@ export function manageRoutes(deps: AppDeps) {
     await markAttendance(ctx, c.get('actor'), c.req.param('id'), input.attendance);
     return c.json({ ok: true });
   });
-  priv.post('/series', async (c) => {
-    const input = await body(
-      c,
-      z.object({
-        studentId: z.string().uuid(),
-        teacherId: z.string().uuid(),
-        lessonTypeId: z.string().uuid(),
-        weekday: z.number().int().min(0).max(6),
-        startTime: z.string().regex(/^\d{2}:\d{2}$/),
-        startDate: dateParam,
-        endDate: dateParam,
-      }),
-    );
-    return c.json(await createSeries(ctx, c.get('actor'), input), 201);
+  const seriesInput = z.object({
+    studentId: z.string().uuid(),
+    teacherId: z.string().uuid(),
+    lessonTypeId: z.string().uuid(),
+    weekday: z.number().int().min(0).max(6),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/),
+    startDate: dateParam,
+    endDate: dateParam,
   });
+  priv.post('/series/preview', async (c) => c.json(await previewSeries(ctx, c.get('actor'), await body(c, seriesInput))));
+  priv.post('/series', async (c) => c.json(await createSeries(ctx, c.get('actor'), await body(c, seriesInput)), 201));
   priv.get('/credit-shortages', async (c) => c.json(await creditShortages(ctx.db, ctx.now())));
 
   // --- 休講（AV-04） ---

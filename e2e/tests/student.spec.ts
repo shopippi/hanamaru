@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { STUDENT, findSlot, login } from './helpers.js';
+import { STUDENT, findSlot, login, openChoices } from './helpers.js';
 
 test('ST-06 ログインしていなければログイン画面に移る', async ({ page }) => {
   await page.goto(`${STUDENT}/reservations`);
   await expect(page).toHaveURL(/\/login\?next=%2Freservations/);
-  await expect(page.getByRole('heading', { name: '生徒ログイン' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '生徒・保護者の方のログイン' })).toBeVisible();
 });
 
 test('AU-02 ログインの誤りは共通のメッセージ', async ({ page }) => {
@@ -34,7 +34,7 @@ test('MB-01 / RS-01 / RS-04 / UI-15 トップで状況が分かり、予約し�
   await expect(page).toHaveURL(/\/reservations/);
 
   await page.getByRole('button', { name: /の予約をキャンセル/ }).first().click();
-  await expect(page.getByRole('dialog').getByText(/回数を1回お戻しします|回数は戻りません/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/\d+回 → \d+回|\d+回のまま/)).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセルする' }).click();
   await expect(page.getByText(/キャンセルしました/)).toBeVisible();
 
@@ -74,6 +74,8 @@ test('PW-01 / PW-02 ホーム画面アプリの設定', async ({ request }) => {
 test('RS-09 ピアノは予約のときに対面かオンラインを選べる', async ({ page }) => {
   await login(page, STUDENT, 'parent@example.test');
   await page.goto(`${STUDENT}/book`);
+  // いつものレッスンは1行にまとめて出し、変えるときだけ選ぶ欄を開く
+  await openChoices(page);
   const mode = page.getByRole('group', { name: '受け方' });
   await expect(mode.getByRole('button', { name: '対面（教室）' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.slot').first()).toHaveAttribute('aria-label', /（対面）/);

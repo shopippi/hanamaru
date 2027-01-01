@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import {
   Button,
   Checkbox,
   ConfirmDialog,
   Loadable,
+  MailText,
   PageHeader,
   Panel,
   METHOD_LABEL,
@@ -26,9 +27,10 @@ import {
   useLoad,
   useToast,
   useUnsaved,
+  okToDiscard,
 } from '@hanamaru/ui';
 import { api, type AuditEntry, useBillingOptions, type Course, type Package, type StudentStatus, type Teacher } from '../api.js';
-import { Flag, None, STUDENT_EMAIL_HINT, backTo } from '../parts.js';
+import { Flag, MonthSelect, None, STUDENT_EMAIL_HINT, UnpaidNotice, backTo, type Credit } from '../parts.js';
 
 // 生徒の詳細（4.1）: 基本情報、状態、管理用備考、講師用備考、レッスン記録、回数の履歴、入金記録
 
@@ -64,6 +66,10 @@ interface Detail {
     content: string;
     progress: string;
   }[];
+  /** 今月から先の、月ごとの残り回数（先に使える翌月分も含む） */
+  credits: Credit[];
+  /** 月謝が未払いのまま猶予を過ぎた月 */
+  unpaidMonths: string[];
   creditLedger: {
     id: string;
     month: string;
@@ -130,40 +136,39 @@ export function StudentDetail() {
                 {d.scheduledStatus && d.scheduledStatusAt && `（${fmtDate(d.scheduledStatusAt)}から${STUDENT_STATUS_LABEL[d.scheduledStatus]}）`} {!d.approved && <Flag>承認待ち</Flag>} {d.needsCard && <Flag>カード未登録</Flag>}
               </>
             }
+            actions={
+              d.status === 'active' &&
+              d.approved && (
+                <>
+                  <Link className="btn btn-secondary" to={`/calendar?series=${d.id}`}>
+                    繰り返し予約する
+                  </Link>
+                  <Link className="btn btn-primary" to={`/calendar?book=${d.id}`}>
+                    代理予約する
+                  </Link>
+                </>
+              )
+            }
           />
           <div className="stack-lg">
             {!d.approved && <ApproveNotice studentId={d.id} onChanged={reload} />}
             {d.needsCard && <CardRequest studentId={d.id} />}
+            {d.unpaidMonths.length > 0 && <UnpaidNotice months={d.unpaidMonths} />}
             <Overview d={d} courses={courses} />
+            {/* 並びは、スマホで1列にしたときによく使う順。広い画面では左右に分ける */}
             <div className="detail-cols">
               <div className="stack-xl">
+                <NotesSection d={d} />
                 <CreditsSection d={d} onChanged={reload} />
                 <PaymentsSection d={d} packages={packages} onChanged={reload} />
-                <Panel title="レッスン記録" flush>
-                  {d.lessonRecords.length === 0 ? (
-                    <None>記録はまだありません</None>
-                  ) : (
-                    <ul className="list">
-                      {[...d.lessonRecords].reverse().map((r) => (
-                        <li key={r.id}>
-                          <p className="small muted num">
-                            {fmtDateTime(r.startsAt)}・{r.teacherName}
-                          </p>
-                          <p className="pre">{r.content}</p>
-                          {r.progress && <p className="small">進み具合: {r.progress}</p>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Panel>
-                <InfoSection d={d} courses={courses} onSaved={reload} />
               </div>
               <div className="stack-xl">
-                <NotesSection d={d} />
                 <TeachersSection d={d} teachers={teachers} onSaved={reload} />
                 <StatusSection d={d} onChanged={reload} />
+                <InfoSection d={d} courses={courses} onSaved={reload} />
               </div>
             </div>
+            <RecordsSection records={d.lessonRecords} />
             <details>
               <summary>操作記録（{logs.length}件）</summary>
               {logs.length === 0 ? (
@@ -189,8 +194,40 @@ export function StudentDetail() {
   );
 }
 
-/** その月の残り回数 */
-const balance = (d: Detail, month: string) => d.creditLedger.filter((l) => l.month === month).reduce((n, l) => n + l.delta, 0);
+/** その月の残り回数。今月から先は API の値（先に使える翌月分も含む）、過ぎた月は履歴の合計 */
+const balance = (d: Detail, month: string) => d.credits.find((c) => c.month === month)?.remaining ?? d.creditLedger.filter((l) => l.month === month).reduce((n, l) => n + l.delta, 0);
+
+/** レッスン記録。新しい順に3件を出し、残りは押して出す */
+function RecordsSection({ records }: { records: Detail['lessonRecords'] }) {
+  const [all, setAll] = useState(false);
+  const list = [...records].reverse();
+  return (
+    <Panel title="レッスン記録" flush>
+      {list.length === 0 ? (
+        <None>記録はまだありません</None>
+      ) : (
+        <>
+          <ul className="list">
+            {(all ? list : list.slice(0, 3)).map((r) => (
+              <li key={r.id}>
+                <p className="small muted num">
+                  {fmtDateTime(r.startsAt)}・{r.teacherName}
+                </p>
+                <p className="pre">{r.content}</p>
+                {r.progress && <p className="small">進み具合: {r.progress}</p>}
+              </li>
+            ))}
+          </ul>
+          {!all && list.length > 3 && (
+            <button type="button" className="link-btn" onClick={() => setAll(true)}>
+              すべて見る（{list.length}件）
+            </button>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
 
 /** いちばん先に知りたいこと。残り・コース・今月の入金・連絡先 */
 function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
@@ -259,8 +296,8 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
   }
   if (target === 'active' && d.status === 'suspended') return ['今日から予約できる状態に戻ります。', `月謝は${next}から再開します。今月分の回数は付かないので、必要なら「回数を調整する」で足してください。`];
   if (target === 'active' && d.status !== 'enrolling')
-    return ['入会の手続きをしないまま在籍中になります。今月分の月謝は、未払いとして作られます。', '入会のお支払いを受けるときは、先に「入会手続き中」にしてから「現金の入金を記録」で記録してください。'];
-  if (target === 'active') return ['今月分の月謝が、未払いとして作られます。', '入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金の入金を記録ときは「現金の入金を記録」から記録してください。自動で在籍中になり、回数が付きます。'];
+    return ['入会の手続きをしないまま在籍中になります。今月分の月謝は、未払いとして作られます。', '入会のお支払いを受けるときは、先に「入会手続き中」にしてから、「入金」の「現金の入金を記録する」で記録してください。'];
+  if (target === 'active') return ['今月分の月謝が、未払いとして作られます。', '入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは、「入金」の「現金の入金を記録する」から記録してください。自動で在籍中になり、回数が付きます。'];
   if (target === 'enrolling') return ['生徒の画面に入会手続きが出ます。お支払いが済むまで、予約はできません。'];
   return ['体験の状態では、予約はできません。'];
 }
@@ -281,7 +318,6 @@ function StatusSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
       setTarget('');
       onChanged();
     } catch (e) {
-      setConfirming(null);
       toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
     }
   });
@@ -370,15 +406,14 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
       setEditing(false);
       onSaved();
     } catch (e) {
-      setConfirming(false);
       toast(e instanceof Error ? e.message : '保存できませんでした', 'error');
     }
   });
   if (!editing) {
-    const rows: [string, string | null | undefined][] = [
+    const rows: [string, ReactNode][] = [
       ['保護者', d.guardianName],
-      ['ログインメール', d.accountEmail],
-      ['生徒のメール', d.email],
+      ['ログインメール', d.accountEmail && <MailText>{d.accountEmail}</MailText>],
+      ['生徒のメール', d.email && <MailText>{d.email}</MailText>],
       ['住所', d.address],
       ['支払い方法', METHOD_LABEL[d.billingMethod]],
     ];
@@ -387,7 +422,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
         title="基本情報"
         flush
         actions={
-          <button type="button" className="link-btn" onClick={() => (setForm(saved), setEditing(true))}>
+          <button type="button" className="link-btn" aria-label="基本情報を編集する" onClick={() => (setForm(saved), setEditing(true))}>
             編集する
           </button>
         }
@@ -411,7 +446,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
           保存する
         </Button>
       }
-      onClose={() => setEditing(false)}
+      onClose={() => okToDiscard(JSON.stringify(form) !== JSON.stringify(saved)) && setEditing(false)}
     >
       <div className="stack">
         <TextField label="名前" value={form.name} onChange={set('name')} />
@@ -442,7 +477,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
               <div>
                 <dt>コース</dt>
                 <dd>
-                  <span className="regular">{courseName(saved.courseId)} →</span> {courseName(form.courseId)}
+                  <span className="unit regular">{courseName(saved.courseId)}</span> <span className="unit">→ {courseName(form.courseId)}</span>
                 </dd>
               </div>
             )}
@@ -450,7 +485,7 @@ function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Course[]; on
               <div>
                 <dt>支払い方法</dt>
                 <dd>
-                  <span className="regular">{METHOD_LABEL[saved.billingMethod]} →</span> {METHOD_LABEL[form.billingMethod]}
+                  <span className="unit regular">{METHOD_LABEL[saved.billingMethod]}</span> <span className="unit">→ {METHOD_LABEL[form.billingMethod]}</span>
                 </dd>
               </div>
             )}
@@ -540,15 +575,12 @@ function NotesSection({ d }: { d: Detail }) {
 
 function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   const toast = useToast();
-  const byMonth = new Map<string, number>();
-  for (const l of d.creditLedger) byMonth.set(l.month, (byMonth.get(l.month) ?? 0) + l.delta);
   const [month, setMonth] = useState(monthKey(new Date()));
   const [sign, setSign] = useState<'plus' | 'minus'>('plus');
   const [amount, setAmount] = useState('1');
   const delta = (sign === 'plus' ? 1 : -1) * Number(amount);
-  const now = byMonth.get(month) ?? 0;
+  const now = balance(d, month);
   const after = now + delta;
-  const others = [...byMonth].filter(([m]) => m !== monthKey(new Date())).sort().reverse().slice(0, 3);
   const [note, setNote] = useState('');
   const [open, setOpen] = useState(false);
   const adjust = useAction(async () => {
@@ -578,23 +610,28 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
         </button>
       }
     >
-      {byMonth.size === 0 ? (
+      {d.creditLedger.length === 0 && d.credits.every((c) => c.remaining === 0) ? (
         <None>回数はまだ付いていません</None>
       ) : (
         <>
-          {/* 今月の残りは、いちばん上の枠に出ている */}
-          {others.length > 0 && (
-            <dl className="facts">
-              {others.map(([m, n]) => (
-                <div key={m}>
-                  <dt>{fmtMonth(m)}</dt>
-                  <dd className="num">残り{n}回</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <dl className="facts">
+            {d.credits.map((c) => (
+              <div key={c.month}>
+                <dt>{fmtMonth(c.month)}</dt>
+                <dd className="num">
+                  残り{c.remaining}回
+                  {c.advance > 0 && (
+                    <span className="summary-note">
+                      コースの{c.advance}回は{fmtMonthShort(c.month)}1日に付きますが、先に予約できます
+                    </span>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
           <details>
             <summary>回数の履歴（{d.creditLedger.length}件）</summary>
+            <div className="table-wrap">
             <table className="table rows-sm" aria-label="回数の履歴">
               <thead>
                 <tr>
@@ -625,12 +662,13 @@ function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => void }) 
                 ))}
               </tbody>
             </table>
+            </div>
           </details>
         </>
       )}
       <ConfirmDialog open={open} title="回数を調整する" confirmLabel="調整する" pending={adjust.pending} confirmDisabled={!note.trim() || !delta || !month || (sign === 'minus' && after < 0)} onCancel={() => setOpen(false)} onConfirm={() => void adjust.run()}>
         <div className="stack">
-          <TextField label="対象月" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+          <MonthSelect label="対象月" from={-1} to={3} value={month} onChange={setMonth} />
           <Segmented label="増やすか減らすか" full value={sign} options={[['plus', '増やす'], ['minus', '減らす']] as const} onChange={setSign} />
           <TextField label="回数" unit="回" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
           {month && (
@@ -731,7 +769,7 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
       )}
       <ConfirmDialog
         open={open !== null}
-        title="現金の入金を記録分を記録する"
+        title={open === 'enrollment' ? '入会のお支払いを現金で記録する' : '現金の入金を記録する'}
         confirmLabel={amount !== null && !included && !(open === 'monthly' && alreadyPaid) ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'}
         pending={cash.pending}
         confirmDisabled={amount === null || (open === 'monthly' && (!month || alreadyPaid || included))}
@@ -749,7 +787,7 @@ function PaymentsSection({ d, packages, onChanged }: { d: Detail; packages: Pack
               ))}
             </Select>
           ) : (
-            <TextField label="どの月の月謝ですか" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+            <MonthSelect label="どの月の月謝ですか" value={month} onChange={setMonth} />
           )}
           {included ? (
             <p className="strong">{fmtMonth(month)}分は、入会のお支払いに含まれています。</p>

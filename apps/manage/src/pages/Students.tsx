@@ -20,6 +20,9 @@ import {
   useLoad,
   readTextFile,
   useToast,
+  useUnsaved,
+  okToDiscard,
+  MailText,
 } from '@hanamaru/ui';
 import { api, useBillingOptions, type Course, type StudentRow, type Teacher } from '../api.js';
 import { Flag, STUDENT_EMAIL_HINT } from '../parts.js';
@@ -101,7 +104,7 @@ export function Students() {
                         {s.phone && <a href={`tel:${s.phone}`}>{s.phone}</a>}
                       </td>
                       <td role="cell" className="break">
-                        {s.accountEmail}
+                        <MailText>{s.accountEmail}</MailText>
                       </td>
                     </tr>
                   ))}
@@ -130,13 +133,20 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const dirty = !!(form.name || form.accountEmail || form.guardianName || form.phone || form.email || form.address);
+  const [done, setDone] = useState(false);
+  useUnsaved(dirty && !done);
   const save = useAction(async () => {
     setError(null);
     try {
       const s = await api.post<{ id: string }>('/students', { ...form, courseId: form.courseId || null, teacherIds });
       toast('登録しました。招待メールを送りました');
-      onDone();
-      navigate(`/students/${s.id}`);
+      // 確かめる窓を出さずに、登録した生徒の画面へ移る
+      setDone(true);
+      setTimeout(() => {
+        onDone();
+        navigate(`/students/${s.id}`);
+      }, 50);
     } catch (e) {
       setErrors(fieldErrors(e));
       focusFirstError();
@@ -157,7 +167,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     <form className="panel" onSubmit={submit} noValidate>
       <div className="panel-header">
         <h2>生徒を登録する</h2>
-        <button type="button" className="link-btn" onClick={onCancel}>
+        <button type="button" className="link-btn" onClick={() => okToDiscard(dirty) && onCancel()}>
           閉じる
         </button>
       </div>
@@ -243,7 +253,6 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         onDone();
       }
     } catch (e) {
-      setConfirming(false);
       toast(e instanceof Error ? e.message : '登録できませんでした', 'error');
     }
   });
@@ -294,11 +303,11 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
           {count > 0 ? `${count}人を登録する` : '登録する'}
         </Button>
       </div>
-      <ConfirmDialog open={confirming} title={`${count}人を登録しますか`} confirmLabel="登録して招待メールを送る" cancelLabel="戻る" pending={run.pending} onCancel={() => setConfirming(false)} onConfirm={() => void run.run()}>
+      <ConfirmDialog open={confirming} title={`${count}人を登録しますか`} confirmLabel="登録して招待メールを送る" pending={run.pending} onCancel={() => setConfirming(false)} onConfirm={() => void run.run()}>
         {names.length > 0 && (
           <p className="strong">
             {names.join('、')}
-            {count > names.length && ` ほか${count - names.length}人`}
+            {count > names.length && `、ほか${count - names.length}人`}
           </p>
         )}
         <ul className="effects">

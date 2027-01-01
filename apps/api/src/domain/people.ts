@@ -22,8 +22,8 @@ import type { Actor, Ctx } from './context.js';
 import { conflict, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { parseCsv } from '../lib/csv.js';
 import { applyBillingChange, monthlyAmountOf, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
-import { hasAutopay } from './credits.js';
-import { cancelForCause, sendNotices } from './booking.js';
+import { availableCredits, hasAutopay } from './credits.js';
+import { cancelForCause, sendNotices, unpaidMonths } from './booking.js';
 import { DomainError } from './errors.js';
 import { enabledBillingMethods, getSettings } from './settings.js';
 
@@ -417,7 +417,8 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
     ctx.db.select().from(payments).where(eq(payments.studentId, studentId)).orderBy(desc(payments.createdAt)),
     s.courseId ? ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : Promise.resolve([]),
   ]);
-  const nextMonth = startOfMonth(addMonths(monthOf(ctx.now()), 1));
+  const thisMonth = monthOf(ctx.now());
+  const nextMonth = startOfMonth(addMonths(thisMonth, 1));
   const later = await ctx.db
     .select({ startsAt: reservations.startsAt })
     .from(reservations)
@@ -426,6 +427,19 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
     ...s,
     /** 休会・退会にすると取り消される、翌月以降の予約の数（ST-05） */
     laterReservations: later.length,
+    /**
+     * 今月から先の、月ごとの残り回数。先に使える翌月分も含む（3.4）。
+     * 画面では履歴を足し合わせず、この値を使う
+     */
+    credits: await Promise.all(
+      [...new Set([thisMonth, addMonths(thisMonth, 1), ...ledger.map((l) => l.month).filter((m) => m > thisMonth)])].sort().map(async (month) => {
+        const remaining = await availableCredits(ctx.db, s, month, ctx.now());
+        const granted = ledger.filter((l) => l.month === month).reduce((n, l) => n + l.delta, 0);
+        return { month, remaining, /** まだ付いていないが、先に使える回数 */ advance: remaining - granted };
+      }),
+    ),
+    /** 月謝が未払いのまま猶予を過ぎている月。この月には予約を入れられない（PY-10） */
+    unpaidMonths: await unpaidMonths(ctx.db, s.id, ctx.now(), (await getSettings(ctx.db)).graceDays),
     /** この生徒の月謝（PY-14）。コースが未設定なら null */
     monthlyAmount: await monthlyAmountOf(ctx.db, s),
     accountEmail: account?.email ?? null,

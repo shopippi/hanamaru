@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, Empty, Loadable, Notice, Skeleton, fmtMonthShort, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useOnline, useToast } from '@hanamaru/ui';
+import { Button, Checkbox, Empty, Loadable, Notice, Skeleton, datesOfMonth, dateKey, fmtMonthShort, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useOnline, useToast } from '@hanamaru/ui';
 import { TERMS_URL, api } from '../api.js';
 import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
@@ -43,25 +43,27 @@ export function Enroll() {
         {(o) => {
           if (o.status !== 'enrolling') return <Notice>入会手続きは済んでいます。</Notice>;
           if (!o.course || o.packages.length === 0) return <Empty message="入会手続きの準備ができていません" text="教室でコースを決めると、ここから手続きができます。教室にご連絡ください。" action={<Contact />} />;
-          // はじめは、申し込んだ月額コースと同じ回数のものを選んでおく
           const course = o.course;
           const month = fmtMonthShort(monthKey(new Date()));
           const nextMonth = fmtMonthShort(shiftMonthKey(monthKey(new Date()), 1));
-          const selected = o.packages.find((p) => p.id === packageId) ?? o.packages.find((p) => p.lessonCount === course.lessonsPerMonth) ?? o.packages[0]!;
+          // 金額が変わるので、はじめから選んでおかない。1つしかなければ、それにする
+          const selected = o.packages.find((p) => p.id === packageId) ?? (o.packages.length === 1 ? o.packages[0]! : null);
+          const today = dateKey(new Date());
+          const daysLeft = datesOfMonth(today.slice(0, 7)).filter((d) => d >= today).length;
           const chosen = o.methods.find((m) => m.method === method) ?? o.methods[0]!;
           return (
             <form
               className="enroll-cols"
               onSubmit={(e) => {
                 e.preventDefault();
-                void pay.run(selected.id);
+                if (selected) void pay.run(selected.id);
               }}
             >
               <div className="stack-lg">
               <fieldset>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
-                  {month}末までに通う回数を選んでください。
+                  {month}は、今日を入れてあと{daysLeft}日です。{month}末までに通う回数を選んでください。
                   {o.terms.carryover && `余った回数は${nextMonth}末まで使えます。`}
                   {nextMonth}からは{course.name}
                   {course.amount !== null && <span className="nowrap">（毎月{fmtYen(course.amount)}）</span>}です。
@@ -69,14 +71,12 @@ export function Enroll() {
                 <div className="choices">
                   {o.packages.map((p) => (
                     <label key={p.id} className="choice">
-                      <input type="radio" name="package" value={p.id} checked={selected.id === p.id} onChange={() => setPackageId(p.id)} />
+                      <input type="radio" name="package" value={p.id} checked={selected?.id === p.id} onChange={() => setPackageId(p.id)} />
                       <span className="grow">
-                        <span className="list-title">
-                          {month}に{p.lessonCount}回
-                        </span>
+                        <span className="list-title">{p.lessonCount}回</span>
                         {p.admissionFee > 0 && (
                           <span className="list-meta">
-                            入会金{fmtYen(p.admissionFee)}とレッスン{p.lessonCount}回{fmtYen(p.lessonsPrice)}
+                            入会金{fmtYen(p.admissionFee)}、レッスン{fmtYen(p.lessonsPrice)}
                           </span>
                         )}
                       </span>
@@ -123,7 +123,7 @@ export function Enroll() {
                     <dd>
                       {course.name}
                       {course.amount !== null && <span className="nowrap">（{fmtYen(course.amount)}・税込）</span>}
-                      です。{nextMonth}1日から、毎月1日にお支払いいただきます。日割りはありません。
+                      です。<span className="nowrap">{nextMonth}1日</span>から、毎月1日にお支払いいただきます。日割りはありません。
                     </dd>
                   </div>
                   <div>
@@ -160,7 +160,7 @@ export function Enroll() {
               <div className="stack-sm enroll-pay">
                 <p className="pay-total">
                   <span>今回のお支払い（税込）</span>
-                  <strong className="num">{fmtYen(selected.total)}</strong>
+                  {selected ? <strong className="num">{fmtYen(selected.total)}</strong> : <span className="muted">回数を選ぶと出ます</span>}
                   {course.amount !== null && (
                     <span className="pay-next">
                       <span>次回 {nextMonth}1日、以後毎月1日（税込）</span>
@@ -168,10 +168,10 @@ export function Enroll() {
                     </span>
                   )}
                 </p>
-                <Button type="submit" block pending={pay.pending} disabled={!online || !agreed} pendingLabel="お支払い画面へ移動しています…">
+                <Button type="submit" block pending={pay.pending} disabled={!online || !agreed || !selected} pendingLabel="お支払い画面へ移動しています…">
                   申し込む
                 </Button>
-                {!agreed && <p className="small muted">契約の内容に同意すると押せます。</p>}
+                {(!agreed || !selected) && <p className="small muted">{selected ? '契約の内容に同意すると押せます。' : agreed ? `${month}分の回数を選ぶと押せます。` : `${month}分の回数を選び、契約の内容に同意すると押せます。`}</p>}
                 <p className="small muted">次の画面でお支払いが済むと、入会手続きは完了です。領収書はメールでお送りします。</p>
               </div>
             </form>

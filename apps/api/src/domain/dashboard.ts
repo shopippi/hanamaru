@@ -89,6 +89,12 @@ async function unpaid(ctx: Ctx) {
   }));
 }
 
+/** 未払い・決済失敗の月謝の一覧（入金の画面で、ほかの月の未払いにも気づけるように） */
+export async function unpaidPayments(ctx: Ctx, actor: Actor) {
+  assertAdmin(actor);
+  return unpaid(ctx);
+}
+
 export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } = {}) {
   assertAdmin(actor);
   const month = opts.month ?? monthOf(ctx.now());

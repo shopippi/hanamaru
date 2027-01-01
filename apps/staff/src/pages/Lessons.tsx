@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DayCell, IconChevronLeft, IconChevronRight, Loadable, Skeleton, addDaysKey, dateKey, fmtDateKey, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
+import { DayCell, Loadable, Skeleton, Stepper, addDaysKey, dateKey, fmtDate, fmtDayRange, fmtTimeRange, useLoad, weekdayOfKey } from '@hanamaru/ui';
 import { api, type Lesson } from '../api.js';
 
 // 担当レッスン一覧（4.1）。1週間を7日とも並べ、終わったレッスンの記録をここから書く（SR-04）
 
 const mondayOf = (key: string) => addDaysKey(key, -((weekdayOfKey(key) + 6) % 7));
-/** 「1月18日」。曜日は日付のマスに出るので省く */
-const fmtDay = (key: string) => fmtDateKey(key).replace(/（.*/, '');
 
 function WeekSkeleton() {
   return (
@@ -37,7 +35,9 @@ function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   return (
     <Link className={waiting ? 'btn btn-secondary' : 'link-btn'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
       {lesson.hasRecord ? '記録を見る・直す' : '記録を書く'}
-      <span className="visually-hidden">（{lesson.studentName}）</span>
+      <span className="visually-hidden">
+        （{lesson.studentName}さん {fmtDate(lesson.startsAt)}）
+      </span>
     </Link>
   );
 }
@@ -64,17 +64,7 @@ export function Lessons() {
     <div className="stack">
       <h1>担当レッスン</h1>
       <div>
-        <div className="week-nav">
-          <button type="button" className="btn btn-icon" onClick={() => setWeek(addDaysKey(week, -7))} aria-label="前の週">
-            <IconChevronLeft />
-          </button>
-          <h2 className="week-nav-label" aria-live="polite">
-            {fmtDay(week)}〜{to.slice(0, 7) === week.slice(0, 7) ? `${Number(to.slice(8))}日` : fmtDay(to)}
-          </h2>
-          <button type="button" className="btn btn-icon" onClick={() => setWeek(addDaysKey(week, 7))} aria-label="次の週">
-            <IconChevronRight />
-          </button>
-        </div>
+        <Stepper label={fmtDayRange(week, to)} prev="前の週" next="次の週" onPrev={() => setWeek(addDaysKey(week, -7))} onNext={() => setWeek(addDaysKey(week, 7))} />
         {week !== thisWeek && (
           <p className="week-note center">
             <button type="button" className="link-btn" onClick={() => setWeek(thisWeek)}>

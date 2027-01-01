@@ -2,11 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { availabilityRules, chargeItems, charges, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
 import { createCharge, createCourse, expireUnpaid, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
-import { bookAsStudent } from '../src/domain/booking.js';
+import { bookAsAdmin, bookAsStudent, createSeries, decidePending, previewSeries, slotsForStudent } from '../src/domain/booking.js';
 import { balance } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
-import { changeStudentStatus, listStudents, updateStudent } from '../src/domain/people.js';
-import { setSchoolHours } from '../src/domain/schedule.js';
+import { changeStudentStatus, listStudents, studentDetailForAdmin, updateStudent } from '../src/domain/people.js';
+import { createClosure, setSchoolHours } from '../src/domain/schedule.js';
 import { jst } from '../src/lib/time.js';
 import { DomainError } from '../src/domain/errors.js';
 import { updateSettings } from '../src/domain/settings.js';
@@ -234,5 +234,125 @@ describe('ST-01 生徒の一覧', () => {
     await mk('あおい');
     await mk('いつき', { status: 'withdrawn' });
     expect((await listStudents(f.ctx, f.admin)).map((s) => s.name)).toEqual(['あおい', 'さくら', 'いつき']);
+  });
+});
+
+describe('RS-07 代理予約と、月謝の未払い・回数', () => {
+  test('RS-07 / PY-10 猶予を過ぎて未払いの月には、管理者でも予約を入れられない。ほかの月と、入金のあとは入れられる', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    f.clock.now = jst('2026-11-01', '00:10');
+    await prepareMonth(f.ctx, '2026-11');
+    f.clock.now = jst('2026-11-10', '10:00');
+    const book = (day: string) => bookAsAdmin(f.ctx, f.admin, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(day, '15:00') });
+    expect((await studentDetailForAdmin(f.ctx, f.admin, s.id)).unpaidMonths).toEqual(['2026-11']);
+    await expect(book('2026-11-18')).rejects.toThrow('11月分の月謝が未払いで、猶予を過ぎています。先に入金を記録してください');
+    await book('2026-12-02');
+    await recordCashPayment(f.ctx, f.admin, { studentId: s.id, month: '2026-11' });
+    await book('2026-11-18');
+  });
+
+  test('RS-07 / 3.4 生徒の詳細の残り回数は、先に使える翌月分を含む', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎', { billingMethod: 'card', stripeSubscriptionId: 'sub_x' });
+    await f.grant(s.id, '2026-10', 2);
+    const book = bookAsAdmin(f.ctx, f.admin, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-11-04', '15:00') });
+    expect((await book).warning).toBeNull();
+    expect((await studentDetailForAdmin(f.ctx, f.admin, s.id)).credits).toEqual([
+      { month: '2026-10', remaining: 2, advance: 0 },
+      { month: '2026-11', remaining: 3, advance: 4 },
+    ]);
+  });
+
+  test('RS-07 / UI-15 繰り返し予約は、作る前に、入れられる日・除く日・足りない回数が分かり、作った結果と同じになる', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    const other = await mk('花子');
+    await f.grant(s.id, '2026-10', 1);
+    await f.grant(other.id, '2026-10', 1);
+    const at = (day: string) => ({ teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(day, '15:00') });
+    await bookAsAdmin(f.ctx, f.admin, { studentId: other.id, ...at('2026-10-28') });
+    const input = { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, weekday: 3, startTime: '15:00', startDate: '2026-10-21', endDate: '2026-11-11' };
+    const before = await f.db.select().from(reservations);
+    const preview = await previewSeries(f.ctx, f.admin, input);
+    expect(await f.db.select().from(reservations)).toHaveLength(before.length);
+    expect(preview.skipped).toEqual([{ date: '2026-10-28', reason: '空き時間外か、埋まっています' }]);
+    expect(preview.warnings).toEqual(['11月の回数が2回足りません']);
+    const made = await createSeries(f.ctx, f.admin, input);
+    expect(made.created).toHaveLength(preview.dates.length);
+    expect(made.skipped).toEqual(preview.skipped);
+    expect(made.warnings).toEqual(preview.warnings);
+  });
+});
+
+describe('RS-02 時間割に出す枠', () => {
+  test('RS-02 / RS-04 自分のほかの予約と重なる時刻は出さない。日時の変更では、元の予約の時刻は出す', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    const r = await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, '15:00') });
+    // 教室に別の空きがあっても、本人が同じ時刻に2つは受けられない
+    await f.db.update(reservations).set({ teacherId: f.teacherB.teacher.id }).where(eq(reservations.id, r.id));
+    const starts = async (change?: string) =>
+      (await slotsForStudent(f.ctx, s.actor, s.id, f.teacherA.teacher.id, WED, WED, change)).map((x) => x.startsAt.toISOString());
+    expect(await starts()).not.toContain(jst(WED, '15:00').toISOString());
+    expect(await starts(r.id)).toContain(jst(WED, '15:00').toISOString());
+  });
+  test('RS-04 枠には、回数が戻るキャンセルの締切を付ける。もう過ぎている枠には付けない', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    f.clock.now = jst('2026-10-27', '21:00');
+    const slots = await slotsForStudent(f.ctx, s.actor, s.id, f.teacherA.teacher.id, WED, '2026-10-30');
+    const day = (d: string) => slots.find((x) => x.startsAt.getTime() === jst(d, '15:00').getTime())!;
+    // 締切は前日の20時。28日の分は、27日の21時にはもう過ぎている
+    for (const x of slots) {
+      if (x.cancelDeadline) expect(x.cancelDeadline.getTime()).toBeGreaterThan(f.clock.now.getTime());
+    }
+    expect(slots.filter((x) => x.startsAt < jst('2026-10-29', '00:00')).every((x) => x.cancelDeadline === null)).toBe(true);
+    expect(day('2026-10-30').cancelDeadline).toEqual(jst('2026-10-29', '20:00'));
+  });
+});
+
+describe('生徒に見せる文', () => {
+  test('RS-04 画面に返す枠にも、回数が戻るキャンセルの締切が入っている', async () => {
+    const f = await setupHttp();
+    const { student, account } = await f.mkStudent('太郎', { credits: 2 });
+    await f.setPassword(account.id);
+    const b = f.browser('student');
+    await b.login(account.email);
+    const res = await b.get(`/students/${student.id}/slots?teacherId=${f.teacherA.teacher.id}&from=2026-10-30&to=2026-10-30`);
+    expect(res.status).toBe(200);
+    expect(res.data.length).toBeGreaterThan(0);
+    expect(res.data[0].cancelDeadline).toBe(jst('2026-10-29', '20:00').toISOString());
+  });
+
+  test('PY-07 使わないと失効する回数があるときだけ、ホームに月末までと出す', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await updateSettings(f.db, { carryoverEnabled: false }, null);
+    expect((await studentHome(f.ctx, s.actor, s.id)).expires).toBe(false); // 残りがない
+    await f.grant(s.id, '2026-10', 2);
+    expect((await studentHome(f.ctx, s.actor, s.id)).expires).toBe(true);
+    await updateSettings(f.db, { carryoverEnabled: true, carryoverMax: 4 }, null);
+    expect((await studentHome(f.ctx, s.actor, s.id)).expires).toBe(false); // 翌月に繰り越せる
+  });
+
+  test('NT-01 / RS-06 仮予約を断ったときと、教室の都合で取り消したときは、おわびと次にすることを書く', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 3);
+    const at = (day: string) => ({ studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(day, '15:00') });
+    await bookAsStudent(f.ctx, s.actor, at(WED));
+    await updateSettings(f.db, { approvalRequired: true }, null);
+    const r = await bookAsStudent(f.ctx, s.actor, at('2026-10-30'));
+    await decidePending(f.ctx, f.admin, r.id, false);
+    const rejected = f.mail.sent.at(-1)!;
+    expect(rejected.subject).toContain('ご希望の日時で予約をお取りできませんでした');
+    expect(rejected.text).toContain('別の日時をお選びください');
+    await createClosure(f.ctx, f.admin, { date: WED });
+    const closed = f.mail.sent.filter((m) => m.to === rejected.to).at(-1)!;
+    expect(closed.subject).toContain('キャンセル');
+    expect(closed.text).toContain('ご迷惑をおかけし申し訳ありません');
   });
 });

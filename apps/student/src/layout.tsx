@@ -5,10 +5,11 @@ import { InAppBrowserNotice } from './notices.js';
 import { ChildSwitcher, StudentProvider, useStudent } from './student-context.js';
 
 const TABS = [
-  { to: '/', label: 'ホーム', icon: IconHome },
-  { to: '/book', label: '予約する', icon: IconCalendarPlus },
-  { to: '/reservations', label: '予約一覧', icon: IconList },
-  { to: '/teachers', label: '講師', icon: IconTeacher },
+  // 文字を大きくしたときに折り返してよい所で区切る
+  { to: '/', label: ['ホーム'], icon: IconHome },
+  { to: '/book', label: ['予約', 'する'], icon: IconCalendarPlus },
+  { to: '/reservations', label: ['予約', '一覧'], icon: IconList },
+  { to: '/teachers', label: ['講師'], icon: IconTeacher },
 ];
 
 /** 上の帯。メニューは、スマホでは画面の下に、パソコンではこの帯の中に出る（MB-02） */
@@ -35,7 +36,11 @@ function Header() {
               <li key={to}>
                 <Link to={to} aria-current={active === to ? 'page' : undefined}>
                   <Icon size={22} />
-                  <span className="tab-label">{label}</span>
+                  <span className="tab-label">
+                    {label[0]}
+                    {label[1] && <wbr />}
+                    {label[1]}
+                  </span>
                 </Link>
               </li>
             ))}

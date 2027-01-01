@@ -1,7 +1,8 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
+  LoadError,
   Loadable,
   Notice,
   Row,
@@ -21,6 +22,7 @@ import { api, type Home as HomeData, type LessonMark, type TeacherProfile } from
 import { AddToHomeGuide } from '../notices.js';
 import { TeacherCard } from '../teacher-card.js';
 import { Contact } from '../contact.js';
+import { nextText } from '../credit-text.js';
 import { useStudent } from '../student-context.js';
 
 // 生徒のトップ。今月の残り回数・次の予約・お支払い状況を、1画面で分かるように出す（MB-01）
@@ -77,7 +79,7 @@ function Ticket({ h }: { h: HomeData }) {
               <strong aria-label={date}>{Number(dateKey(l.startsAt).slice(8))}</strong>
               <span className="wd">{weekday?.replace('）', '')}</span>
             </span>
-            <span>{MARK_TEXT[l.mark]}</span>
+            <span className={MARK_TEXT[l.mark].length > 4 ? 'long' : undefined}>{MARK_TEXT[l.mark]}</span>
           </li>
         );
       })}
@@ -113,7 +115,8 @@ function CreditPanel({ h }: { h: HomeData }) {
         {h.remaining > 0 && !h.blocker && <small>予約できます</small>}
       </p>
       <Ticket h={h} />
-      {(h.carried > 0 || h.carriesOver) && (
+      {/* 残りがないときや予約できないときは、いつまで使えるかを書かない */}
+      {h.remaining > 0 && !h.blocker && (h.carried > 0 || h.carriesOver || h.expires) && (
         <p className="credit-note">
           {h.carried > 0 && (
             <span>
@@ -125,10 +128,11 @@ function CreditPanel({ h }: { h: HomeData }) {
               {h.carried > 0 ? 'ほかの' : ''}使わなかった分は、{next}末まで使えます
             </span>
           )}
+          {h.expires && <span>使わなかった回数は、{fmtMonthShort(h.month)}の末日でなくなります</span>}
         </p>
       )}
       {/* 今月分がなくても、来月分が予約できるなら、そこへ進める。まだなら、いつ・何をすれば予約できるかを書く */}
-      {!h.blocker && usedUp && <p className="credit-text">{fmtMonthShort(h.month)}分は使い切りました{!nextOpen && nextText(h, next)}</p>}
+      {!h.blocker && usedUp && <p className="credit-text">{fmtMonthShort(h.month)}分は使い切りました。{!nextOpen && nextText(h)}</p>}
       {!h.blocker && !usedUp && h.creditBlocker && <p className="credit-text">{h.creditBlocker}</p>}
       {h.blocker || h.creditBlocker ? (
         !usedUp && (
@@ -151,11 +155,37 @@ function CreditPanel({ h }: { h: HomeData }) {
   );
 }
 
-/** 使い切ったあと、来月分をいつ予約できるか */
-function nextText(h: HomeData, next: string): string {
-  if (h.nextMonth.remaining > 0 && h.nextMonth.opensOn) return `。${next}分は${fmtDateKey(h.nextMonth.opensOn)}から予約できます`;
-  if (h.student.scheduledStatus) return '';
-  return `。${next}分は、${next}のお支払いの確認後に予約できます`;
+// --- お支払いのお願い -------------------------------------------------------------
+
+/** 今月分のお支払いが要るとき、いちばん上に出す。何をすればよいかと、そのボタンを同じ枠に置く */
+function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
+  const month = fmtMonthShort(h.month);
+  const failed = h.payment === 'failed';
+  const body = (
+    <div className="stack-sm">
+      <p>
+        {failed
+          ? 'カードを変更すると、数日のうちにもう一度引き落とします。お急ぎのときは教室にご連絡ください。'
+          : h.paymentMethod === 'cash'
+            ? `教室で、現金${h.paymentAmount !== null ? fmtYen(h.paymentAmount) : ''}をお支払いください。`
+            : 'お支払い専用の画面（Stripe）が開きます。'}
+        {h.paymentDueBy && !failed && `${fmtDateKey(h.paymentDueBy)}までにお願いします。`}
+        {h.blocker && '確認できるまで、新しい予約はできません。'}
+      </p>
+      {action}
+      {(failed || h.blocker) && <Contact />}
+    </div>
+  );
+  return failed || h.blocker ? (
+    <Warning title={failed ? `${month}分のお支払いができませんでした` : `${month}分のお支払いが確認できていません`}>{body}</Warning>
+  ) : (
+    <Notice>
+      <p>
+        <strong>{month}分のお支払いをお願いします</strong>
+      </p>
+      {body}
+    </Notice>
+  );
 }
 
 // --- 画面 ---------------------------------------------------------------------
@@ -219,14 +249,29 @@ export function Home() {
       {(h) => {
         const active = h.student.status !== 'enrolling';
         const month = fmtMonthShort(h.month);
+        // 今月分のお支払いが要る。決済画面から戻って確認を待っているあいだと、カードの登録をお願いしているあいだは出さない
+        const payRequest = (h.payment === 'failed' || h.payment === 'unpaid') && !unconfirmed && !h.needsCard;
+        const payAction = h.paymentLinkAvailable ? (
+          <Button onClick={() => void monthlyPay.run()} pending={monthlyPay.pending} pendingLabel="開いています…">
+            お支払い画面を開く
+          </Button>
+        ) : h.cardPaymentDue ? (
+          <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
+            今月分をカードで払う
+          </Button>
+        ) : h.payment === 'failed' ? (
+          <Button onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
+            カードを変更する
+          </Button>
+        ) : null;
         return (
           <div className="stack">
             <h1 className="visually-hidden">ホーム</h1>
             {cardDone &&
               (h.needsCard ? (
-                <Notice>{waitingCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。'}</Notice>
+                <Notice live>{waitingCard ? 'カードの登録を確認しています。この画面のままお待ちください。' : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。'}</Notice>
               ) : (
-                <Notice>カードを登録しました。月謝は翌月から、毎月1日に自動で引き落とします。</Notice>
+                <Notice live>カードを登録しました。月謝は翌月から、毎月1日に自動で引き落とします。</Notice>
               ))}
             {h.needsCard && !cardDone && (
               <Warning title="カードの登録をお願いします">
@@ -241,9 +286,9 @@ export function Home() {
                 </div>
               </Warning>
             )}
-            {checkout === 'done' && h.payment === 'paid' && active && <Notice>お支払いを確認しました。レッスンを予約できます。</Notice>}
+            {checkout === 'done' && h.payment === 'paid' && active && <Notice live>お支払いを確認しました。レッスンを予約できます。</Notice>}
             {unconfirmed && (
-              <Notice>
+              <Notice live>
                 {waitingPayment
                   ? 'お支払いを確認しています。確認できると回数が付きます。この画面のままお待ちください。'
                   : '確認に時間がかかっています。しばらくたってから、もう一度開いてください。お支払いがお済みなら、もう一度お支払いいただく必要はありません。'}
@@ -272,10 +317,14 @@ export function Home() {
             ) : (
               <div className="home-cols">
                 <div className="stack-lg">
-                  {h.blocker && (
-                    <Warning title={h.blocker}>
-                      <Contact />
-                    </Warning>
+                  {payRequest ? (
+                    <PaymentRequest h={h} action={payAction} />
+                  ) : (
+                    h.blocker && (
+                      <Warning title={h.blocker}>
+                        <Contact />
+                      </Warning>
+                    )
                   )}
                   <CreditPanel key={h.student.id} h={h} />
                   {h.student.scheduledStatus && h.student.scheduledStatusAt && (
@@ -313,32 +362,14 @@ export function Home() {
                         <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge-strong' : undefined}>{PAYMENT_LABEL[h.payment]}</span>
                       </p>
                       {h.paymentAmount !== null && h.payment !== 'none' && <p className="rows-sub num">{fmtYen(h.paymentAmount)}（税込）</p>}
-                      {h.payment === 'unpaid' && h.paymentMethod === 'cash' && <p className="rows-sub">教室で現金でお支払いください</p>}
-                      {h.paymentDueBy && <p className="rows-sub">{fmtDateKey(h.paymentDueBy)}までにお願いします</p>}
                       {h.autopay && h.payment !== 'failed' && <p className="rows-sub">{h.nextChargeOn ? `次回は${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}に、カードから引き落とします` : '来月からの引き落としはありません'}</p>}
-                      {h.payment === 'failed' && !h.needsCard && <p className="rows-sub">カードを変更すると、数日のうちにもう一度引き落とします。お急ぎのときは教室にご連絡ください。</p>}
-                      {h.paymentLinkAvailable ? (
-                        <Button variant="secondary" onClick={() => void monthlyPay.run()} pending={monthlyPay.pending} pendingLabel="開いています…">
-                          お支払い画面を開く
-                        </Button>
-                      ) : h.cardPaymentDue && !h.needsCard ? (
-                        <Button variant="secondary" onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
-                          今月分をカードで払う
-                        </Button>
-                      ) : h.payment === 'failed' && !h.needsCard ? (
-                        <Button variant="secondary" onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
-                          カードを変更する
-                        </Button>
-                      ) : (
-                        h.autopay &&
-                        !h.needsCard && (
+                      {h.autopay && !h.needsCard && !payRequest && (
+                        <>
                           <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
                             {portal.pending ? '開いています…' : 'カードを変更する'}
                           </button>
-                        )
-                      )}
-                      {!h.needsCard && (h.paymentLinkAvailable || h.cardPaymentDue || h.payment === 'failed' || h.autopay) && (
-                        <p className="rows-sub">お支払い専用の画面（Stripe）が開きます</p>
+                          <p className="rows-sub">お支払い専用の画面（Stripe）が開きます</p>
+                        </>
                       )}
                     </Row>
                   </div>
@@ -366,10 +397,10 @@ export function Home() {
 
 /** 担当の講師（TC-05）。押すとプロフィールが開き、講師のページからレビューを書ける */
 function HomeTeachers({ studentId, reviews }: { studentId: string; reviews?: boolean }) {
-  const { data, state } = useLoad(() => api.get<TeacherProfile[]>(`/students/${studentId}/teachers`), [studentId]);
+  const { data, state, reload } = useLoad(() => api.get<TeacherProfile[]>(`/students/${studentId}/teachers`), [studentId]);
   // 読み込み中は同じ大きさの枠を出し、下の中身がずれないようにする（UI-07）。
-  // 0.3秒未満は透明にして場所だけ確保する（UI-10）。失敗したら枠ごと出さない
-  if (state.kind === 'error') return null;
+  // 0.3秒未満は透明にして場所だけ確保する（UI-10）
+  if (state.kind === 'error') return <LoadError message={state.message} onRetry={reload} />;
   if (!data) {
     return (
       <div aria-hidden="true" style={{ visibility: state.kind === 'idle' ? 'hidden' : 'visible' }}>

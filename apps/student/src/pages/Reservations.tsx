@@ -9,13 +9,16 @@ import {
   Warning,
   fmtDate,
   fmtDateTime,
+  fmtMonthShort,
   fmtTimeRange,
+  monthKey,
   useAction,
   useLoad,
   useOnline,
   useToast,
 } from '@hanamaru/ui';
-import { api, type Reservation } from '../api.js';
+import { api, type Home, type Reservation } from '../api.js';
+import { canBook, nextText } from '../credit-text.js';
 import { useStudent } from '../student-context.js';
 
 // 予約一覧・キャンセル（4.1）。キャンセルは確認画面を挟み、締切後は回数が戻らないことをはっきり書く（UI-15）
@@ -44,10 +47,24 @@ function Limits({ r }: { r: Reservation }) {
   return (
     <div className="reservation-limit">
       <p>
-        変更: {r.canChange ? <span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span> : '締め切りました'}
+        {r.canChange ? (
+          <>
+            日時の変更は<span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span>
+          </>
+        ) : (
+          '日時の変更は締め切りました'
+        )}
         {!r.canChange && refundable && '。日時を変えたいときは、キャンセルしてから予約し直してください'}
       </p>
-      <p>キャンセル: {refundable ? <><span className="nowrap">{fmtDateTime(r.cancelDeadline)}まで</span>は回数が戻ります</> : '締切を過ぎたため、回数は戻りません'}</p>
+      <p>
+        {refundable ? (
+          <>
+            <span className="nowrap">{fmtDateTime(r.cancelDeadline)}</span>を過ぎてキャンセルすると、回数は戻りません
+          </>
+        ) : (
+          '締切を過ぎたため、キャンセルしても回数は戻りません'
+        )}
+      </p>
     </div>
   );
 }
@@ -103,8 +120,12 @@ export function Reservations() {
   const online = useOnline();
   const { state, reload } = useLoad(() => api.get<Reservation[]>(`/students/${current.id}/reservations`), [current.id]);
   const [preview, setPreview] = useState<Preview | null>(null);
+  // 残り回数と、今予約できるか。読み込めなくても一覧は出す
+  const home = useLoad(() => api.get<Home>(`/students/${current.id}/home`).catch(() => null), [current.id]);
 
   const target = preview && state.kind === 'ready' ? state.data.find((r) => r.id === preview.reservationId) : undefined;
+
+  const left = preview ? home.data?.months.find((m) => m.month === monthKey(preview.startsAt))?.remaining : undefined;
 
   const openCancel = useAction(async (id: string) => {
     try {
@@ -119,8 +140,8 @@ export function Reservations() {
       toast(r.refunded ? 'キャンセルしました。回数を1回お戻ししました' : 'キャンセルしました');
       setPreview(null);
       reload();
+      home.reload();
     } catch (e) {
-      setPreview(null);
       toast(e instanceof Error ? e.message : 'キャンセルできませんでした', 'error');
       reload();
     }
@@ -130,7 +151,7 @@ export function Reservations() {
     <div className="stack">
       <div className="spread">
         <h1>予約一覧</h1>
-        {state.kind === 'ready' && current.status === 'active' && state.data.some((r) => r.mark === 'booked' || r.mark === 'pending') && (
+        {state.kind === 'ready' && current.status === 'active' && home.data && canBook(home.data) && state.data.some((r) => r.mark === 'booked' || r.mark === 'pending') && (
           <Link className="btn btn-secondary" to="/book">
             続けて予約する
           </Link>
@@ -146,13 +167,14 @@ export function Reservations() {
                 // 入会前・休会中に予約のボタンを出すかは、予約の画面に任せる（理由はそこで出る）
                 <Empty
                   message="予約はまだありません"
+                  text={home.data && current.status === 'active' && !canBook(home.data) ? (home.data.blocker ?? `${home.data.creditBlocker}。${nextText(home.data)}`) : undefined}
                   action={
                     current.status === 'enrolling' ? (
                       <Link className="btn btn-secondary" to="/enroll">
                         入会手続きへ進む
                       </Link>
                     ) : (
-                      current.status === 'active' && (
+                      current.status === 'active' && home.data && canBook(home.data) && (
                         <Link className="btn btn-primary" to="/book">
                           予約する
                         </Link>
@@ -176,16 +198,16 @@ export function Reservations() {
                         {r.canCancel && (
                           <div className="reservation-actions">
                             {r.canChange && (
-                              <Link className="link-btn" to={`/book?change=${r.id}`} aria-disabled={!online || undefined} onClick={(e) => !online && e.preventDefault()}>
+                              <Link className="link-btn" to={`/book?change=${r.id}`} aria-label={`${fmtDate(r.startsAt)}の予約の日時を変更する`} aria-disabled={!online || undefined} onClick={(e) => !online && e.preventDefault()}>
                                 日時を変更する
                               </Link>
                             )}
                             <button
                               type="button"
-                              className="link-btn"
+                              className="link-btn quiet"
                               disabled={!online || openCancel.pending}
                               onClick={() => void openCancel.run(r.id)}
-                              aria-label={`${fmtDate(r.startsAt)}の予約をキャンセル`}
+                              aria-label={`${fmtDate(r.startsAt)}の予約をキャンセルする`}
                             >
                               キャンセルする
                             </button>
@@ -206,7 +228,6 @@ export function Reservations() {
         open={!!preview}
         title="この予約をキャンセルしますか"
         confirmLabel="キャンセルする"
-        cancelLabel="キャンセルしない"
         pending={cancel.pending}
         confirmDisabled={!online}
         onCancel={() => setPreview(null)}
@@ -236,11 +257,16 @@ export function Reservations() {
                 </div>
               )}
               <div>
-                <dt>締切</dt>
-                <dd className="num regular">{fmtDateTime(preview.deadline)}</dd>
+                <dt>{fmtMonthShort(monthKey(preview.startsAt))}の残り</dt>
+                <dd className="num">{preview.refund ? (left === undefined ? '1回戻ります' : `${left}回 → ${left + 1}回`) : left === undefined ? '戻りません' : `${left}回のまま`}</dd>
               </div>
             </dl>
-            {preview.refund && <p>締切前なので、回数を1回お戻しします。</p>}
+            {target?.canChange && (
+              <p>
+                日時を変えたいだけなら、<Link to={`/book?change=${target.id}`}>キャンセルせずに変更できます</Link>。
+              </p>
+            )}
+            <p>キャンセルすると、元に戻せません。</p>
           </div>
         )}
       </ConfirmDialog>

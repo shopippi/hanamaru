@@ -50,7 +50,7 @@ export function Reviews() {
   });
 
   return (
-    <div className="page-narrow">
+    <div>
       <Loadable
         state={state}
         reload={reload}
@@ -94,8 +94,8 @@ export function Reviews() {
                       </p>
                       <p className="review-full">{r.body}</p>
                       {!r.checked && (
-                        <button type="button" className="link-btn" onClick={() => void check.run(r.id)} disabled={check.pending}>
-                          確認した
+                        <button type="button" className="link-btn" aria-label={`${r.authorName}さんのレビューを確認済みにする`} onClick={() => void check.run(r.id)} disabled={check.pending}>
+                          確認済みにする
                         </button>
                       )}
                     </div>

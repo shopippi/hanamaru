@@ -1,0 +1,432 @@
+/* --- 生徒のホーム: 今月の残り回数。濃紺の面は1画面にこれだけ ------------------------------- */
+
+.credit {
+  padding: 18px 20px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--paper);
+}
+.credit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+}
+.credit-head h2 {
+  font-size: var(--t-md);
+}
+.credit-head > span,
+.credit-note,
+.credit-text {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--on-accent);
+}
+.credit-note > span {
+  display: block;
+}
+.credit > .btn,
+.credit > .credit-text + .btn {
+  margin-top: var(--s4);
+}
+.credit .btn-primary {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--accent);
+}
+.credit .btn:is(:disabled, [aria-disabled='true']) {
+  background: none;
+  border-color: var(--accent-rule);
+  color: var(--on-accent);
+}
+.credit :focus-visible {
+  outline-color: var(--paper);
+}
+.credit-lead {
+  margin: var(--s3) 0 var(--s1);
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.4;
+}
+@media (hover: hover) {
+  .credit .btn-primary:hover {
+    background: var(--cell);
+    border-color: var(--cell);
+  }
+}
+.big-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 2px 0 4px;
+  font-size: 4rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.big-number small {
+  font-size: var(--t-md);
+  letter-spacing: 0;
+}
+.big-number span > small {
+  margin-left: 4px;
+}
+.credit-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--accent-rule);
+  font-size: var(--t-sm);
+}
+/*
+ * 回数券。今月の回数の分だけマスを並べ、使った回に日付を入れる。残りは空のマス。
+ * --n（マスの数、4〜5）が1段に並ぶ。文字を大きくしたときは、入る数だけ並べて折り返す
+ */
+.ticket {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(2.75rem, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
+  gap: 6px;
+  margin: var(--s3) 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+.ticket > li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 4.5rem;
+  padding: 6px 2px;
+  border: 1px solid var(--accent-rule);
+  border-radius: var(--radius-sm);
+  font-size: max(12px, 0.75rem);
+  line-height: 1.4;
+  text-align: center;
+  color: var(--on-accent);
+  word-break: keep-all;
+}
+/* 文字を大きくしてマスに入らないときは、日付と曜日の間などで折り返す（MB-09） */
+.ticket > li > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* 「キャンセル」も1行に入る大きさ */
+.ticket .long {
+  font-size: max(10.5px, 0.65625rem);
+  letter-spacing: -0.02em;
+}
+.ticket strong {
+  font-size: 1.375rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.ticket .wd {
+  margin-left: 2px;
+}
+.ticket > li.used {
+  border-color: transparent;
+  background: var(--accent-used);
+}
+.ticket > li.booked {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* --- 項目と値（ホーム、確認の画面、契約の内容） ------------------------------------------ */
+
+.rows,
+.summary {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+/* 左に項目、右に中身。文字を大きくして右が狭くなったら、自然に上下に並ぶ（MB-09） */
+.rows > *,
+.summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule);
+}
+.rows > * > :first-child,
+.summary dt {
+  flex: 1 0 7.5em;
+  padding: 13px 12px 0 0;
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.75;
+  color: var(--text-muted);
+}
+.rows > * > :last-child,
+.summary dd {
+  flex: 999 1 11.5em;
+  margin: 0;
+  padding: 11px 0 12px;
+  min-width: 0;
+}
+.summary dd {
+  font-weight: 700;
+}
+/* 文章で説明する一覧（契約の内容など）は、ふつうの太さにする */
+.summary.prose dd {
+  font-weight: 400;
+  font-size: var(--t-base);
+}
+.stack-sm > h2 + .summary,
+.stack-sm > h2 + .rows {
+  margin-top: var(--s3);
+}
+.summary dd.regular {
+  font-weight: 400;
+}
+.book-choices {
+  display: grid;
+  gap: var(--s2) var(--s5);
+}
+@container place (min-width: 52rem) {
+  .book-choices {
+    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+    align-items: start;
+  }
+}
+/* 日付と時刻は、ひとまとまりで折り返す。それでも入らないときだけ中で折り返す */
+.rows-value .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rows-value {
+  font-size: var(--t-lg);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.rows-sub {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+/* 値の下に置くボタンは、少し離す */
+.rows-value + .btn,
+.rows-sub + .btn {
+  margin-top: var(--s2);
+}
+.link-btn + .rows-sub {
+  margin-top: 10px;
+}
+.panel-header .link-btn {
+  margin-bottom: 0;
+}
+/* 文字だけの操作（カードを変更する など） */
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  margin-bottom: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-btn:disabled,
+.link-btn[aria-disabled='true'],
+.link-btn.is-closed {
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+.link-btn.is-closed {
+  font-size: var(--t-sm);
+}
+
+/* 生徒のホーム: パソコンでは左に残り回数と次の予約、右に記録・お支払い・講師 */
+.home-cols {
+  display: grid;
+  gap: var(--s6);
+  align-items: start;
+}
+@container place (min-width: 52rem) {
+  .home-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 56px;
+  }
+}
+
+/* --- 予約の時間割 ----------------------------------------------------------- */
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1);
+}
+.week-nav-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-md);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* 横が曜日。空いている時刻をそのまま押す。狭い画面や大きい文字では横に送る */
+.timetable-wrap {
+  position: relative; /* 読み上げ用の文字が枠の外へ出て、画面を広げないようにする */
+  overflow-x: auto;
+}
+.timetable {
+  width: 100%;
+  min-width: 288px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+  font-variant-numeric: tabular-nums;
+}
+.timetable th,
+.timetable td {
+  padding: 0;
+  text-align: center;
+  line-height: 1.25;
+}
+.timetable thead th {
+  width: 14.28%;
+  min-width: 2.2em;
+  padding: 6px 2px 10px;
+  border-bottom: 1px solid var(--rule);
+  font-size: clamp(12px, var(--t-xs), 16px);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.timetable thead th strong {
+  display: block;
+  font-size: clamp(18px, 1.125rem, 24px);
+  color: var(--ink);
+}
+.timetable thead th.off strong {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.timetable thead th.today strong {
+  width: 1.7em;
+  margin: 0 auto;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--paper);
+}
+.timetable thead th.past,
+.timetable thead th.past strong {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* 空きのない日。列の先頭に短い線を置き、読み落としでないことを示す */
+.timetable .no-slot {
+  color: var(--text-muted);
+}
+.timetable tbody td {
+  height: 52px;
+  padding: 3px 1px;
+}
+.timetable tbody tr:first-child > td {
+  padding-top: 8px;
+}
+.timetable tbody tr.gap > td {
+  padding-top: 14px;
+}
+.slot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 2.6em;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--cell);
+  font: inherit;
+  font-size: max(13px, 0.875rem);
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms var(--ease);
+}
+.slot[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--paper);
+}
+.slot:disabled {
+  background: none;
+  font-weight: 400;
+  color: var(--text-muted);
+  cursor: default;
+}
+@media (hover: hover) {
+  .slot:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--paper);
+  }
+}
+/* 自分の予約が入っている時刻 */
+.slot.mine {
+  border: 1px solid var(--accent);
+  background: var(--paper);
+  font-size: max(12px, 0.75rem);
+  line-height: 1.3;
+  color: var(--accent);
+}
+@media (min-width: 760px) {
+  .timetable tbody td {
+    padding: 3px 5px;
+  }
+}
+
+/* 小さいスマホ（幅 320px）では、時間割を画面の端まで広げて、枠を 44px より狭くしない（UI-04） */
+@media (max-width: 350px) {
+  .timetable-wrap {
+    margin-inline: calc(-1 * var(--s4));
+  }
+  .timetable tbody td {
+    padding-inline: 0.5px;
+  }
+}
+
+.slot-note {
+  margin-top: var(--s3);
+}
+
+/* いつものレッスン（講師・受け方・種類）を1行で示す */
+.book-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+.book-line .link-btn {
+  flex: none;
+  justify-content: flex-end;
+  margin: -10px 0;
+}
+
+/* 幅のある画面では、前後の矢印を週の名前のそばに、「変える」をレッスンの名前のそばに置く */
+@container place (min-width: 40rem) {
+  .week-nav {
+    max-width: 24rem;
+  }
+  .book-line {
+    justify-content: flex-start;
+  }
+}

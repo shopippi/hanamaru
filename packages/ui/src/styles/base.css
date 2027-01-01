@@ -1,0 +1,302 @@
+/*
+ * はなまる音楽教室 デザインシステム
+ *
+ * 考え方: 文字の組みと余白で見せる。飾りの絵・色の付いたマス・太い枠は使わない。
+ * - 色は白と、青みのある黒・グレー、濃紺（--accent）。濃紺の面は、その画面でいちばん大事なことにだけ使う（UI-01）。写真はカラーのまま
+ * - 太字は、見出し・名前・押せるもの・金額だけ。説明と補足はふつうの太さにして、強弱で読ませる
+ * - まとまりは、細い罫線と余白で分ける。影・ぼかし・グラデーションの飾りは使わない
+ * - 押せる場所は縦横44px以上（UI-04）、文字を入力する欄は16px以上（UI-03）
+ * - 文字の大きさは rem。端末やアプリ内ブラウザで文字を大きくしても、切れたり重なったりしないように組む（MB-09）
+ * - 3つの画面で同じ部品を使う（UI-06）
+ */
+
+:root {
+  --ink: #161c28; /* 文字、警告の枠。白で17:1 */
+  --accent: #1a3462; /* 濃紺。主なボタン、選んでいる状態、リンク、大事な面。白で12:1 */
+  --accent-hover: #10244a;
+  --on-accent: #c3cde0; /* 濃紺の面の上の補足の文字。7:1 */
+  --accent-rule: #5a6f96;
+  --accent-used: #28437a;
+  --accent-tint: #213c70; /* 濃紺の面の上の罫線 */
+  --text-muted: #5a6475; /* 補足の文字。白で6:1 */
+  --cell: #e9eef6; /* 選んでいる面、予約できる時間 */
+  --wash: #f5f6f8; /* 管理のメニュー、切り替えの地、予約を受け付けない日 */
+  --field: #838d9d; /* 入力欄の枠。白で3.4:1 */
+  --rule: #d3d8e0; /* 罫線 */
+  --rule-soft: #e6e9ee; /* 一覧の行の間の細い線 */
+  --disabled: #eceef2;
+  --paper: #ffffff;
+  --shimmer: #f7f9fc;
+
+  --text: var(--ink);
+
+  --radius: 6px; /* ボタン・入力欄・まとまり */
+  --radius-sm: 4px; /* 写真・小さな札 */
+  --radius-lg: 10px; /* 濃紺の面・確認の窓 */
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 28px;
+  --s8: 40px;
+  --tap: 44px;
+
+  /* 文字の大きさ。太さは 400 と 700 の2つだけ（端末の書体で差が確かに出るもの） */
+  --t-xs: 0.75rem; /* 12 */
+  --t-sm: 0.8125rem; /* 13 */
+  --t-base: 0.9375rem; /* 15 */
+  --t-md: 1rem; /* 16 */
+  --t-lg: 1.125rem; /* 18 */
+  --t-xl: 1.5rem; /* 24 */
+
+  /* 日本でなじみのあるゴシック体（UI-03）。英数字も同じ書体でそろえる。
+     iPhone・Mac: ヒラギノ角ゴ / Windows: メイリオ / Android: Noto Sans JP（端末の標準） */
+  --font: 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Meiryo', 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  /* 上の帯に隠れない位置で止める（ページ内の移動・入力の誤りへの移動） */
+  scroll-padding: 72px 0 96px;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--t-base);
+  line-height: 1.7;
+  line-break: strict;
+  -webkit-font-smoothing: antialiased;
+  /* 長い URL や英数字の続きが枠からはみ出さないように折り返す */
+  overflow-wrap: anywhere;
+}
+/* 画面を移ったとき、ここから読み上げる（枠は出さない） */
+/* 保存の帯が付いてくるあいだは、その分も空ける */
+html:has(.save-bar.changed) {
+  scroll-padding-bottom: 200px;
+}
+#main:focus {
+  outline: none;
+}
+.skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  padding: 12px 16px;
+  background: var(--paper);
+  transform: translateY(-110%);
+}
+.skip-link:focus {
+  transform: none;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.45;
+  /* 語の途中で折り返さない（対応する端末だけ） */
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+h1 {
+  font-size: var(--t-xl);
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+h2 {
+  font-size: var(--t-lg);
+}
+h3 {
+  font-size: var(--t-md);
+}
+p {
+  margin: 0;
+}
+/* 文は言葉の切れ目で折り返し、最後の行に1文字だけ残さない（対応する端末だけ） */
+p,
+li,
+dt,
+dd,
+label,
+summary,
+.notice-body,
+.list-meta,
+.field-hint,
+.field-error {
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
+/* 人の名前・レッスンの名前は、言葉の途中で切らない */
+.list-title,
+.rows-sub,
+.summary dd {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.summary.prose dd {
+  word-break: auto-phrase;
+}
+/* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
+.prose-text {
+  word-break: normal;
+}
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--cell);
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: var(--s6) 0;
+}
+svg {
+  flex: none;
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+legend {
+  padding: 0;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- 文字の補助 ---------------------------------------------------------- */
+
+.muted {
+  color: var(--text-muted);
+}
+.secondary {
+  color: var(--text-muted);
+}
+.small {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.nowrap {
+  white-space: nowrap;
+}
+/* ひとまとまり（日付、金額、電話番号、コース名）で折り返し、それでも入らないときだけ中で折り返す */
+.unit {
+  display: inline-block;
+  max-width: 100%;
+}
+.strong {
+  font-weight: 700;
+}
+.pre {
+  white-space: pre-wrap;
+}
+/* まとまりの小さな見出し */
+.card-title {
+  font-size: var(--t-md);
+  font-weight: 700;
+}
+
+/* --- 並べ方 --------------------------------------------------------------- */
+
+.stack > * + *,
+.stack > * + .list.ruled {
+  margin-top: var(--s4);
+}
+.stack > .field + .field,
+.stack > .grid-form + * {
+  margin-top: var(--s5);
+}
+.stack-sm > * + * {
+  margin-top: var(--s2);
+}
+.stack-lg > * + *,
+.stack-lg > * + .list.ruled,
+.stack-lg > * + .rows {
+  margin-top: var(--s6);
+}
+.stack-xl > * + * {
+  margin-top: var(--s8);
+}
+/* 見えない見出しの次に、余計なすき間を空けない */
+.stack > .visually-hidden:first-child + *,
+.stack-lg > .visually-hidden:first-child + * {
+  margin-top: 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+}
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.row.end {
+  justify-content: flex-end;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.grid-form {
+  display: grid;
+  gap: var(--s5) var(--s6);
+  align-items: start;
+}
+@media (min-width: 760px) {
+  .grid-form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .grid-form .span-2 {
+    grid-column: span 2;
+  }
+}

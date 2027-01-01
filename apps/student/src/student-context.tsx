@@ -80,7 +80,7 @@ export function ChildSwitcher() {
       many={students.length > 2}
       full
       value={current.id}
-      options={students.map((s) => [s.id, s.name] as const)}
+      options={students.map((s) => [s.id, s.name, undefined, s.paymentDue ? 'お支払いをご確認ください' : undefined] as const)}
       onChange={select}
     />
   );

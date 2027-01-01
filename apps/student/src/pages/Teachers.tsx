@@ -13,7 +13,7 @@ export function Teachers() {
     [current.id],
   );
   return (
-    <div className="stack page-narrow">
+    <div className="stack">
       <h1>担当の講師</h1>
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={4} />}>
         {([list, reviews]) =>

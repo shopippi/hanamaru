@@ -1,0 +1,520 @@
+/* --- 講師の画面 ---------------------------------------------------------------- */
+
+.list.ruled {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.review-author {
+  color: var(--ink);
+  font-size: var(--t-base);
+}
+/* 前回の記録は、書く欄と見分けられるように地の色だけ変える */
+.last-record {
+  background: var(--wash);
+  border-radius: var(--radius);
+  padding: var(--s3) var(--s4);
+}
+
+/* --- 管理の画面 ----------------------------------------------------------------- */
+
+.drawer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(var(--s1), env(safe-area-inset-top)) var(--s1) var(--s1) var(--s4);
+  border-bottom: 1px solid var(--rule-soft);
+}
+/* 一覧や表の代わりに出す1行 */
+.none-yet {
+  padding: var(--s3) 0;
+  color: var(--text-muted);
+}
+.all-clear {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.panel-header .link-btn,
+.list-row .link-btn,
+.section-title .link-btn,
+.spread > .link-btn,
+.row > .link-btn,
+.table .link-btn {
+  margin: 0;
+}
+.table .link-btn {
+  margin: -8px 0;
+  font-weight: 400;
+}
+.break {
+  overflow-wrap: anywhere;
+}
+.table tr.off td {
+  color: var(--text-muted);
+}
+
+/* ダッシュボード */
+.dash-cols {
+  display: grid;
+  gap: var(--s6);
+  align-items: start;
+}
+@container place (min-width: 50rem) {
+  .dash-cols {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: var(--s6) 48px;
+  }
+}
+.group + .group {
+  border-top: 1px solid var(--rule);
+}
+.group-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) 0 0;
+  font-size: var(--t-base);
+}
+.group-title span {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+/* 未払いの1件。名前と金額、その下に月・方法と札 */
+.pay-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px var(--s3);
+}
+.pay-row > :nth-child(even) {
+  justify-self: end;
+  text-align: right;
+}
+.pay-row > .list-title {
+  justify-self: start;
+}
+.pay-row > .flag-note {
+  justify-content: flex-end;
+  font-size: var(--t-sm);
+}
+/* 点でつながず、間を空けて並べる補足（「入金済み 1／3人　期限 2月9日（火）」） */
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+}
+.other-months {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s4);
+}
+.other-months a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-weight: 700;
+}
+.list-end {
+  flex: none;
+  max-width: 100%;
+  text-align: right;
+}
+.count-row a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-height: var(--tap);
+  color: var(--ink);
+  text-decoration: none;
+}
+.count-row a + a {
+  border-top: 1px solid var(--rule-soft);
+}
+@media (hover: hover) {
+  .count-row a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+}
+/* 予約（週）。左から時刻・だれ・操作。狭い幅では「時刻と操作」「だれ」の2段にする */
+.res-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s1) var(--s4);
+}
+.res-row .time-cell {
+  min-width: 7.5em;
+}
+@media (max-width: 599px) {
+  .res-row .time-cell {
+    min-width: 0;
+  }
+  .res-row > .list-row-main {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .res-row > .res-actions {
+    order: 2;
+    margin-left: auto;
+  }
+  /* ボタンが2つ以上並ぶとき（出欠と取り消し）は、名前の下に置く */
+  .res-row > .res-actions:has(> :nth-child(2)) {
+    order: 4;
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+  .res-row > .res-actions:has(> .btn + .btn) {
+    justify-content: flex-start;
+    gap: var(--s2);
+  }
+  /* 操作が1つだけの行が、ほかの行より間延びしないようにする（押せる高さは保つ） */
+  .res-row > .res-actions > .link-btn:only-child {
+    margin-block: -10px;
+  }
+}
+/* 止める・消す・取り消す操作。移動や「足す・直す」と見分けられるように、どの画面でも薄くする */
+.link-btn.quiet {
+  color: var(--text-muted);
+  text-decoration-color: var(--field);
+}
+.link-btn.quiet:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.week-note {
+  padding: var(--s2) 0;
+}
+.slot-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+/* 種類の名前が長いときは、ボタンの中で折り返す */
+.slot-buttons .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.filters {
+  gap: var(--s1) var(--s5);
+}
+.filters .week-nav {
+  flex: 1 1 18rem;
+  max-width: 22rem;
+}
+.filters .link-btn {
+  margin: 0;
+}
+.date-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* 生徒の詳細 */
+:where(.overview) {
+  margin: 0;
+}
+/* 上に項目、下に中身 */
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: var(--s4) var(--s5);
+  padding: var(--s4) 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.overview > div {
+  display: flex;
+  flex-direction: column;
+}
+.overview dt {
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+.overview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.overview dd > strong {
+  font-size: var(--t-xl);
+  line-height: 1.2;
+}
+/* 確認の窓で「何が起きるか」を並べる */
+.dialog .summary + p {
+  margin-top: var(--s4);
+}
+.summary + .effects {
+  margin-top: var(--s4);
+}
+.todo-list + p {
+  margin-top: var(--s2);
+}
+.effects {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding-left: 1.2em;
+}
+.before-after {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.cash-amount {
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.planned {
+  display: block;
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.regular {
+  font-weight: 400;
+}
+/* 担当生徒。広い画面では2列 */
+@container place (min-width: 44rem) {
+  .people {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+}
+.detail-cols {
+  display: grid;
+  gap: var(--s6);
+  align-items: start;
+}
+@container place (min-width: 50rem) {
+  .detail-cols {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: var(--s6) 48px;
+  }
+  /* 講師の「生徒の詳細」。長い文の入るレッスン記録のほうを広くする */
+  .detail-cols.records-wide {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+}
+/* 項目と中身。見出しに色を付けない、読むための一覧 */
+.facts {
+  margin: 0;
+}
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  padding: 9px 0;
+}
+.facts > div + div {
+  border-top: 1px solid var(--rule-soft);
+}
+.facts dt {
+  flex: 0 0 7.5em;
+  font-size: var(--t-sm);
+  line-height: 1.85;
+  color: var(--text-muted);
+}
+.facts dd {
+  flex: 1 1 10em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 760px) {
+  .facts.wide dt {
+    flex-basis: 15em;
+  }
+}
+
+/* 体験 */
+.list > li.trial {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s5) 0;
+}
+.trial .facts > div {
+  padding: 5px 0;
+  border: 0;
+}
+
+/* 開いて中身を見る行（単発の請求） */
+.disclosure {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.disclosure .list-title {
+  color: var(--accent);
+}
+.disclosure[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.charge-items {
+  margin-top: var(--s2);
+  padding-left: var(--s4);
+  border-top: 1px solid var(--rule-soft);
+}
+
+/* 設定 */
+.settings {
+  max-width: 720px;
+}
+@media (min-width: 900px) {
+  .settings {
+    max-width: 820px;
+  }
+  /* 左に項目、右に入力 */
+  .settings .stack > .field {
+    display: grid;
+    grid-template-columns: 17em minmax(0, 1fr);
+    column-gap: var(--s4);
+    align-items: center;
+  }
+  .settings .stack > .field > .field-label {
+    margin: 0;
+    font-weight: 400;
+  }
+  .settings .stack > .field > :not(.field-label) {
+    grid-column: 2;
+  }
+  .settings .stack > .field > .select {
+    width: auto;
+    justify-self: start;
+  }
+  .notify > fieldset {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .notify > fieldset > legend {
+    grid-column: 1 / -1;
+  }
+  .page-narrow .btn-block {
+    width: auto;
+    min-width: 280px;
+  }
+}
+.save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) 0;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+/* 変えたところがあるときだけ、画面の下に付いてくる */
+.save-bar.changed {
+  position: sticky;
+  z-index: 5;
+  bottom: calc(60px + env(safe-area-inset-bottom));
+  margin-inline: calc(-1 * var(--s4));
+  padding-inline: var(--s4);
+  border-top: 1px solid var(--ink);
+  font-weight: 700;
+}
+@media (min-width: 900px) {
+  .save-bar.changed {
+    bottom: 0;
+    margin-inline: -4px;
+    padding-inline: 4px;
+  }
+}
+/* 縦の低い画面（アプリ内ブラウザなど）では、ボタンだけを残して1段にする。文は読み上げには残る */
+@media (max-width: 899px) and (max-height: 640px) {
+  .save-bar.changed {
+    justify-content: flex-end;
+    padding-block: var(--s2);
+  }
+  .save-bar.changed > [role='status'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* キーボードが出ているときと、文字をとても大きくしたときは、入力欄を隠さないように貼り付けない */
+html.large-text .save-bar.changed {
+  position: static;
+}
+@media (max-height: 480px) {
+  .save-bar.changed {
+    position: static;
+  }
+}
+
+.trial > .stack {
+  padding: var(--s3) 0;
+}
+/* 生徒を選ぶチェック欄。幅に入るだけ横に並べる */
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0 var(--s5);
+}
+
+@media (min-width: 600px) {
+  .res-row {
+    align-items: baseline;
+  }
+}
+/* 開いている欄を出したボタン */
+.btn[aria-expanded='true'] {
+  background: var(--cell);
+}
+/* 教室への連絡（電話・メール） */
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+}
+.contact a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.contact span {
+  margin-right: 0.6em;
+  color: var(--text-muted);
+}
+.week-note.center {
+  padding: 0;
+  text-align: center;
+}
+.week-note .link-btn {
+  margin: 0;
+}
+.slot-buttons .slot {
+  width: auto;
+  min-width: 68px;
+}
+/* 締切の日時は、収まるあいだは途中で折り返さない */
+.reservation-limit .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+}
+.field-date {
+  max-width: 15rem;
+}
+

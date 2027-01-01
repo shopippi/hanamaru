@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Button, ConfirmDialog, Empty, Loadable, Panel, Segmented, Skeleton, Warning, useToast } from './components.js';
+import { Button, ConfirmDialog, Loadable, Panel, SaveBar, Segmented, Skeleton, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
 import { useAction, useLoad, useUnsaved } from './hooks.js';
-import { CalLine, compactRange, hourRange, MonthCalendar } from './month-calendar.js';
+import { CalLine, compactRange, hourRange, mergeRanges, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
 // 「カレンダー」で日ごとに決め、「毎週の基本」で毎週同じ時間を決める。日ごとに決めた日は毎週の基本を使わない
@@ -154,81 +154,66 @@ function WeeklyEditor({
         const update = (i: number, patch: Partial<AvRule>) => setRules(current.map((r, j) => (j === i ? { ...r, ...patch } : r)));
         return (
           <div className="stack-lg">
-            <Panel
-              title="毎週の基本の空き時間"
-              flush
-              footer={
-                <Button
-                  variant="secondary"
-                  disabled={types.length === 0}
-                  onClick={() => setRules([...current, { weekday: 1, startTime: '15:00', endTime: '18:00', lessonTypeId: types[0]?.id ?? '', roomId: null, forTrial: false }])}
-                >
-                  <IconPlus size={18} />
-                  時間帯を足す
-                </Button>
-              }
-            >
-              {current.length === 0 && <Empty message="空き時間はまだありません" />}
-              {current.map((r, i) => (
-                <div key={i} className="rule-row">
-                    <label className="visually-hidden" htmlFor={`wd-${i}`}>
-                      曜日
-                    </label>
-                    <select id={`wd-${i}`} className="select inline" value={r.weekday} onChange={(e) => update(i, { weekday: Number(e.target.value) })}>
-                      {WEEKDAY_LABELS.map((w, n) => (
-                        <option key={n} value={n}>
-                          {w}曜日
-                        </option>
-                      ))}
-                    </select>
-                    <span className="time-pair">
-                    <label className="visually-hidden" htmlFor={`st-${i}`}>
-                      開始
-                    </label>
-                    <input id={`st-${i}`} type="time" step={900} className="input inline" value={r.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
-                    <span>〜</span>
-                    <label className="visually-hidden" htmlFor={`et-${i}`}>
-                      終了
-                    </label>
-                    <input id={`et-${i}`} type="time" step={900} className="input inline" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
-                    </span>
-                    <label className="visually-hidden" htmlFor={`lt-${i}`}>
-                      レッスンの種類
-                    </label>
-                    <select id={`lt-${i}`} className="select inline type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
-                      {types.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                    {allowTrial && (
-                      <label className="checkbox">
-                        <input type="checkbox" checked={r.forTrial} onChange={(e) => update(i, { forTrial: e.target.checked })} />
-                        体験専用
-                      </label>
-                    )}
-                    {!allowTrial && r.forTrial && !types.find((t) => t.id === r.lessonTypeId)?.name.includes('体験') && <span className="badge">体験専用</span>}
-                    <Button variant="quiet" aria-label={`${WEEKDAY_LABELS[r.weekday]}曜日 ${r.startTime}からの時間帯を削除`} onClick={() => setRules(current.filter((_, j) => j !== i))}>
-                      削除
-                    </Button>
-                </div>
-              ))}
+            <Panel title="毎週の基本の空き時間" flush>
+              <dl className="week-rules">
+                {/* 月曜日から並べる */}
+                {[1, 2, 3, 4, 5, 6, 0].map((wd) => (
+                  <div key={wd}>
+                    <dt>{WEEKDAY_LABELS[wd]}曜日</dt>
+                    <dd>
+                      {current.map((r, i) => {
+                        if (r.weekday !== wd) return null;
+                        const at = `${WEEKDAY_LABELS[wd]}曜日の時間帯${current.slice(0, i + 1).filter((x) => x.weekday === wd).length}`;
+                        return (
+                          <div key={i} className="rule-row">
+                            <span className="time-pair">
+                              <input aria-label={`${at}の開始`} type="time" step={900} className="input" value={r.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
+                              <span>〜</span>
+                              <input aria-label={`${at}の終了`} type="time" step={900} className="input" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+                            </span>
+                            <select aria-label={`${at}のレッスンの種類`} className="select type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
+                              {types.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                            {allowTrial && (
+                              <label className="checkbox">
+                                <input type="checkbox" checked={r.forTrial} onChange={(e) => update(i, { forTrial: e.target.checked })} />
+                                体験専用
+                              </label>
+                            )}
+                            {!allowTrial && r.forTrial && !types.find((t) => t.id === r.lessonTypeId)?.name.includes('体験') && <span className="badge">体験専用</span>}
+                            <button type="button" className="link-btn quiet" aria-label={`${at}を削除する`} onClick={() => setRules(current.filter((_, j) => j !== i))}>
+                              削除する
+                            </button>
+                          </div>
+                        );
+                      })}
+                      <div className="rule-tools">
+                        {!current.some((r) => r.weekday === wd) && <span className="muted">空きなし</span>}
+                        <button
+                          type="button"
+                          className="link-btn"
+                          disabled={types.length === 0}
+                          aria-label={`${WEEKDAY_LABELS[wd]}曜日に時間帯を足す`}
+                          onClick={() => {
+                            // 同じ曜日の続きの時間か、ほかの曜日と同じ時間を、はじめの値にする
+                            const last = current.filter((r) => r.weekday === wd).at(-1) ?? current.at(-1);
+                            setRules([...current, { weekday: wd, startTime: last?.startTime ?? '15:00', endTime: last?.endTime ?? '18:00', lessonTypeId: last?.lessonTypeId ?? types[0]?.id ?? '', roomId: null, forTrial: false }]);
+                          }}
+                        >
+                          時間帯を足す
+                        </button>
+                      </div>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </Panel>
             <p className="small muted">カレンダーで日ごとに決めた日は、そちらの時間を使います。</p>
-            <div className={rules ? 'save-bar changed' : 'save-bar'}>
-              <span role="status">{rules ? '保存していない変更があります' : '変更はありません'}</span>
-              <div className="row">
-                <Button onClick={() => void submit.run({ rules: current }, false)} pending={submit.pending} disabled={rules === null}>
-                  保存する
-                </Button>
-                {rules && (
-                  <Button variant="quiet" onClick={() => setRules(null)}>
-                    元に戻す
-                  </Button>
-                )}
-              </div>
-            </div>
+            <SaveBar changed={rules !== null} pending={submit.pending} onSave={() => void submit.run({ rules: current }, false)} onReset={() => setRules(null)} />
             <ConfirmDialog
               open={!!pendingChange}
               title="予約が入っている時間帯があります"
@@ -293,9 +278,9 @@ function DayWindowRows({
               体験専用
             </label>
           )}
-          <Button variant="quiet" onClick={() => onChange(windows.filter((_, j) => j !== i))} aria-label={`時間帯${i + 1}を削除`}>
-            削除
-          </Button>
+          <button type="button" className="link-btn quiet" onClick={() => onChange(windows.filter((_, j) => j !== i))} aria-label={`時間帯${i + 1}を削除する`}>
+            削除する
+          </button>
         </div>
       ))}
       <div>
@@ -386,21 +371,23 @@ function CalendarEditor({
                   const closed = x.school.length === 0;
                   // 教室が休みの日に受けられるのは、オンラインだけ
                   const open = closed ? x.windows.filter((w) => types.find((t) => t.id === w.lessonTypeId)?.online) : x.windows;
+                  // 続いている時間（対面のあとのオンラインなど）は1つにまとめる。離れているときは2つまで書く
+                  const spans = mergeRanges(open);
                   return (
                     <>
                       {closed && <CalLine full="教室休み" short="休み" />}
                       {closed && open.length === 0 ? null : open.length === 0 ? (
                         <CalLine full="空きなし" short="なし" />
                       ) : (
-                        <CalLine
-                          strong
-                          full={compactRange(open[0]!.startTime, open[0]!.endTime)}
-                          short={hourRange(open[0]!.startTime, open[0]!.endTime)}
-                        />
+                        <>
+                          {spans.slice(0, 2).map((s) => (
+                            <CalLine key={s.startTime} full={compactRange(s.startTime, s.endTime)} short={hourRange(s.startTime, s.endTime)} />
+                          ))}
+                          {spans.length > 2 && <CalLine full={`ほか${spans.length - 2}つ`} short={`＋${spans.length - 2}`} />}
+                        </>
                       )}
-                      {open.length > 1 && <CalLine full={`ほか${open.length - 1}つ`} short={`ほか${open.length - 1}`} />}
-                      {x.overridden && <CalLine full="この日だけ" short="変更" />}
-                      {x.reservations > 0 && <CalLine full={`予約${x.reservations}件`} short={`予約${x.reservations}`} />}
+                      {x.overridden && <CalLine full="この日だけ" />}
+                      {x.reservations > 0 && <CalLine count full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
                     </>
                   );
                 }}
@@ -411,10 +398,8 @@ function CalendarEditor({
                     <span className="cal-short">15〜20: 15時から20時まで空き</span>
                     <span className="cal-full">時刻: 空き時間</span>
                   </span>}
-                {cal.days.some((x) => x.windows.length > 1) && <span>ほか1: ほかに1つの時間帯</span>}
-                {cal.days.some((x) => x.overridden) && <span>変更: この日だけ時間を変えた日</span>}
-                {cal.days.some((x) => x.reservations > 0) && <span>予約: 入っている件数</span>}
-                {cal.days.some((x) => x.school.length === 0) && <span>休み: 教室が休み</span>}
+                {cal.days.some((x) => mergeRanges(x.windows).length > 2) && <span className="cal-short">＋: ほかにも時間帯があります</span>}
+                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">件: 予約の数</span>}
               </p>
             </div>
             <Panel title={day ? fmtDateKey(day.date) : '日ごとの空き時間'}>
@@ -436,15 +421,15 @@ function CalendarEditor({
                   {draft.length === 0 && <p className="small secondary">時間帯がないまま保存すると、この日は空いていない日になります。</p>}
                   <div className="stack-sm">
                     <Button block onClick={() => void submit.run({ date: day.date, windows: draft }, false)} pending={submit.pending}>
-                      この日の空き時間を保存
+                      この日の空き時間を保存する
                     </Button>
                     {draft.length > 0 && (
-                      <Button variant="secondary" className="wide" onClick={() => void submit.run({ date: day.date, windows: [] }, false)} disabled={submit.pending}>
+                      <Button variant="secondary" block onClick={() => void submit.run({ date: day.date, windows: [] }, false)} disabled={submit.pending}>
                         この日は休みにする
                       </Button>
                     )}
                     {day.overridden && (
-                      <Button variant="quiet" className="wide" onClick={() => void submit.run({ date: day.date, windows: null }, false)} disabled={submit.pending}>
+                      <Button variant="quiet" block onClick={() => void submit.run({ date: day.date, windows: null }, false)} disabled={submit.pending}>
                         毎週の基本に戻す
                       </Button>
                     )}

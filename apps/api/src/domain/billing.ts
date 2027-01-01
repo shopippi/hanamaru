@@ -647,7 +647,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
             subject: '【重要】月謝のお支払いができませんでした',
             body:
               `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝（${yen(p.amount)}・税込）をカードでお支払いできませんでした。\n` +
-              `お手数ですが、次のリンクからカードの更新または再認証をお願いします。\n\n` +
+              `お手数ですが、次のリンクからカードの変更、または本人確認のやり直しをお願いします。\n\n` +
               (ev.hostedUrl ? `お支払い画面: ${ev.hostedUrl}\n` : '') +
               `カードの変更: ${studentLink(ctx, student.id, 'billing=update')}\n\n` +
               `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約は取り消しとなります。` +

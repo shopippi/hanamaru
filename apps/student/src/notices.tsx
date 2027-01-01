@@ -25,7 +25,7 @@ export function InAppBrowserNotice() {
           <a href={externalUrl()}>ブラウザで開き直す</a>
         </p>
       ) : (
-        <p>このままでは、お支払いがうまくいかないことがあります。画面の端のメニュー（︙ や …）から「ブラウザで開く」を選んでください。</p>
+        <p>このままでは、お支払いがうまくいかないことがあります。画面の端のメニュー（︙や…）から「ブラウザで開く」を選んでください。</p>
       )}
     </Warning>
   );
@@ -88,7 +88,7 @@ export function AddToHomeGuide() {
         </details>
       ) : prompt ? (
         <Button variant="secondary" onClick={() => void prompt.prompt().then(() => setPrompt(null))}>
-          ホーム画面に追加
+          ホーム画面に追加する
         </Button>
       ) : (
         <p className="small">ブラウザの右上のメニュー（︙）から「ホーム画面に追加」を選んでください。</p>

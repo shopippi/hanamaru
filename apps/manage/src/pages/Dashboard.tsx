@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   IconCheck,
-  IconChevronLeft,
-  IconChevronRight,
   Loadable,
   METHOD_LABEL,
   PageHeader,
@@ -11,6 +9,7 @@ import {
   STUDENT_STATUS_LABEL,
   Segmented,
   Skeleton,
+  Stepper,
   Warning,
   dateKey,
   fmtDate,
@@ -77,7 +76,7 @@ export function Dashboard() {
           const todos = [
             overdue.length > 0 && (
               <span key="o">
-                <Link to="/payments">猶予を過ぎた未払い・決済失敗 {new Set(overdue.map((u) => u.studentId)).size}人</Link>
+                <Link to={`/payments?month=${overdue.map((u) => u.month).sort()[0]}&unpaid=1`}>猶予を過ぎた未払い・決済失敗 {new Set(overdue.map((u) => u.studentId)).size}人</Link>
                 <span className="list-meta">予約できない状態です。入金を確かめてください。</span>
               </span>
             ),
@@ -169,18 +168,15 @@ export function Dashboard() {
                   ) : (
                     <ul className="list">
                       {d.unpaid.map((u) => (
-                        <li key={u.paymentId} className="list-row">
-                          <span className="list-row-main">
-                            <Link className="list-title" to={`/students/${u.studentId}`}>
-                              {u.studentName}
-                            </Link>
-                            <span className="list-meta">
-                              {fmtMonthShort(u.month)}分・{METHOD_LABEL[u.method]}・<span className="num">{fmtYen(u.amount)}</span>
-                            </span>
+                        <li key={u.paymentId} className="pay-row">
+                          <Link className="list-title" to={`/students/${u.studentId}`}>
+                            {u.studentName}
+                          </Link>
+                          <strong className="num">{fmtYen(u.amount)}</strong>
+                          <span className="list-meta">
+                            {fmtMonthShort(u.month)}分・{METHOD_LABEL[u.method]}
                           </span>
-                          <span className="list-end">
-                            <UnpaidFlag status={u.status} graceDaysLeft={u.graceDaysLeft} />
-                          </span>
+                          <UnpaidFlag status={u.status} graceDaysLeft={u.graceDaysLeft} />
                         </li>
                       ))}
                     </ul>
@@ -190,19 +186,10 @@ export function Dashboard() {
 
               <div className="dash-cols">
               <Panel
-                title={`${fmtMonth(d.teacherStats.month)}の講師別`}
+                title="講師別の回数"
                 flush
-                actions={
-                  <>
-                    <button type="button" className="btn btn-icon" onClick={() => setMonth(shiftMonthKey(month, -1))} aria-label="前の月">
-                      <IconChevronLeft />
-                    </button>
-                    <button type="button" className="btn btn-icon" onClick={() => setMonth(shiftMonthKey(month, 1))} aria-label="次の月">
-                      <IconChevronRight />
-                    </button>
-                  </>
-                }
               >
+                <Stepper as="h3" label={fmtMonth(d.teacherStats.month)} prev="前の月" next="次の月" onPrev={() => setMonth(shiftMonthKey(month, -1))} onNext={() => setMonth(shiftMonthKey(month, 1))} />
                 <table className="table rows-sm">
                   <thead>
                     <tr>

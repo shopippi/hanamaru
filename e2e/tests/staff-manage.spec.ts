@@ -39,14 +39,14 @@ test('3.8 設定を変えて保存できる', async ({ page }) => {
   const box = page.getByLabel('予約は、管理者が承認してから確定する');
   const was = await box.isChecked();
   await box.setChecked(!was);
-  await page.getByRole('button', { name: '設定を保存する' }).click();
+  await page.getByRole('button', { name: '保存する' }).click();
   await expect(page.getByText('設定を保存しました')).toBeVisible();
   // 保存のあとの読み直しが終わってから戻す（読み直しの途中に操作すると、変更なしとみなされる）
   await expect(page.getByText('変更はありません')).toBeVisible();
   await expect(box).toBeChecked({ checked: !was });
   await box.setChecked(was);
-  await expect(page.getByText('保存していない変更があります')).toBeVisible();
-  await page.getByRole('button', { name: '設定を保存する' }).click();
+  await expect(page.getByText('未保存の変更があります')).toBeVisible();
+  await page.getByRole('button', { name: '保存する' }).click();
   await expect(page.getByText('設定を保存しました').first()).toBeVisible();
 });
 
@@ -70,7 +70,7 @@ test('OP-06 / OP-08 届けられなかった通知を、システムの状態の
   const row = page.getByRole('listitem').filter({ hasText: email });
   await expect(row).toContainText('自動で送り直します');
   await row.getByRole('button', { name: '再送する' }).click();
-  await expect(page.getByText('通知を送り直しました')).toBeVisible();
+  await expect(page.getByText('メールを送り直しました')).toBeVisible();
   await expect(row).toHaveCount(0);
   expect((await mails()).some((m) => m.to === email && m.subject.includes('体験レッスンのお申し込み'))).toBe(true);
 });
@@ -91,4 +91,42 @@ test('ST-01 Excel で保存した Shift_JIS の CSV も、文字化けせずに�
   await expect(confirm).toContainText('「入会手続き中」・カード払い');
   await confirm.getByRole('button', { name: '戻る' }).click();
   await expect(confirm).toHaveCount(0);
+});
+
+test('UI-15 / UI-16 保存していない変更があるまま戻ろうとしたら止め、失敗の知らせは閉じるまで残る', async ({ page }) => {
+  await loginAdmin(page);
+  await adminNav(page, '設定');
+  const field = page.getByLabel('予約の締切');
+  const was = await field.inputValue();
+  await field.fill('12');
+  // ブラウザの「戻る」で消えない
+  let asked = 0;
+  page.once('dialog', (d) => (asked++, void d.dismiss()));
+  await page.goBack();
+  await expect.poll(() => asked).toBe(1);
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(field).toHaveValue('12');
+  // 保存に失敗したら、理由が残り、自分で閉じられる
+  await page.route('**/api/settings', (r) => (r.request().method() === 'GET' ? r.continue() : r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '保存できませんでした。もう一度お試しください', code: 'internal' }) })));
+  await page.getByRole('button', { name: '保存する' }).click();
+  const failure = page.locator('.toast-error');
+  await expect(failure).toContainText('保存できませんでした');
+  await expect(field).toHaveValue('12');
+  await failure.getByRole('button', { name: '閉じる' }).click();
+  await expect(failure).toHaveCount(0);
+  await page.unroute('**/api/settings');
+  await page.getByRole('button', { name: '元に戻す' }).click();
+  await expect(field).toHaveValue(was);
+});
+
+test('PY-06 / RS-07 生徒の詳細から、現金の入金の記録と代理予約へ進める', async ({ page }) => {
+  await loginAdmin(page);
+  await adminNav(page, '生徒');
+  await page.getByRole('link', { name: '山田 はな太郎' }).first().click();
+  await page.getByRole('button', { name: '現金の入金を記録する' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('現金の入金を記録する');
+  await page.getByRole('dialog').getByRole('button', { name: '戻る' }).click();
+  // 生徒を選び直さずに予約できる
+  await page.getByRole('link', { name: '代理予約する' }).click();
+  await expect(page.getByLabel('生徒', { exact: true }).locator('option:checked')).toHaveText('山田 はな太郎');
 });

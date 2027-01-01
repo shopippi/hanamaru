@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Button, ConfirmDialog, TextArea, fieldErrors, fmtDateTime, useAction, useToast } from '@hanamaru/ui';
+import { Button, ConfirmDialog, TextArea, fieldErrors, fmtDateTime, okToDiscard, useAction, useToast, useUnsaved } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 講師へのレビュー（RV-01〜03）。何件でも書け、自分のレビューは小さくまとめて出し、押すと全文を開く
@@ -37,6 +37,8 @@ function Editor({
 }) {
   const [text, setText] = useState(initial);
   const [local, setLocal] = useState<string | undefined>();
+  const dirty = text !== initial;
+  useUnsaved(dirty && !pending);
   const submit = () => {
     // 送る前に欄の下に理由を出す。入力した内容は消さない（UI-16）
     if (!text.trim()) return setLocal('レビューを入力してください');
@@ -46,12 +48,12 @@ function Editor({
   };
   return (
     <div className="stack-sm">
-      <TextArea label="レビュー" hint="レッスンの感想や、先生へのメッセージ" value={text} error={local ?? error} onChange={(e) => setText(e.target.value)} />
+      <TextArea label="レビュー" hint="レッスンの感想や、講師へのメッセージ" value={text} error={local ?? error} onChange={(e) => setText(e.target.value)} />
       <p className="counter num" aria-live="polite">
         {text.trim().length} / {maxLength}文字
       </p>
       <div className="row end">
-        <Button variant="quiet" onClick={onCancel} disabled={pending}>
+        <Button variant="quiet" onClick={() => okToDiscard(dirty) && onCancel()} disabled={pending}>
           やめる
         </Button>
         <Button onClick={submit} pending={pending}>
@@ -91,7 +93,6 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
       setConfirming(false);
       onChanged();
     } catch (e) {
-      setConfirming(false);
       toast(e instanceof Error ? e.message : '削除できませんでした', 'error');
     }
   });
@@ -129,10 +130,10 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
         <p className="review-full">{review.body}</p>
         <div className="review-actions">
           <button type="button" className="link-btn" onClick={() => setEditing(true)}>
-            編集
+            編集する
           </button>
-          <button type="button" className="link-btn" onClick={() => setConfirming(true)}>
-            削除
+          <button type="button" className="link-btn quiet" onClick={() => setConfirming(true)}>
+            削除する
           </button>
         </div>
       </details>
@@ -140,7 +141,6 @@ function ReviewItem({ review, studentId, maxLength, onChanged }: { review: MyRev
         open={confirming}
         title="このレビューを削除しますか"
         confirmLabel="削除する"
-        cancelLabel="削除しない"
         pending={remove.pending}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void remove.run()}
@@ -205,7 +205,7 @@ export function TeacherReviews({
       )}
       {mine.length > 0 ? (
         <>
-          <p className="small muted">書いたレビュー（{mine.length}件）。読めるのは先生だけです。</p>
+          <p className="small muted">書いたレビュー（{mine.length}件）。読めるのは講師だけです。</p>
           <ul className="list">
             {mine.map((r) => (
               <ReviewItem key={r.id} review={r} studentId={studentId} maxLength={data.maxLength} onChanged={onChanged} />
@@ -213,7 +213,7 @@ export function TeacherReviews({
           </ul>
         </>
       ) : (
-        !writing && <p className="small muted">レッスンの感想を先生に届けられます。読めるのは先生だけです。</p>
+        !writing && <p className="small muted">レッスンの感想を講師に届けられます。読めるのは講師だけです。</p>
       )}
     </section>
   );

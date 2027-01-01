@@ -6,6 +6,7 @@ import {
   ConfirmDialog,
   Empty,
   Loadable,
+  MailText,
   IconChevronRight,
   PageHeader,
   Panel,
@@ -57,12 +58,11 @@ export function Teachers() {
   const toggle = useAction(async (t: Teacher) => {
     try {
       await api.post(`/teachers/${t.id}/active`, { active: !t.active });
-      toast(t.active ? 'ログインと予約を止めました' : `${t.name}さんを再開しました`);
+      toast(`${t.name}さんを${t.active ? '停止' : '再開'}しました`);
+      setTarget(null);
       reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
-    } finally {
-      setTarget(null);
     }
   });
   return (
@@ -109,13 +109,18 @@ export function Teachers() {
                         {t.name}
                       </Link>
                       {!t.active && <Flag>停止中</Flag>}
-                      <span className="list-meta break">{[t.instruments.join('・'), t.email].filter(Boolean).join('　')}</span>
+                      <span className="list-meta parts">
+                        {t.instruments.length > 0 && <span className="unit">{t.instruments.join('・')}</span>}
+                        <span className="unit">
+                          <MailText>{t.email}</MailText>
+                        </span>
+                      </span>
                     </span>
                     <span className="res-actions">
-                      <Link className="link-btn" to={`/teachers/${t.id}/availability`}>
+                      <Link className="link-btn" aria-label={`${t.name}の空き時間`} to={`/teachers/${t.id}/availability`}>
                         空き時間
                       </Link>
-                      <button type="button" className="link-btn" disabled={toggle.pending} onClick={() => (t.active ? setTarget(t) : void toggle.run(t))}>
+                      <button type="button" className={t.active ? 'link-btn quiet' : 'link-btn'} aria-label={`${t.name}さんを${t.active ? '停止する' : '再開する'}`} disabled={toggle.pending} onClick={() => (t.active ? setTarget(t) : void toggle.run(t))}>
                         {t.active ? '停止する' : '再開する'}
                       </button>
                     </span>
@@ -181,7 +186,7 @@ export function TeacherDetail() {
           <div>
             <PageHeader
               title={t.name}
-              description={t.email}
+              description={<MailText>{t.email}</MailText>}
               back={backTo('/teachers', '講師の一覧')}
               actions={
                 <Link className="btn btn-secondary" to={`/teachers/${t.id}/availability`}>
@@ -189,7 +194,7 @@ export function TeacherDetail() {
                 </Link>
               }
             />
-            <div className="stack-lg page-narrow">
+            <div className="stack-lg">
               {isNew && (
                 <Panel title="次にすること">
                   <p>招待メールを送りました。講師がメールのリンクからパスワードを決めると、講師の画面にログインできます。</p>

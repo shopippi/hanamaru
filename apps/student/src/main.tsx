@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
 import { LoginPage, NotFound, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize, useLoad } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from './api.js';
+import { Contact } from './contact.js';
 import { Layout } from './layout.js';
 import { Book } from './pages/Book.js';
 import { Enroll } from './pages/Enroll.js';
@@ -21,8 +22,14 @@ function Login() {
   return (
     <LoginPage
       api={api}
-      title="生徒ログイン"
+      title="生徒・保護者の方のログイン"
       onLoggedIn={() => navigate(params.get('next') ?? '/', { replace: true })}
+      help={
+        <>
+          <p>はじめての方は、教室からのメールにあるリンクで、パスワードを決めてください。</p>
+          <Contact />
+        </>
+      }
       footer={
         <div className="auth-more">
           {registration.data?.enabled && (
@@ -46,7 +53,7 @@ function App() {
       <ToastProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" /> : <ResetRequestPage api={api} captchaSiteKey={TURNSTILE_SITE_KEY} />} />
+          <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" /> : <ResetRequestPage api={api} captchaSiteKey={TURNSTILE_SITE_KEY} help={<Contact />} />} />
           <Route path="/invite" element={<SetPasswordPage api={api} mode="invite" />} />
           <Route path="/register" element={<Register />} />
           <Route path="/trial" element={<Trial />} />

@@ -16,7 +16,7 @@ export const OFFLINE_MESSAGE = 'オフラインです。電波のある場所で
 
 /** 送ったまま返事が届かないときに待つ長さ。これを過ぎたら、済んだかどうかを一覧で確かめてもらう */
 const SEND_TIMEOUT_MS = 20_000;
-const UNKNOWN_RESULT = '返事が届かず、結果を確かめられませんでした。済んでいることもあるので、画面を開き直して確かめてください';
+const UNKNOWN_RESULT = '通信が途切れて、完了したか確認できませんでした。画面を開き直して、今の状態を確かめてください';
 
 export interface Api {
   get<T>(path: string): Promise<T>;

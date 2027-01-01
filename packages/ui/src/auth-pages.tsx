@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { ApiError, fieldErrors, type Api } from './api.js';
-import { Button, Notice, TextField, Warning } from './components.js';
+import { Button, OfflineBanner, TextField, Warning } from './components.js';
+import { focusFirstError } from './hooks.js';
 import { InitialMark, Wordmark } from './icons.js';
 
 // ログイン・パスワード再設定・招待（3.1、ST-01）。3つのポータルで共通の画面
@@ -32,6 +33,20 @@ export function Turnstile({ siteKey, onToken }: { siteKey: string | undefined; o
     document.head.appendChild(s);
   }, [siteKey, onToken]);
   return siteKey ? <div ref={ref} /> : null;
+}
+
+/** パスワードの欄。打ち間違いに気づけるよう、下のチェックで文字を見せる */
+export function PasswordField(props: Omit<ComponentProps<typeof TextField>, 'type'>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div>
+      <TextField {...props} type={shown ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <label className="checkbox show-password">
+        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+        入力した文字を表示する
+      </label>
+    </div>
+  );
 }
 
 /** 講師・管理の画面に付ける小さな札 */
@@ -70,7 +85,10 @@ export function AuthFrame({
         {!split && brand}
         <h1 className="page">{title}</h1>
         {description && <p className="auth-description">{description}</p>}
-        <div className="stack-lg">{children}</div>
+        <div className="stack-lg">
+          <OfflineBanner />
+          {children}
+        </div>
         {links && <div className="auth-links">{links}</div>}
       </main>
     </div>
@@ -83,11 +101,14 @@ export function LoginPage({
   onLoggedIn,
   footer,
   portal,
+  help,
 }: {
   api: Api;
   title: string;
   onLoggedIn: (result: { mfa: 'none' | 'verify' | 'setup' }) => void;
   footer?: ReactNode;
+  /** はじめての人への案内と、困ったときの連絡先 */
+  help?: ReactNode;
   /** 講師・管理の画面の札。生徒の画面では付けない */
   portal?: string;
 }) {
@@ -118,6 +139,7 @@ export function LoginPage({
       links={
         <>
           <a href="/reset-password">パスワードを忘れた方</a>
+          {help && <div className="auth-help">{help}</div>}
           {footer}
         </>
       }
@@ -134,9 +156,8 @@ export function LoginPage({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <TextField
+        <PasswordField
           label="パスワード"
-          type="password"
           autoComplete="current-password"
           required
           value={password}
@@ -150,7 +171,7 @@ export function LoginPage({
   );
 }
 
-export function ResetRequestPage({ api, captchaSiteKey }: { api: Api; captchaSiteKey?: string }) {
+export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; captchaSiteKey?: string; /** 困ったときの連絡先 */ help?: ReactNode }) {
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
   const [sent, setSent] = useState(false);
@@ -175,8 +196,13 @@ export function ResetRequestPage({ api, captchaSiteKey }: { api: Api; captchaSit
   if (sent) {
     return (
       <AuthFrame title="メールを確認してください">
-        <p>登録されているメールアドレスであれば、パスワード再設定のリンクを送りました。メールのリンクから新しいパスワードを設定してください。</p>
-        <p className="muted small">メールが届かない場合は、迷惑メールのフォルダもご確認ください。</p>
+        <p>
+          <strong className="nowrap-soft">{email}</strong> が登録されていれば、パスワード再設定のリンクが届きます。リンクを開いて、新しいパスワードを決めてください。
+        </p>
+        <div className="stack-sm">
+          <p>届かないときは、迷惑メールのフォルダと、アドレスの間違いをご確認ください。{help && 'それでも届かなければ、教室にご連絡ください。'}</p>
+          {help}
+        </div>
         <a className="btn btn-secondary btn-block" href="/login">
           ログイン画面へ
         </a>
@@ -184,7 +210,7 @@ export function ResetRequestPage({ api, captchaSiteKey }: { api: Api; captchaSit
     );
   }
   return (
-    <AuthFrame title="パスワードの再設定" description="登録したメールアドレスを入力してください。再設定のリンクをお送りします。" links={<a href="/login">ログイン画面へ戻る</a>}>
+    <AuthFrame title="パスワードの再設定" description="登録したメールアドレスを入力してください。再設定のリンクをお送りします。" links={<><a href="/login">ログイン画面へ戻る</a>{help && <div className="auth-help"><p>登録したアドレスが分からないときは、教室にご連絡ください。</p>{help}</div>}</>}>
       <form className="stack" onSubmit={submit} noValidate>
         {error && <Warning title={error} />}
         <TextField
@@ -224,6 +250,7 @@ export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'res
     if (password.length < 8) local.password = 'パスワードは8文字以上にしてください';
     if (password !== confirm) local.confirm = '確認用のパスワードが一致しません';
     setErrors(local);
+    focusFirstError();
     if (Object.keys(local).length) return;
     setPending(true);
     setError(null);
@@ -232,6 +259,7 @@ export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'res
       setDone(true);
     } catch (err) {
       setErrors(fieldErrors(err));
+      focusFirstError();
       setError(err instanceof ApiError ? err.message : '設定できませんでした');
     } finally {
       setPending(false);
@@ -242,7 +270,7 @@ export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'res
   if (done) {
     return (
       <AuthFrame title="設定しました">
-        <p>新しいパスワードでログインしてください。</p>
+        <p>{mode === 'invite' ? '招待メールが届いたメールアドレスと、いま決めたパスワードでログインしてください。' : '新しいパスワードでログインしてください。'}</p>
         <a className="btn btn-primary btn-block" href="/login">
           ログイン画面へ
         </a>
@@ -250,15 +278,13 @@ export function SetPasswordPage({ api, mode }: { api: Api; mode: 'invite' | 'res
     );
   }
   return (
-    <AuthFrame title={title}>
+    <AuthFrame title={title} description={mode === 'invite' ? 'ログインに使うパスワードを決めてください。メールアドレスは、招待メールが届いたものを使います。' : undefined}>
       <form className="stack" onSubmit={submit} noValidate>
-        {mode === 'invite' && <Notice>ご登録ありがとうございます。ログインに使うパスワードを決めてください。</Notice>}
         {!token && <Warning title="リンクが正しくありません。メールのリンクをもう一度開いてください" />}
         {error && <Warning title={error} />}
-        <TextField
+        <PasswordField
           label="パスワード"
           hint="8文字以上"
-          type="password"
           autoComplete="new-password"
           value={password}
           error={errors.password}

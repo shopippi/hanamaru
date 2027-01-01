@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { fieldErrors } from './api.js';
-import { Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
+import { Avatar, Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
 import { useAction, useLoad } from './hooks.js';
-import { IconTeacher, IconUpload } from './icons.js';
+import { IconUpload } from './icons.js';
 
 // 講師のプロフィールの編集（TC-06、TC-07）。管理画面と講師の画面で同じ部品を使う（UI-06）
 
@@ -217,20 +217,14 @@ function ProfileForm({
       title={title}
       footer={
         <Button onClick={() => void saveText.run()} pending={saveText.pending} disabled={!dirty}>
-          プロフィールを保存
+          保存する
         </Button>
       }
     >
       <div className="stack">
         {description && <p className="small secondary">{description}</p>}
         <div className="profile-photo-edit">
-          {photo ? (
-            <img className="profile-photo profile-photo-lg" src={photo} alt={`${initial.name}の写真`} width={96} height={96} />
-          ) : (
-            <span className="profile-photo profile-photo-lg photo-empty" aria-hidden="true">
-              <IconTeacher size={36} />
-            </span>
-          )}
+          <Avatar name={initial.name} photo={photo} size={96} />
           <div className="stack-sm">
             <p className="small secondary">写真は、真ん中を正方形に切り抜いて表示します。</p>
             <div className="row">
@@ -252,7 +246,7 @@ function ProfileForm({
               />
               {photo && (
                 <Button variant="quiet" onClick={() => setConfirmDelete(true)}>
-                  写真を削除
+                  写真を削除する
                 </Button>
               )}
             </div>
@@ -285,7 +279,6 @@ function ProfileForm({
         open={confirmDelete}
         title="写真を削除しますか"
         confirmLabel="削除する"
-        cancelLabel="削除しない"
         pending={remove.pending}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void remove.run()}

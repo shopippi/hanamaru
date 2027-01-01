@@ -42,7 +42,7 @@
   - `test/` 受入テスト（PGlite のメモリ上の PostgreSQL で動く）
 - `apps/student/` 生徒の画面（ホーム画面アプリ、PWA）。`public/sw.js` が Service Worker
 - `apps/staff/` 講師の画面、`apps/manage/` 管理者の画面
-- `packages/ui/` 3つの画面で共通の部品・スタイル・API 呼び出し（UI-06）。UI-00〜19 の決まりはここで守る
+- `packages/ui/` 3つの画面で共通の部品・スタイル・API 呼び出し（UI-06）。UI-00〜19 の決まりはここで守る。`src/styles.css` は `src/styles/*.css` を順に読むだけ。置いた場所の幅で組み替えるときは、画面の幅の `@media` ではなく `@container place` を rem で書く（文字を大きくしたときにも効く）
 - `e2e/` 画面の通しテスト（Playwright）。`tests/stress.spec.ts` は、文字の拡大・アプリ内ブラウザ・極端なデータですべての画面を測る（MB-09）。画面を足したら一覧に足す。条件は `docs/quality-matrix.md`
 - `apps/top/` 公開トップページ（Cloudflare Pages）
 - `infra/` 本番・検証環境（Docker Compose、Caddy、Cloudflare Tunnel、バックアップ、`deploy.sh`・`restore.sh`）。手順は `docs/operations.md`

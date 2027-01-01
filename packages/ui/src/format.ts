@@ -21,6 +21,11 @@ export const fmtTime = (d: Date | string) => {
   const p = parts(d);
   return `${pad(p.h)}:${pad(p.min)}`;
 };
+/** 「1月18日〜24日」。月をまたぐときは両方に月を付ける */
+export const fmtDayRange = (from: string, to: string) => {
+  const day = (k: string) => fmtDateKey(k).replace(/（.*/, '');
+  return `${day(from)}〜${to.slice(0, 7) === from.slice(0, 7) ? `${Number(to.slice(8))}日` : day(to)}`;
+};
 export const fmtDateTime = (d: Date | string) => `${fmtDate(d)}${fmtTime(d)}`;
 export const fmtTimeRange = (a: Date | string, b: Date | string) => `${fmtTime(a)}〜${fmtTime(b)}`;
 export const fmtMonth = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月`;

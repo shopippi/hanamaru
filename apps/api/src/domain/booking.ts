@@ -51,17 +51,29 @@ const monthLabel = (m: Month) => `${Number(m.slice(5))}月`;
 
 /** 未払いのまま猶予期間（PY-10）を過ぎた月額の請求があるか */
 export async function hasUnpaidPastGrace(db: Db, studentId: string, now: Date, graceDays: number): Promise<boolean> {
+  return (await unpaidMonths(db, studentId, now, graceDays)).length > 0;
+}
+
+/**
+ * その月の月謝が未払いのまま猶予を過ぎているか。この月に予約を入れても、定期処理が取り消してしまう（PY-10）。
+ * 生徒だけでなく、管理者の予約でも先に止める
+ */
+export async function unpaidMonths(db: Db, studentId: string, now: Date, graceDays: number): Promise<Month[]> {
   const rows = await db
     .select({ month: payments.month })
     .from(payments)
-    .where(
-      and(
-        eq(payments.studentId, studentId),
-        eq(payments.kind, 'monthly'),
-        inArray(payments.status, ['pending', 'failed']),
-      ),
-    );
-  return rows.some((r) => r.month && startOfMonth(r.month).getTime() + graceDays * DAY_MS < now.getTime());
+    .where(and(eq(payments.studentId, studentId), eq(payments.kind, 'monthly'), inArray(payments.status, ['pending', 'failed'])))
+    .orderBy(asc(payments.month));
+  return rows.flatMap((r) => (r.month && startOfMonth(r.month).getTime() + graceDays * DAY_MS < now.getTime() ? [r.month] : []));
+}
+
+async function assertMonthPaid(db: Db, studentId: string, startsAt: Date, now: Date): Promise<void> {
+  if (startsAt < now) return; // 過ぎた日時の記録は、取り消しの対象にならない
+  const month = monthOf(startsAt);
+  const { graceDays } = await getSettings(db);
+  if ((await unpaidMonths(db, studentId, now, graceDays)).includes(month)) {
+    throw ruleViolation(`${monthLabel(month)}分の月謝が未払いで、猶予を過ぎています。先に入金を記録してください`);
+  }
 }
 
 /**
@@ -84,8 +96,8 @@ export async function studentBlocker(db: Db, student: Student, now: Date, settin
   if (await hasUnpaidPastGrace(db, student.id, now, settings.graceDays)) {
     // カードの引き落としが失敗した人は、自分でカードを変えられる
     return hasAutopay(student)
-      ? 'お支払いが確認できていないため予約できません。ホームの「カードを変更する」でカードを確かめて、教室にご連絡ください'
-      : 'お支払いが確認できていないため予約できません。教室にご連絡ください';
+      ? 'お支払いが確認できていないため予約できません。カードをご確認ください'
+      : 'お支払いが確認できていないため予約できません';
   }
   return null;
 }
@@ -307,7 +319,7 @@ async function cancelNotices(db: Db, r: Reservation, kind: CancelKind, refunded:
     : kind === 'unpaid'
       ? 'お支払いを確認できると、あらためて予約できます。'
       : `回数: ${refunded ? '1回お戻ししました' : '締切後のため戻りません'}`;
-  const message = messages.reservationCancelled(d, reason, credits);
+  const message = messages.reservationCancelled(d, reason, credits, kind);
   if (d.student) notices.push({ type: 'reservation_cancelled', to: await recipientOfStudent(db, d.student), message });
   // 体験レッスンの申込者にも知らせる（NT-01）
   if (r.trialRequestId) {
@@ -433,7 +445,7 @@ export async function cancelAsStudent(ctx: Ctx, actor: Actor, reservationId: str
   const r = await reservationForStudentActor(ctx.db, actor, reservationId);
   const now = ctx.now();
   if (r.status === 'cancelled') throw conflict('この予約はすでに取り消されています');
-  if (r.startsAt <= now) throw ruleViolation('開始時刻を過ぎた予約は取り消せません。教室にご連絡ください');
+  if (r.startsAt <= now) throw ruleViolation('開始時刻を過ぎた予約はキャンセルできません。教室にご連絡ください');
   const settings = await getSettings(ctx.db);
   const late = now.getTime() > cancelDeadlineOf(settings, r.startsAt).getTime();
   const kind: CancelKind = late ? 'student_late' : 'student';
@@ -481,7 +493,9 @@ export async function slotsForStudent(
   teacherId: string,
   from: DateStr,
   to: DateStr,
-): Promise<Slot[]> {
+  /** 日時を変えるときの、元の予約。自分と重なっていてもよい（RS-04） */
+  changingId?: string,
+): Promise<(Slot & { cancelDeadline: Date | null })[]> {
   const student = await studentForActor(ctx.db, actor, studentId);
   if (!(await isAssigned(ctx.db, student.id, teacherId))) throw forbidden('この講師の枠は表示できません');
   const settings = await getSettings(ctx.db);
@@ -493,7 +507,20 @@ export async function slotsForStudent(
   if (start > end) return [];
   const slots = await listSlots(ctx.db, { teacherIds: [teacherId], from: start, to: end, forTrial: false });
   const stop = stopsAt(student);
-  return slots.filter((s) => s.booked < s.capacity && s.startsAt >= earliest && s.startsAt <= latest && !(stop && s.startsAt >= stop));
+  // 自分のほかの予約と重なる時刻は、押してから断るのではなく、はじめから出さない
+  const mine = (await ctx.db
+    .select({ id: reservations.id, startsAt: reservations.startsAt, endsAt: reservations.endsAt })
+    .from(reservations)
+    .where(and(eq(reservations.studentId, student.id), inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.endsAt, now))))
+    .filter((r) => r.id !== changingId);
+  const free = (s: Slot) => !mine.some((r) => r.startsAt < s.endsAt && s.startsAt < r.endsAt);
+  return slots
+    .filter((s) => free(s) && s.booked < s.capacity && s.startsAt >= earliest && s.startsAt <= latest && !(stop && s.startsAt >= stop))
+    .map((s) => {
+      const deadline = cancelDeadlineOf(settings, s.startsAt);
+      // 回数が戻るキャンセルの締切。もう過ぎていれば null（予約した時点で、キャンセルしても戻らない）
+      return { ...s, cancelDeadline: deadline > now ? deadline : null };
+    });
 }
 
 /**
@@ -576,6 +603,7 @@ export async function bookAsAdmin(
     await lockStudent(tx, student.id);
     const slot = await findOpenSlot(tx, input);
     if (!slot) throw ruleViolation('この枠は予約できません（空き時間外か、埋まっています）');
+    await assertMonthPaid(tx, student.id, slot.startsAt, ctx.now());
     await assertNoOverlap(tx, student.id, slot.startsAt, slot.endsAt);
     await lockTeacher(tx, slot.teacherId, slot.roomId);
     const again = await findOpenSlot(tx, input);
@@ -668,12 +696,8 @@ export interface SeriesInput {
   endDate: DateStr;
 }
 
-/**
- * 毎週の繰り返し予約（RS-07）。各回は通常の予約として作り、各月の回数から使う。
- * 予約できなかった日と、回数が足りない月を返す（管理画面で警告する）。
- */
-export async function createSeries(ctx: Ctx, actor: Actor, input: SeriesInput) {
-  assertAdmin(actor);
+/** 繰り返し予約の条件を確かめ、対象の日を並べる */
+async function seriesDates(ctx: Ctx, input: SeriesInput): Promise<{ student: Student; dates: DateStr[] }> {
   // 期間を確かめてから作る。終わりの日の打ち間違い（100年先など）で何千件も作らない
   const { seriesMaxWeeks } = await getSettings(ctx.db);
   if (input.endDate < input.startDate) throw invalid('終わりの日は、始まりの日より後にしてください');
@@ -685,24 +709,69 @@ export async function createSeries(ctx: Ctx, actor: Actor, input: SeriesInput) {
   if (!(await isAssigned(ctx.db, student.id, input.teacherId))) {
     throw ruleViolation('担当講師ではありません。先に担当講師に設定してください');
   }
+  const dates: DateStr[] = [];
+  for (let d = input.startDate; d <= input.endDate; d = addDays(d, 1)) if (weekdayOf(d) === input.weekday) dates.push(d);
+  return { student, dates };
+}
+
+/** 繰り返し予約の1回分が入れられるか。入れられなければ理由を投げる */
+async function seriesSlot(db: Db, student: Student, input: SeriesInput, d: DateStr, now: Date) {
+  const startsAt = jst(d, input.startTime);
+  const slot = await findOpenSlot(db, { ...input, startsAt });
+  if (!slot) throw ruleViolation('空き時間外か、埋まっています');
+  await assertMonthPaid(db, student.id, slot.startsAt, now);
+  await assertNoOverlap(db, student.id, slot.startsAt, slot.endsAt);
+  return slot;
+}
+
+/**
+ * 繰り返し予約を作る前に、入れられる日・除く日・回数が足りない月を調べる（UI-15）。何も変えない。
+ * 取り消しは1件ずつで、そのたびに生徒へメールが届くので、作る前に分かるようにする
+ */
+export async function previewSeries(ctx: Ctx, actor: Actor, input: SeriesInput) {
+  assertAdmin(actor);
+  const { student, dates } = await seriesDates(ctx, input);
+  const now = ctx.now();
+  const open: DateStr[] = [];
+  const skipped: { date: DateStr; reason: string }[] = [];
+  for (const d of dates) {
+    try {
+      await seriesSlot(ctx.db, student, input, d, now);
+      open.push(d);
+    } catch (e) {
+      if (!(e instanceof DomainError)) throw e;
+      skipped.push({ date: d, reason: e.message });
+    }
+  }
+  const warnings: string[] = [];
+  for (const m of new Set(open.map((d) => d.slice(0, 7)))) {
+    const left = (await availableCredits(ctx.db, student, m, now)) - open.filter((d) => d.startsWith(m)).length;
+    if (left < 0) warnings.push(`${monthLabel(m)}の回数が${-left}回足りません`);
+  }
+  return { dates: open, skipped, warnings };
+}
+
+/**
+ * 毎週の繰り返し予約（RS-07）。各回は通常の予約として作り、各月の回数から使う。
+ * 予約できなかった日と、回数が足りない月を返す（管理画面で警告する）。
+ */
+export async function createSeries(ctx: Ctx, actor: Actor, input: SeriesInput) {
+  assertAdmin(actor);
+  const { student, dates } = await seriesDates(ctx, input);
   const [series] = await ctx.db
     .insert(reservationSeries)
     .values({ ...input, roomId: null, createdBy: actorId(actor) })
     .returning();
   const created: Reservation[] = [];
   const skipped: { date: DateStr; reason: string }[] = [];
-  for (let d = input.startDate; d <= input.endDate; d = addDays(d, 1)) {
-    if (weekdayOf(d) !== input.weekday) continue;
-    const startsAt = jst(d, input.startTime);
+  for (const d of dates) {
     try {
       const r = await ctx.db.transaction(async (tx) => {
         await lockStudent(tx, student.id);
-        const slot = await findOpenSlot(tx, { ...input, startsAt });
-        if (!slot) throw ruleViolation('空き時間外か、埋まっています');
-        await assertNoOverlap(tx, student.id, slot.startsAt, slot.endsAt);
+        const slot = await seriesSlot(tx, student, input, d, ctx.now());
         await lockTeacher(tx, slot.teacherId, slot.roomId);
         // ロックを取ってから、もう一度空きを確かめる（その間に生徒が予約していることがある）
-        const again = await findOpenSlot(tx, { ...input, startsAt });
+        const again = await findOpenSlot(tx, { ...input, startsAt: slot.startsAt });
         if (!again) throw ruleViolation('先に予約が入りました');
         return insertReservation(tx, student, again, 'confirmed', actor, series!.id);
       });

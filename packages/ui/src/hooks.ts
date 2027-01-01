@@ -134,6 +134,30 @@ export function usePageEffects(pathname: string, site: string): void {
     watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     return () => watch.disconnect();
   }, [site]);
+  // 見えている高さを CSS に渡す。キーボードが出ても、確認の窓のボタンが隠れないように（iPhone は画面の高さが変わらない）。
+  // 文字の大きさは、端末・ブラウザ・アプリ内ブラウザのどこで変えても分かるよう、実際の大きさで見る
+  useEffect(() => {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const update = () => {
+      if (vv && vv.scale === 1) root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      root.classList.toggle('large-text', parseFloat(getComputedStyle(root).fontSize) >= 24);
+    };
+    update();
+    vv?.addEventListener('resize', update);
+    // 文字の大きさだけが変わったときは、1文字分の箱の大きさで気づく
+    const em = document.createElement('span');
+    em.style.cssText = 'position:absolute;width:1rem;height:0;visibility:hidden';
+    em.ariaHidden = 'true';
+    document.body.appendChild(em);
+    const watch = new ResizeObserver(update);
+    watch.observe(em);
+    return () => {
+      vv?.removeEventListener('resize', update);
+      watch.disconnect();
+      em.remove();
+    };
+  }, []);
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -144,26 +168,60 @@ export function usePageEffects(pathname: string, site: string): void {
   }, [pathname]);
 }
 
-/** 保存していない内容があるとき、画面を閉じる・移る前に確かめる */
+const LEAVE_MESSAGE = '保存していない内容があります。このまま移ると消えます。移りますか';
+
+/** 入力の欄を「閉じる」「やめる」で閉じる前に確かめる。変えたところがなければ、そのまま閉じる */
+export const okToDiscard = (dirty: boolean): boolean => !dirty || window.confirm('保存していない内容があります。閉じると消えます。閉じますか');
+
+/** 今、確かめる必要のある画面の数（同じ画面に2つの入力欄があることもある） */
+let guards = 0;
+
+/**
+ * 保存していない内容があるとき、画面を閉じる・移る前に確かめる。
+ * 端末の「戻る」は止められないので、同じ画面の履歴を1つ足しておき、それが戻されたところで確かめる
+ */
 export function useUnsaved(dirty: boolean): void {
   useEffect(() => {
     if (!dirty) return;
-    const message = '保存していない内容があります。このまま移ると消えます。移りますか';
+    guards += 1;
+    const mark = () => {
+      if ((history.state as { guard?: boolean } | null)?.guard) return;
+      // 足した履歴を片付けるときに、見ている位置が動かないようにする
+      history.scrollRestoration = 'manual';
+      history.pushState({ ...(history.state as object | null), guard: true }, '');
+    };
+    mark();
     const leave = (e: BeforeUnloadEvent) => e.preventDefault();
     // 画面の中のリンクは、押したところで止めて確かめる
     const click = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.('a[href]');
-      if (!a || a.getAttribute('target') === '_blank' || /^(tel|mailto):/.test(a.getAttribute('href') ?? '')) return;
-      if (!window.confirm(message)) {
+      if (!a || a.getAttribute('target') === '_blank' || /^(tel|mailto):|^#/.test(a.getAttribute('href') ?? '')) return;
+      if (!window.confirm(LEAVE_MESSAGE)) {
         e.preventDefault();
         e.stopPropagation();
       }
     };
+    const back = () => {
+      if ((history.state as { guard?: boolean } | null)?.guard) return;
+      if (window.confirm(LEAVE_MESSAGE)) {
+        window.removeEventListener('popstate', back);
+        history.back();
+      } else mark();
+    };
     window.addEventListener('beforeunload', leave);
+    window.addEventListener('popstate', back);
     document.addEventListener('click', click, true);
     return () => {
+      guards -= 1;
       window.removeEventListener('beforeunload', leave);
+      window.removeEventListener('popstate', back);
       document.removeEventListener('click', click, true);
+      // 保存したあと、足した履歴が残っていれば片付ける（「戻る」が1回空振りしないように）
+      setTimeout(() => {
+        if (guards > 0 || !(history.state as { guard?: boolean } | null)?.guard) return;
+        window.addEventListener('popstate', () => (history.scrollRestoration = 'auto'), { once: true });
+        history.back();
+      }, 0);
     };
   }, [dirty]);
 }

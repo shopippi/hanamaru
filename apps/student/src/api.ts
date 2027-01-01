@@ -15,6 +15,8 @@ export interface StudentSummary {
   id: string;
   name: string;
   status: string;
+  /** お支払いが要る（引き落としの失敗、自分で払う月謝の未払い） */
+  paymentDue: boolean;
 }
 
 export interface Home {
@@ -32,6 +34,8 @@ export interface Home {
   carriedIn: number;
   /** 使わなかった分が翌月末まで使える（PY-07） */
   carriesOver: boolean;
+  /** 使わなかった分が、今月の末日でなくなる */
+  expires: boolean;
   payment: 'paid' | 'confirming' | 'unpaid' | 'failed' | 'none';
   /** 今月分の金額（税込） */
   paymentAmount: number | null;
@@ -82,6 +86,8 @@ export interface Slot {
   lessonTypeId: string;
   startsAt: string;
   endsAt: string;
+  /** 回数が戻るキャンセルの締切。もう過ぎていれば null */
+  cancelDeadline: string | null;
 }
 
 export interface Reservation {
