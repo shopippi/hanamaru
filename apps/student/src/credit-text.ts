@@ -6,6 +6,7 @@ export function nextText(h: Home): string {
   const next = fmtMonthShort(h.nextMonth.month);
   if (h.nextMonth.remaining > 0 && h.nextMonth.opensOn) return `${next}分は${fmtDateKey(h.nextMonth.opensOn)}から予約できます。`;
   if (h.student.scheduledStatus) return '';
+  if (h.autopay && h.nextChargeOn) return `${next}分は、${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}にカードで引き落としたあと、予約できます。お手続きはいりません。`;
   return `${next}分は、${next}のお支払いの確認後に予約できます。`;
 }
 

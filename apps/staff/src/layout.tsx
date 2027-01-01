@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, Wordmark, LogoutButton, OfflineBanner, PortalTag, SkipLink, useLoad } from '@hanamaru/ui';
+import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, Brand, LogoutButton, OfflineBanner, PageBoundary, SkipLink, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
 
 /** label は言葉の切れ目で分けておく（文字を大きくしたときだけ、そこで折り返す） */
@@ -33,10 +33,7 @@ export function Layout() {
       <header className="appbar">
         <SkipLink />
         <div className="appbar-inner">
-          <a className="brand" href="/">
-            <Wordmark />
-            <PortalTag>講師</PortalTag>
-          </a>
+          <Brand tag="講師" />
           <nav className="tabbar" aria-label="メインメニュー">
             <ul>
               {TABS.map(({ to, label, icon: Icon, end }) => (
@@ -68,7 +65,9 @@ export function Layout() {
       <main className="app-main" id="main" tabIndex={-1}>
         <div className="stack-lg">
           <OfflineBanner />
-          <Outlet />
+          <PageBoundary>
+            <Outlet />
+          </PageBoundary>
         </div>
       </main>
     </div>

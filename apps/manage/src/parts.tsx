@@ -80,18 +80,34 @@ export function UnpaidNotice({ studentId, months, onRecord }: { /** 生徒の画
   );
 }
 
+interface Person {
+  id: string;
+  name: string;
+  guardianName?: string | null;
+}
+/** 生徒か保護者の名前で絞り込む。電話で名乗るのは保護者のことが多い */
+export const personMatches = (s: Person, q: string) => nameMatches(s.name, q) || (!!s.guardianName && nameMatches(s.guardianName, q));
+
 /** 生徒が多いときだけ、上に「名前で絞り込む」を出す選択欄（代理予約・繰り返し予約） */
-export function StudentSelect({ students, value, onChange }: { students: { id: string; name: string }[]; value: string; onChange: (id: string) => void }) {
+export function StudentSelect({ students, value, onChange }: { students: Person[]; value: string; onChange: (id: string) => void }) {
   const [q, setQ] = useState('');
-  const shown = students.filter((s) => s.id === value || nameMatches(s.name, q));
+  const shown = q.trim() ? students.filter((s) => personMatches(s, q)) : students;
+  // 1人に絞れたら、選ぶ手間をなくす。絞り込みで見えなくなった人を、選んだままにしない
+  const filter = (text: string) => {
+    setQ(text);
+    const hit = text.trim() ? students.filter((s) => personMatches(s, text)) : students;
+    if (text.trim() && hit.length === 1) onChange(hit[0]!.id);
+    else if (value && !hit.some((s) => s.id === value)) onChange('');
+  };
   return (
     <div className="stack-sm">
-      {students.length > FILTER_FROM && <TextField label="生徒を名前で絞り込む" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {students.length > FILTER_FROM && <TextField label="生徒を名前で絞り込む" hint="保護者の名前でも探せます" value={q} onChange={(e) => filter(e.target.value)} />}
       <Select label="生徒" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{q && shown.length === 0 ? '当てはまる生徒がいません' : '選んでください'}</option>
         {shown.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
+            {s.guardianName && `（保護者 ${s.guardianName}）`}
           </option>
         ))}
       </Select>
@@ -112,6 +128,7 @@ export function CashDialog({
   what,
   amount,
   effect,
+  note,
   blocked,
   pending,
   onCancel,
@@ -126,6 +143,8 @@ export function CashDialog({
   amount: number | null;
   /** 記録すると起きること */
   effect: string;
+  /** 生徒の取り違えに気づくための補足（きょうだい、同じ金額の未払い） */
+  note?: ReactNode;
   /** 記録できない理由。あれば押せない */
   blocked?: ReactNode;
   pending: boolean;
@@ -160,7 +179,9 @@ export function CashDialog({
                   <dd className="num">{fmtYen(amount)}</dd>
                 </div>
               </dl>
-              <p>受け取った金額を確かめてください。{effect}あとから取り消すことはできません。</p>
+              {note && <p>{note}</p>}
+              <p>受け取った金額を確かめてください。{effect}</p>
+              <p>記録は、あとから取り消せません。間違えたときは、{effect.includes('回数') && '生徒の画面で回数を調整し、'}管理用備考に残してください。</p>
             </>
           )
         )}

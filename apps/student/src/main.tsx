@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
-import { LoginPage, NotFound, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize, useLoad } from '@hanamaru/ui';
+import { LoginPage, NotFound, PageBoundary, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize, useLoad } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from './api.js';
 import { Contact } from './contact.js';
 import { Layout } from './layout.js';
@@ -52,6 +52,7 @@ function App() {
     <BrowserRouter>
       <PageEffects site="はなまる音楽教室" />
       <ToastProvider>
+        <PageBoundary>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" help={<Contact />} /> : <ResetRequestPage api={api} captchaSiteKey={TURNSTILE_SITE_KEY} help={<Contact />} />} />
@@ -67,6 +68,7 @@ function App() {
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
+        </PageBoundary>
       </ToastProvider>
     </BrowserRouter>
   );

@@ -34,8 +34,8 @@ export function StudentProvider({ children }: { children: ReactNode }) {
   const select = (id: string) => {
     setUsedLink(true);
     setSelected(id);
-    // 前の子のお支払いの案内や、変更中の予約を持ち越さない
-    setParams({}, { replace: true });
+    // 前の子のお支払いの案内や、変更中の予約を持ち越さない。見ていた週だけは、次の子でも同じところから見せる
+    setParams((p) => (p.has('from') ? { from: p.get('from')! } : {}), { replace: true });
   };
   useEffect(() => {
     try {

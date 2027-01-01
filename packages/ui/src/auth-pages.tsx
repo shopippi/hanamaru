@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { ApiError, fieldErrors, type Api } from './api.js';
 import { Button, OfflineBanner, TextField, Warning } from './components.js';
-import { focusFirstError, useLoad } from './hooks.js';
+import { focusFirstError, useLoad, useTight } from './hooks.js';
 import { InitialMark, Wordmark } from './icons.js';
 
 // ログイン・パスワード再設定・招待（3.1、ST-01）。3つのポータルで共通の画面
@@ -52,37 +52,44 @@ export function PasswordField(props: Omit<ComponentProps<typeof TextField>, 'typ
 /** 講師・管理の画面に付ける小さな札 */
 export const PortalTag = ({ children }: { children: string }) => <span className="portal-tag">{children}</span>;
 
+/** 講師・管理の帯の左。教室名と札。並びきらないほど文字が大きいときは、札を引っ込める */
+export function Brand({ tag }: { tag: string }) {
+  const ref = useTight<HTMLAnchorElement>('.portal-tag');
+  return (
+    <a className="brand" href="/" ref={ref}>
+      <Wordmark />
+      <PortalTag>{tag}</PortalTag>
+    </a>
+  );
+}
+
 /**
- * ログインなどの1枚の画面。
- * split はログインで、教室名を濃紺の面に置く（パソコンでは左半分、スマホでは上）
+ * ログインなどの1枚の画面。教室名を濃紺の面に置く（パソコンでは左、スマホでは上）。
+ * hero はログインで、スマホの面を大きくとる
  */
 export function AuthFrame({
   title,
   description,
   children,
   links,
-  split,
+  hero,
   portal,
 }: {
   title: string;
   description?: ReactNode;
   children: ReactNode;
   links?: ReactNode;
-  split?: boolean;
+  hero?: boolean;
   portal?: string;
 }) {
-  const brand = (
-    <a className="auth-brand" href="/">
-      {split && <InitialMark />}
-      <Wordmark />
-      {portal && <PortalTag>{portal}</PortalTag>}
-    </a>
-  );
   return (
-    <div className={split ? 'auth split' : 'auth'}>
-      {split && brand}
+    <div className={hero ? 'auth hero' : 'auth'}>
+      <a className="auth-brand" href="/">
+        <InitialMark />
+        <Wordmark />
+        {portal && <PortalTag>{portal}</PortalTag>}
+      </a>
       <main className="auth-main" id="main" tabIndex={-1}>
-        {!split && brand}
         <h1 className="page">{title}</h1>
         {description && <p className="auth-description">{description}</p>}
         <div className="stack-lg">
@@ -134,7 +141,7 @@ export function LoginPage({
   return (
     <AuthFrame
       title={title}
-      split
+      hero
       portal={portal}
       links={
         <>

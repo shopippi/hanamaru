@@ -2,7 +2,7 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { NotFound, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
+import { NotFound, PageBoundary, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
 import { api } from './api.js';
 import { Layout } from './layout.js';
 import { Calendar } from './pages/Calendar.js';
@@ -26,6 +26,7 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <PageEffects site="はなまる音楽教室 管理" />
       <ToastProvider>
+        <PageBoundary>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" /> : <ResetRequestPage api={api} />} />
@@ -50,6 +51,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
+        </PageBoundary>
       </ToastProvider>
     </BrowserRouter>
   </StrictMode>,

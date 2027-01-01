@@ -115,6 +115,13 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* 小さいスマホでは、日付の下に曜日を置く */
+@container place (max-width: 19rem) {
+  .ticket .wd {
+    display: block;
+    margin: 0;
+  }
+}
 /* 「キャンセル」も1行に入る大きさ */
 .ticket .long {
   font-size: max(10.5px, 0.65625rem);
@@ -176,8 +183,6 @@
 .summary.prose dd {
   font-weight: 400;
   font-size: var(--t-base);
-  word-break: normal;
-  text-wrap: pretty;
 }
 .stack-sm > h2 + .summary,
 .stack-sm > h2 + .rows {
@@ -190,10 +195,15 @@
   display: grid;
   gap: var(--s2) var(--s5);
 }
-@container place (min-width: 52rem) {
+/* 幅があれば、見出しを上に置いて横に並べる */
+@container place (min-width: 56rem) {
   .book-choices {
-    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
     align-items: start;
+  }
+  .book-choices .segmented-row {
+    display: grid;
+    gap: var(--s1);
   }
 }
 /* 日付と時刻は、ひとまとまりで折り返す。それでも入らないときだけ中で折り返す */
@@ -244,6 +254,22 @@
   justify-content: space-between;
   gap: var(--s1);
 }
+/* 文字の付いた矢印。入りきらないときは、週の名前を上の段に置く */
+.week-nav.words .btn {
+  gap: 2px;
+  padding: 6px 0;
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+@container place (max-width: 19rem) {
+  .week-nav.words {
+    flex-wrap: wrap;
+  }
+  .week-nav.words .week-nav-label {
+    order: -1;
+    flex: 1 0 100%;
+  }
+}
 .week-nav-label {
   flex: 1;
   min-width: 0;
@@ -253,10 +279,43 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* 幅のある場所では、週・月の名前を左端にそろえ、矢印をすぐ右に置く（3つの画面のどれも同じ） */
+@container place (min-width: 44rem) {
+  .week-nav,
+  .cal-head {
+    justify-content: flex-start;
+  }
+  .week-nav > .week-nav-label,
+  .cal-head > .cal-title {
+    order: -1;
+    flex: 0 0 auto;
+    min-width: 9.5em;
+    text-align: left;
+  }
+  .week-nav.words {
+    gap: var(--s4);
+  }
+}
 /* 横が曜日。空いている時刻をそのまま押す。狭い画面や大きい文字では横に送る */
 .timetable-wrap {
   position: relative; /* 読み上げ用の文字が枠の外へ出て、画面を広げないようにする */
   overflow-x: auto;
+}
+/* 横に続きがある側の端を、うすくする */
+.timetable-wrap.more-right {
+  mask-image: linear-gradient(to left, transparent, #000 32px);
+}
+.timetable-wrap.more-left {
+  mask-image: linear-gradient(to right, transparent, #000 32px);
+}
+.timetable-wrap.more-left.more-right {
+  mask-image: linear-gradient(to right, transparent, #000 32px calc(100% - 32px), transparent);
+}
+.slot-lead {
+  margin: var(--s1) 0 var(--s2);
+}
+.pay-overdue {
+  margin-bottom: var(--s2);
 }
 .timetable {
   width: 100%;
@@ -339,14 +398,15 @@
   background: var(--accent);
   color: var(--paper);
 }
-.slot:disabled {
+.slot:disabled,
+.slot[aria-disabled='true'] {
   background: none;
   font-weight: 400;
   color: var(--text-muted);
   cursor: default;
 }
 @media (hover: hover) {
-  .slot:hover:not(:disabled) {
+  .slot:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--accent);
     color: var(--paper);
   }
@@ -406,7 +466,16 @@
 /* 幅のある画面では、前後の矢印を週の名前のそばに、「変える」をレッスンの名前のそばに置く */
 @container place (min-width: 40rem) {
   .week-nav {
-    max-width: 24rem;
+    justify-content: flex-start;
+  }
+  .week-nav > .week-nav-label {
+    order: -1;
+    flex: none;
+    margin-right: var(--s3);
+    text-align: left;
+  }
+  .week-nav.words .btn {
+    padding-inline: 6px;
   }
   .book-line {
     justify-content: flex-start;

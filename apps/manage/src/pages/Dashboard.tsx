@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ColumnsSkeleton,
+  IconAlert,
   IconCheck,
+  IconChevronRight,
   Loadable,
   METHOD_LABEL,
   PageHeader,
@@ -11,7 +13,6 @@ import {
   Segmented,
   Skeleton,
   Stepper,
-  Warning,
   dateKey,
   fmtDate,
   fmtDateKey,
@@ -34,6 +35,8 @@ interface Dash {
     today: Res[];
     week: Res[];
     weekStart: string;
+    /** 今日取り消された、今日からの予約の数 */
+    cancelledToday: number;
   };
   unpaid: { paymentId: string; studentId: string; studentName: string; month: string; method: string; amount: number; status: string; graceDaysLeft: number }[];
   teacherStats: { month: string; teachers: { teacherId: string; name: string; lessons: number; teacherCancels: number }[] };
@@ -42,6 +45,8 @@ interface Dash {
     pendingReservations: number;
     firstPendingDate: string | null;
     newTrialRequests: number;
+    /** 日時が過ぎたのに「実施済み」にしていない体験 */
+    finishedTrials: number;
     creditShortages: { studentId: string; studentName: string; month: string; shortBy: number }[];
     /** システムの状態の要確認（OP-08） */
     systemAttention: number;
@@ -61,6 +66,16 @@ interface Res {
   online?: boolean;
 }
 
+/** 対応が必要なことの1行。行のどこを押しても、その画面が開く */
+interface Todo {
+  key: string;
+  to: string;
+  label: string;
+  count: string;
+  note?: string;
+  urgent?: boolean;
+}
+
 export function Dashboard() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [groupBy, setGroupBy] = useState<'teacher' | 'room'>('teacher');
@@ -74,23 +89,28 @@ export function Dashboard() {
         {(d) => {
           // 猶予を過ぎた未払いは、予約が自動で取り消されて、生徒が予約できなくなっている。いちばん先に知らせる
           const overdue = d.unpaid.filter((u) => u.graceDaysLeft <= 0);
-          const todos = [
-            overdue.length > 0 && (
-              <span key="o">
-                <Link to={`/payments?month=${overdue.map((u) => u.month).sort()[0]}&unpaid=1`}>猶予を過ぎた未払い・決済失敗 {new Set(overdue.map((u) => u.studentId)).size}人</Link>
-                <span className="list-meta">予約できない状態です。入金を確かめてください。</span>
-              </span>
-            ),
-            d.todo.pendingApproval > 0 && <Link key="a" to="/students?pending=1">承認待ちの生徒 {d.todo.pendingApproval}人</Link>,
-            d.todo.pendingReservations > 0 && <Link key="r" to={`/calendar?date=${d.todo.firstPendingDate}`}>仮予約 {d.todo.pendingReservations}件</Link>,
-            d.todo.newTrialRequests > 0 && <Link key="t" to="/trials">新しい体験の申し込み {d.todo.newTrialRequests}件</Link>,
-            ...d.todo.creditShortages.map((s) => (
-              <Link key={s.studentId + s.month} to={`/students/${s.studentId}`}>
-                {s.studentName}さんの{fmtMonthShort(s.month)}の回数が{s.shortBy}回足りません
-              </Link>
-            )),
-            d.todo.systemAttention > 0 && <Link key="sys" to="/system">システムの確認が必要 {d.todo.systemAttention}件</Link>,
-          ].filter(Boolean);
+          const rows: (Todo | false)[] = [
+            overdue.length > 0 && {
+              key: 'o',
+              to: `/payments?month=${overdue.map((u) => u.month).sort()[0]}&unpaid=1`,
+              label: '猶予を過ぎた未払い・決済失敗',
+              count: `${new Set(overdue.map((u) => u.studentId)).size}人`,
+              note: '予約できない状態です。入金を確かめてください',
+              urgent: true,
+            },
+            d.todo.pendingApproval > 0 && { key: 'a', to: '/students?pending=1', label: '承認待ちの生徒', count: `${d.todo.pendingApproval}人` },
+            d.todo.pendingReservations > 0 && { key: 'r', to: `/calendar?date=${d.todo.firstPendingDate}`, label: '仮予約', count: `${d.todo.pendingReservations}件` },
+            d.todo.newTrialRequests > 0 && { key: 't', to: '/trials', label: '新しい体験の申し込み', count: `${d.todo.newTrialRequests}件` },
+            d.todo.finishedTrials > 0 && { key: 'f', to: '/trials', label: '終わった体験', count: `${d.todo.finishedTrials}件`, note: '「実施済み」にしてください' },
+            ...d.todo.creditShortages.map((s) => ({
+              key: s.studentId + s.month,
+              to: `/students/${s.studentId}`,
+              label: `${s.studentName}さんの${fmtMonthShort(s.month)}の回数不足`,
+              count: `${s.shortBy}回`,
+            })),
+            d.todo.systemAttention > 0 && { key: 'sys', to: '/system', label: 'システムの確認', count: `${d.todo.systemAttention}件` },
+          ];
+          const todos = rows.filter((t): t is Todo => !!t);
           const list = range === 'today' ? d.reservations.today : d.reservations.week;
           const groups = new Map<string, Res[]>();
           for (const r of list) {
@@ -100,13 +120,25 @@ export function Dashboard() {
           return (
             <div className="stack-xl">
               {todos.length > 0 ? (
-                <Warning title="対応が必要なこと">
-                  <ul className="todo-list">
-                    {todos.map((t, i) => (
-                      <li key={i}>{t}</li>
+                <Panel title="対応が必要なこと" flush>
+                  <ul className="list todo-rows">
+                    {todos.map((t) => (
+                      <li key={t.key}>
+                        <Link className="todo-row" to={t.to}>
+                          <span className="todo-label">
+                            {t.urgent && <IconAlert size={18} />}
+                            <span>
+                              {t.label}
+                              {t.note && <span className="list-meta">{t.note}</span>}
+                            </span>
+                          </span>
+                          <strong className="num">{t.count}</strong>
+                          <IconChevronRight size={18} />
+                        </Link>
+                      </li>
                     ))}
                   </ul>
-                </Warning>
+                </Panel>
               ) : (
                 <p className="all-clear">
                   <IconCheck size={18} />
@@ -156,7 +188,8 @@ export function Dashboard() {
                       </section>
                     ))
                   )}
-                  <p>
+                  <p className="row">
+                    {range === 'today' && d.reservations.cancelledToday > 0 && <span className="muted">今日の取り消し {d.reservations.cancelledToday}件</span>}
                     <Link className="link-btn" to="/calendar">
                       予約の画面で開く
                     </Link>

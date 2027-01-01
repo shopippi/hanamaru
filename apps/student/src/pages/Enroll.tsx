@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, Empty, Loadable, Notice, Skeleton, datesOfMonth, dateKey, fmtMonthShort, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useOnline, useToast } from '@hanamaru/ui';
+import { Button, Checkbox, Empty, FieldError, Loadable, Notice, Skeleton, datesOfMonth, dateKey, fmtMonthShort, fmtYen, focusFirstError, monthKey, shiftMonthKey, useAction, useLoad, useToast } from '@hanamaru/ui';
 import { TERMS_URL, api } from '../api.js';
 import { Contact } from '../contact.js';
 import { useStudent } from '../student-context.js';
@@ -17,12 +17,12 @@ interface Options {
 export function Enroll() {
   const { current } = useStudent();
   const toast = useToast();
-  const online = useOnline();
   const { state, reload } = useLoad(() => api.get<Options>(`/students/${current.id}/enrollment`), [current.id]);
   const [packageId, setPackageId] = useState<string | null>(null);
   const [method, setMethod] = useState<Options['methods'][number]['method']>('card');
   // 契約の内容と利用規約への同意（お支払いの前の最終確認）
   const [agreed, setAgreed] = useState(false);
+  const [errors, setErrors] = useState<{ package?: string; agreed?: string }>({});
   const cancelled = new URLSearchParams(location.search).get('checkout') === 'cancel';
 
   const pay = useAction(async (pkg: string) => {
@@ -56,11 +56,18 @@ export function Enroll() {
               className="enroll-cols"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (selected) void pay.run(selected.id);
+                // 押せないボタンにはせず、足りないところを欄の下に書いて、そこへ移る（UI-16）
+                const missing = {
+                  ...(selected ? {} : { package: `${month}分の回数を選んでください` }),
+                  ...(agreed ? {} : { agreed: '契約の内容をお読みのうえ、同意にチェックを入れてください' }),
+                };
+                setErrors(missing);
+                if (Object.keys(missing).length) focusFirstError();
+                else if (selected) void pay.run(selected.id);
               }}
             >
               <div className="stack-lg">
-              <fieldset>
+              <fieldset aria-describedby={errors.package ? 'package-error' : undefined}>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
                   {month}末（今日を入れてあと{daysLeft}日）までに通う回数を選んでください。
@@ -69,7 +76,7 @@ export function Enroll() {
                 <div className="choices">
                   {o.packages.map((p) => (
                     <label key={p.id} className="choice">
-                      <input type="radio" name="package" value={p.id} checked={selected?.id === p.id} onChange={() => setPackageId(p.id)} />
+                      <input type="radio" name="package" value={p.id} checked={selected?.id === p.id} aria-invalid={errors.package ? true : undefined} onChange={() => (setPackageId(p.id), setErrors(({ agreed }) => ({ agreed })))} />
                       <span className="grow">
                         <span className="list-title">{p.lessonCount}回</span>
                         {p.admissionFee > 0 && (
@@ -85,6 +92,7 @@ export function Enroll() {
                     </label>
                   ))}
                 </div>
+                {errors.package && <FieldError id="package-error">{errors.package}</FieldError>}
               </fieldset>
               <fieldset className="stack-sm">
                 <legend className="section-legend">お支払い方法</legend>
@@ -123,14 +131,21 @@ export function Enroll() {
                   <div>
                     <dt>{nextMonth}からの月謝</dt>
                     <dd>
-                      {course.name}
-                      {course.amount !== null && <span className="nowrap">（{fmtYen(course.amount)}・税込）</span>}
-                      です。<span className="nowrap">{nextMonth}1日</span>から、毎月1日にお支払いいただきます。日割りはありません。
+                      <p>
+                        {course.name}
+                        {course.amount !== null && <span className="nowrap">　{fmtYen(course.amount)}（税込）</span>}
+                      </p>
+                      <p>{nextMonth}から、毎月1日にお支払いいただきます。</p>
+                      <p>日割りはありません。</p>
                     </dd>
                   </div>
                   <div>
                     <dt>退会・休会</dt>
-                    <dd>教室にお申し出ください。お申し出の月の末日まで通え、翌月から月謝はかかりません。お支払い済みの月謝は返金しません。</dd>
+                    <dd>
+                      <p>教室にお申し出ください。</p>
+                      <p>お申し出の月の末日まで通えます。翌月から、月謝はかかりません。</p>
+                      <p>お支払い済みの月謝は返金しません。</p>
+                    </dd>
                   </div>
                   {o.terms.changeDeadlineHours > 0 && (
                     <div>
@@ -140,12 +155,18 @@ export function Enroll() {
                   )}
                   <div>
                     <dt>キャンセル</dt>
-                    <dd>{o.terms.cancelDeadline}のキャンセルは、回数をお戻しします。それより後のキャンセルと欠席は、1回分として数えます。</dd>
+                    <dd>
+                      <p>{o.terms.cancelDeadline}のキャンセルは、回数をお戻しします。</p>
+                      <p>それより後のキャンセルと欠席は、1回使ったことになります。</p>
+                    </dd>
                   </div>
                   {o.terms.carryover && (
                     <div>
                       <dt>余った回数</dt>
-                      <dd>使わなかった回数は、翌月末まで使えます。休会・退会のときは、その月の末日までです。</dd>
+                      <dd>
+                        <p>使わなかった回数は、翌月末まで使えます。</p>
+                        <p>休会・退会のときは、その月の末日までです。</p>
+                      </dd>
                     </div>
                   )}
                 </dl>
@@ -156,7 +177,8 @@ export function Enroll() {
                     </a>
                   </p>
                 )}
-                <Checkbox label={TERMS_URL ? '契約の内容と利用規約に同意します' : '契約の内容に同意します'} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <Checkbox label={TERMS_URL ? '契約の内容と利用規約に同意します' : '契約の内容に同意します'} checked={agreed} aria-invalid={errors.agreed ? true : undefined} aria-describedby={errors.agreed ? 'agreed-error' : undefined} onChange={(e) => (setAgreed(e.target.checked), setErrors(({ package: p }) => ({ package: p })))} />
+                {errors.agreed && <FieldError id="agreed-error">{errors.agreed}</FieldError>}
               </section>
               </div>
               <section className="enroll-pay" aria-labelledby="pay-heading">
@@ -164,18 +186,17 @@ export function Enroll() {
                 <div className="stack-sm">
                 <p className="pay-total">
                   <span>今回のお支払い（税込）</span>
-                  {selected ? <strong className="num">{fmtYen(selected.total)}</strong> : <span className="muted">回数を選ぶと出ます</span>}
+                  {selected ? <strong className="num">{fmtYen(selected.total)}</strong> : <span className="muted">回数を選んでください</span>}
                   {course.amount !== null && (
                     <span className="pay-next">
-                      <span>次回 {nextMonth}1日、以後毎月1日（税込）</span>
+                      <span>{nextMonth}1日から毎月（税込）</span>
                       <span className="num">{fmtYen(course.amount)}</span>
                     </span>
                   )}
                 </p>
-                <Button type="submit" block pending={pay.pending} disabled={!online || !agreed || !selected} pendingLabel="お支払い画面へ移動しています…">
+                <Button type="submit" block pending={pay.pending} pendingLabel="お支払い画面へ移動しています…">
                   申し込む
                 </Button>
-                {(!agreed || !selected) && <p className="small muted">{selected ? '契約の内容に同意すると押せます。' : agreed ? `${month}分の回数を選ぶと押せます。` : `${month}分の回数を選び、契約の内容に同意すると押せます。`}</p>}
                 <p className="small muted">次の画面でお支払いが済むと、入会手続きは完了です。領収書はメールでお送りします。</p>
                 </div>
               </section>

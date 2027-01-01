@@ -36,6 +36,8 @@ export interface Home {
   carriesOver: boolean;
   /** 使わなかった分が、今月の末日でなくなる */
   expires: boolean;
+  /** 前の月から残っている未払いの月謝（金額は税込） */
+  overdue: { month: string; amount: number }[];
   payment: 'paid' | 'confirming' | 'unpaid' | 'failed' | 'none';
   /** 今月分の金額（税込） */
   paymentAmount: number | null;

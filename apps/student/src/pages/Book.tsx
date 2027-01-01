@@ -21,6 +21,7 @@ import {
   useAction,
   useLoad,
   useOnline,
+  useSideScroll,
   useToast,
   weekdayOfKey,
   WEEKDAY_LABELS,
@@ -76,8 +77,16 @@ function Timetable({
   const own = mine.filter((r) => days.includes(dateKey(r.startsAt)));
   const ownAt = (d: string, t?: string) => own.find((r) => dateKey(r.startsAt) === d && (t === undefined || fmtTime(r.startsAt) === t));
   const times = [...new Set([...days.flatMap((d) => (byDay.get(d) ?? []).map((s) => fmtTime(s.startsAt))), ...own.map((r) => fmtTime(r.startsAt))])].sort();
+  // 文字を大きくして1週間が入りきらないとき、横に続きがあることを示す
+  const side = useSideScroll<HTMLDivElement>([days[0]]);
   return (
-    <div className="timetable-wrap">
+    <>
+    {(side.left || side.right) && (
+      <p className="small muted" style={side.right ? undefined : { visibility: 'hidden' }}>
+        横に動かすと、ほかの曜日が出ます
+      </p>
+    )}
+    <div ref={side.ref} className={['timetable-wrap', side.left ? 'more-left' : '', side.right ? 'more-right' : ''].join(' ').trim()}>
       <table className="timetable">
         <caption className="visually-hidden">空いている時間</caption>
         <thead>
@@ -130,8 +139,9 @@ function Timetable({
                       type="button"
                       className="slot"
                       aria-label={`${fmtDate(slot.startsAt)}${fmtTimeRange(slot.startsAt, slot.endsAt)} ${typeName(slot.lessonTypeId)}${blocked ? `（${blocked}）` : ''}`}
-                      disabled={!online || !!blocked}
-                      onClick={() => onPick(slot)}
+                      disabled={!!blocked}
+                      aria-disabled={!online || undefined}
+                      onClick={() => online && onPick(slot)}
                     >
                       {t}
                     </button>
@@ -143,12 +153,13 @@ function Timetable({
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
 export function Book() {
   const { current, students } = useStudent();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const changeId = params.get('change');
   const navigate = useNavigate();
   const toast = useToast();
@@ -184,7 +195,12 @@ export function Book() {
   if (slotsLoad.data) lastSlots.current = slotsLoad.data;
 
   /** 見ている週の月曜日。決めていなければ、空きのある最初の週 */
-  const [week, setWeek] = useState<string | null>(null);
+  const [week, setWeekState] = useState<string | null>(null);
+  const setWeek = (w: string | null) => {
+    setWeekState(w);
+    // お子さまを切り替えても、見ていた週から続けられるように覚えておく
+    if (w) setParams((p) => (p.set('from', w), p), { replace: true });
+  };
   const [pick, setPick] = useState<Slot | null>(null);
   // いつものレッスンが分かるときは、講師・受け方・種類を1行にまとめて、時間割をすぐ見せる
   const [choosing, setChoosing] = useState(false);
@@ -231,7 +247,9 @@ export function Book() {
   // 予約一覧の「続けて予約する」から来たときは、最後の予約の週から見せる
   const from = params.get('from');
   const fromWeek = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? [...byDay.keys()].filter((d) => d >= from && !monthBlocker(d)).map(mondayOf).sort()[0] : undefined;
-  const activeWeek = week ?? fromWeek ?? firstBookable ?? openWeeks[0] ?? firstWeek;
+  // 日時の変更は、変える前の予約のある週から見せる
+  const changeWeek = original ? [mondayOf(dateKey(original.startsAt)), firstWeek].sort().at(-1)! : undefined;
+  const activeWeek = week ?? changeWeek ?? fromWeek ?? firstBookable ?? openWeeks[0] ?? firstWeek;
   const days = Array.from({ length: 7 }, (_, i) => addDaysKey(activeWeek, i));
   const nextOpen = openWeeks.find((w) => w > activeWeek);
   const blockedNotes = [...new Set(days.filter((d) => byDay.has(d)).map(monthBlocker))].filter((x): x is string => !!x);
@@ -251,7 +269,7 @@ export function Book() {
       toast(res.status === 'pending' ? `${when}を仮予約しました。教室の確認後に確定します` : changeId ? `${when}に変更しました` : `${when}を予約しました${left}`);
       // 戻る操作をしても、確認の画面が残らないようにする
       setPick(null);
-      navigate('/reservations', { state: { booked: res.id } });
+      navigate('/reservations', { state: { booked: res.id, changed: !!changeId } });
     } catch (e) {
       // 理由を見たまま、別の時刻を選び直せるように、窓を閉じてから出す
       setPick(null);
@@ -343,6 +361,12 @@ export function Book() {
             <div className="stack">
               {original && (
                 <dl className="summary">
+                  {students.length > 1 && (
+                    <div>
+                      <dt>生徒</dt>
+                      <dd>{current.name}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>今の予約</dt>
                     <dd className="num">
@@ -433,6 +457,7 @@ export function Book() {
                       )}
                       <section aria-label="空いている時間">
                         <Stepper
+                          words
                           label={fmtDayRange(days[0]!, days[6]!)}
                           prev="前の週"
                           next="次の週"
@@ -449,6 +474,7 @@ export function Book() {
                         ))}
                         {days.some((d) => byDay.has(d)) ? (
                           <>
+                            <p className="small muted slot-lead">空いている時刻を押してください（−は空きなし）</p>
                             <Timetable
                               days={days}
                               today={today}
@@ -460,7 +486,9 @@ export function Book() {
                               online={online}
                               onPick={setPick}
                             />
-                            <p className="small muted slot-note">時刻を押すと、確認の画面が開きます。{h.reserveDeadlineHours > 0 && (changeId ? `今から${h.reserveDeadlineHours}時間以上先の時間に変更できます。` : `予約はレッスンの${h.reserveDeadlineHours}時間前までです。`)}</p>
+                            {h.reserveDeadlineHours > 0 && (
+                              <p className="small muted slot-note">{changeId ? `今から${h.reserveDeadlineHours}時間以上先の時間に変更できます。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`}</p>
+                            )}
                           </>
                         ) : (
                           <Empty
@@ -489,12 +517,13 @@ export function Book() {
                 title={changeId ? 'この日時に変更しますか' : 'この内容で予約しますか'}
                 confirmLabel={changeId ? '変更する' : '予約する'}
                 pending={book.pending}
-                confirmDisabled={!online}
                 onCancel={() => setPick(null)}
                 onConfirm={() => pick && void book.run(pick)}
               >
                 {pick && (
                   <div className="stack">
+                    {/* 読まずに押さないよう、いちばん上に出す（UI-15） */}
+                    {!pick.cancelDeadline && <Warning title="予約したあとは、キャンセルしても回数が戻りません">キャンセルの締切（{h.cancelDeadline}）を過ぎています。</Warning>}
                     <dl className="summary">
                       {students.length > 1 && (
                         <div>
@@ -542,11 +571,11 @@ export function Book() {
                       )}
                       <div>
                         <dt>講師</dt>
-                        <dd>{profiles.find((p) => p.teacherId === pick.teacherId)?.name}</dd>
+                        <dd className="regular">{profiles.find((p) => p.teacherId === pick.teacherId)?.name}</dd>
                       </div>
                       <div>
                         <dt>レッスン</dt>
-                        <dd>{typeName(pick.lessonTypeId)}</dd>
+                        <dd className="regular">{typeName(pick.lessonTypeId)}</dd>
                       </div>
                     </dl>
                     {original && typeName(pick.lessonTypeId) !== original.lessonTypeName && (
@@ -557,13 +586,9 @@ export function Book() {
                     {h.approvalRequired && (
                       <p>{original ? '今の予約はキャンセルになり、新しい日時は教室の確認後に確定します。' : '仮予約になります。教室の確認後に確定します。'}</p>
                     )}
-                    {pick.cancelDeadline ? (
+                    {pick.cancelDeadline && (
                       <p>
                         <span className="nowrap">{fmtDateTime(pick.cancelDeadline)}</span>までにキャンセルすると、回数が戻ります。
-                      </p>
-                    ) : (
-                      <p>
-                        <strong>この予約は、キャンセルしても回数が戻りません。</strong>キャンセルの締切（{h.cancelDeadline}）を過ぎています。
                       </p>
                     )}
                   </div>

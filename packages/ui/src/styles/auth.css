@@ -10,31 +10,31 @@
   margin: 0 auto;
   padding: calc(28px + env(safe-area-inset-top)) var(--s5) calc(32px + env(safe-area-inset-bottom));
 }
+/* 教室名を濃紺の面に置く。パソコンでは左、スマホでは上に出す。ログインでは大きくとる */
 .auth-brand {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  min-height: var(--tap);
-  margin-bottom: var(--s5);
-  color: var(--accent);
-  font-size: var(--t-lg);
-  text-decoration: none;
-}
-/* ログイン: 教室名を濃紺の面に置く。パソコンでは左半分、スマホでは上に出す */
-.auth.split .auth-brand {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
-  margin: 0;
-  min-height: calc(168px + env(safe-area-inset-top));
-  padding: calc(28px + env(safe-area-inset-top)) var(--s5) 24px;
+  gap: 10px;
+  min-height: calc(84px + env(safe-area-inset-top));
+  padding: calc(20px + env(safe-area-inset-top)) var(--s5) 20px;
   background: var(--accent);
   color: var(--paper);
+  font-size: clamp(18px, 1.25rem, 28px);
+  text-decoration: none;
+}
+.auth.hero .auth-brand {
+  min-height: calc(168px + env(safe-area-inset-top));
+  padding: calc(28px + env(safe-area-inset-top)) var(--s5) 24px;
   font-size: clamp(22px, 1.625rem, 32px);
 }
-.auth.split .auth-brand > :not(.initial-clip) {
+.auth-brand > :not(.initial-clip) {
   position: relative;
+}
+.auth-brand:focus-visible {
+  outline-color: var(--paper);
+  outline-offset: -6px;
 }
 .initial-clip {
   position: absolute;
@@ -50,19 +50,27 @@
   width: auto;
   fill: var(--accent-tint);
 }
-.auth.split .portal-tag {
+.auth .portal-tag {
   border-color: var(--accent-rule);
   color: var(--on-accent);
   font-size: var(--t-sm);
 }
 @media (min-width: 900px) {
-  .auth.split {
+  .auth {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
-  .auth.split .auth-brand {
+  /* 入力の欄が長くても、教室名はいつも見えるところに置く */
+  .auth .auth-brand,
+  .auth.hero .auth-brand {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
     padding: 56px;
-    font-size: 2.125rem;
+    font-size: clamp(22px, min(2.125rem, 3.1vw), 40px);
   }
   .initial-mark {
     top: 5%;
@@ -70,7 +78,7 @@
     height: auto;
     width: 94%;
   }
-  .auth.split .auth-main {
+  .auth .auth-main {
     align-self: center;
     padding-top: 48px;
   }
@@ -118,11 +126,23 @@
   .auth-main {
     padding-top: calc(20px + env(safe-area-inset-top));
   }
-  .auth.split .auth-brand {
+  .auth.hero .auth-brand {
     min-height: 0;
     padding-top: calc(20px + env(safe-area-inset-top));
     padding-bottom: 20px;
   }
+}
+/* 申し込みの欄のまとまり（連絡先・ご希望） */
+.form-group + .form-group {
+  margin-top: var(--s6);
+  padding-top: var(--s5);
+  border-top: 1px solid var(--rule);
+}
+.form-group > legend,
+.form-group > h2 {
+  margin-bottom: var(--s4);
+  font-size: var(--t-lg);
+  font-weight: 700;
 }
 .secret-key {
   padding: var(--s3) var(--s4);

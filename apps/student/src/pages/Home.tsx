@@ -77,7 +77,8 @@ function Ticket({ h }: { h: HomeData }) {
         return (
           <li key={l.id} className={upcoming ? 'booked' : 'used'}>
             <span>
-              <strong aria-label={date}>{Number(dateKey(l.startsAt).slice(8))}</strong>
+              <span className="visually-hidden">{date}</span>
+              <strong aria-hidden="true">{Number(dateKey(l.startsAt).slice(8))}</strong>
               <span className="wd">{weekday?.replace('）', '')}</span>
             </span>
             <span className={MARK_TEXT[l.mark].length > 4 ? 'long' : undefined}>{MARK_TEXT[l.mark]}</span>
@@ -169,17 +170,40 @@ function CreditPanel({ h }: { h: HomeData }) {
 
 // --- お支払いのお願い -------------------------------------------------------------
 
+/** 「1月分　20,000円（税込）」。お支払いのお願いには、必ず金額を書く */
+const Amount = ({ month, amount }: { month: string; amount: number }) => (
+  <p className="strong num">
+    {fmtMonthShort(month)}分　<span className="nowrap">{fmtYen(amount)}（税込）</span>
+  </p>
+);
+
+/** 前の月から残っている未払い（PY-10）。どの月の、いくらかを書く。画面からは払えないので、教室につなぐ */
+function Overdue({ h }: { h: HomeData }) {
+  return (
+    <Warning title={`${h.overdue.map((o) => fmtMonthShort(o.month)).join('・')}分のお支払いが確認できていません`}>
+      <div className="stack-sm">
+        {h.overdue.map((o) => (
+          <Amount key={o.month} month={o.month} amount={o.amount} />
+        ))}
+        <p>確認できるまで、新しい予約はできません。お支払いの方法は、教室にご連絡ください。</p>
+        <Contact />
+      </div>
+    </Warning>
+  );
+}
+
 /** 今月分のお支払いが要るとき、いちばん上に出す。何をすればよいかと、そのボタンを同じ枠に置く */
 function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
   const month = fmtMonthShort(h.month);
   const failed = h.payment === 'failed';
   const body = (
     <div className="stack-sm">
+      {h.paymentAmount !== null && <Amount month={h.month} amount={h.paymentAmount} />}
       <p>
         {failed
           ? 'カードを変更すると、数日のうちにもう一度引き落とします。お急ぎのときは教室にご連絡ください。'
           : h.paymentMethod === 'cash'
-            ? `教室で、現金${h.paymentAmount !== null ? fmtYen(h.paymentAmount) : ''}をお支払いください。`
+            ? '教室で、現金でお支払いください。'
             : 'お支払い専用の画面（Stripe）が開きます。'}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
@@ -264,13 +288,14 @@ export function Home() {
         const month = fmtMonthShort(h.month);
         // 今月分のお支払いが要る。決済画面から戻って確認を待っているあいだと、カードの登録をお願いしているあいだは出さない
         const payRequest = (h.payment === 'failed' || h.payment === 'unpaid') && !unconfirmed && !h.needsCard;
+        const cardPays = h.payment === 'unpaid' || h.payment === 'failed';
         const payAction = h.paymentLinkAvailable ? (
           <Button onClick={() => void monthlyPay.run()} pending={monthlyPay.pending} pendingLabel="開いています…">
             お支払い画面を開く
           </Button>
         ) : h.cardPaymentDue ? (
           <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
-            今月分をカードで払う
+            カードを登録して{month}分を払う
           </Button>
         ) : h.payment === 'failed' ? (
           <Button onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
@@ -291,12 +316,13 @@ export function Home() {
             {h.needsCard && !cardDone && (
               <Warning title="カードの登録をお願いします">
                 <div className="stack-sm">
+                  {cardPays && h.paymentAmount !== null && <Amount month={h.month} amount={h.paymentAmount} />}
                   <p>
-                    月謝は翌月から、毎月1日にカードで引き落とします。
-                    {(h.payment === 'unpaid' || h.payment === 'failed') && '今月分のお支払いも、登録と一緒に行います。'}
+                    {cardPays && `${month}分は、登録と一緒にお支払いいただきます。`}
+                    {fmtMonthShort(h.nextMonth.month)}分からは、毎月1日にカードで引き落とします。
                   </p>
-                  <Button variant="secondary" onClick={() => void register.run()} pending={register.pending} pendingLabel="登録の画面へ移動しています…">
-                    カードを登録する
+                  <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="登録の画面へ移動しています…">
+                    {cardPays ? `カードを登録して${month}分を払う` : 'カードを登録する'}
                   </Button>
                 </div>
               </Warning>
@@ -344,10 +370,11 @@ export function Home() {
             ) : (
               <div className="home-cols">
                 <div className="stack-lg">
+                  {h.overdue.length > 0 && <Overdue h={h} />}
                   {payRequest ? (
                     <PaymentRequest h={h} action={payAction} />
                   ) : (
-                    h.blocker && (
+                    h.blocker && h.overdue.length === 0 && (
                       <Warning title={h.blocker}>
                         <Contact />
                       </Warning>
@@ -386,6 +413,14 @@ export function Home() {
                       )}
                     </Row>
                     <Row id="pay-title" title="お支払い">
+                      {h.overdue.map((o) => (
+                        <div key={o.month} className="pay-overdue">
+                          <p className="rows-value">
+                            <span className="nowrap">{fmtMonthShort(o.month)}分</span> <span className="badge-strong">未払い</span>
+                          </p>
+                          <p className="rows-sub num">{fmtYen(o.amount)}（税込）</p>
+                        </div>
+                      ))}
                       <p className="rows-value">
                         <span className="nowrap">{month}分</span>{' '}
                         <span className={h.payment === 'failed' || h.payment === 'unpaid' ? 'badge-strong' : undefined}>{PAYMENT_LABEL[h.payment]}</span>

@@ -3,6 +3,7 @@ import {
   Button,
   ConfirmDialog,
   IconCheck,
+  IconInfo,
   Loadable,
   PageHeader,
   Panel,
@@ -98,7 +99,10 @@ export function SystemPage() {
         }
       />
       <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
-        {(s) => (
+        {(s) => {
+          // まだ設定していない機能があるうちは、「問題はありません」と言い切らない
+          const unset = [!s.notifications.deliveryConfigured && 'メール', s.stripeWebhook.state === 'unset' && 'Stripe', s.backup.state === 'unset' && 'バックアップ'].filter(Boolean);
+          return (
           <div className="stack-xl">
             {s.attention.length > 0 ? (
               <Warning title={`要確認（${s.attention.length}件）`}>
@@ -110,9 +114,9 @@ export function SystemPage() {
               </Warning>
             ) : (
               <p className="all-clear">
-                <IconCheck size={18} />
+                {unset.length > 0 ? <IconInfo size={18} /> : <IconCheck size={18} />}
                 <span>
-                  問題はありません<wbr /><span className="muted">（{fmtDateTime(s.checkedAt)}時点）</span>
+                  {unset.length > 0 ? `未設定の機能があります（${unset.join('、')}）` : '問題はありません'}<wbr /><span className="muted">（{fmtDateTime(s.checkedAt)}時点）</span>
                 </span>
               </p>
             )}
@@ -140,8 +144,8 @@ export function SystemPage() {
                       </span>
                       <span className="row">
                         {n.canResend && (
-                          <Button variant="secondary" aria-label={`${n.recipient}への「${n.subject}」を再送する`} onClick={() => void act.run(n.id, 'resend')} pending={busyId === n.id} pendingLabel="送っています…" disabled={act.pending && busyId !== n.id}>
-                            再送する
+                          <Button variant="secondary" aria-label={`${n.recipient}への「${n.subject}」を送り直す`} onClick={() => void act.run(n.id, 'resend')} pending={busyId === n.id} pendingLabel="送っています…" disabled={act.pending && busyId !== n.id}>
+                            送り直す
                           </Button>
                         )}
                         <Button variant="quiet" onClick={() => setDismissing(n)} disabled={act.pending}>
@@ -212,7 +216,8 @@ export function SystemPage() {
               </details>
             </Panel>
           </div>
-        )}
+          );
+        }}
       </Loadable>
       <ConfirmDialog
         open={!!dismissing}

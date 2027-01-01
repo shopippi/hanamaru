@@ -31,7 +31,8 @@ function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   // まだ始まっていないレッスンには出さない
   if (!lesson.hasRecord && new Date(lesson.startsAt) > now) return null;
   return (
-    <Link className={lesson.hasRecord ? 'link-btn' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
+    // 欠席のレッスンは、書かなくてもよいので控えめにする
+    <Link className={lesson.hasRecord ? 'link-btn' : lesson.attendance === 'no_show' ? 'link-btn quiet' : 'btn btn-secondary'} to={`/lessons/${lesson.id}/record`} state={{ week }}>
       {lesson.hasRecord ? '記録を見る・直す' : '記録を書く'}
       <span className="visually-hidden">
         （{lesson.studentName}さん {fmtDate(lesson.startsAt)}）
@@ -50,6 +51,9 @@ export function Lessons() {
   const setWeek = (w: string) => setParams(w === thisWeek ? {} : { week: w }, { replace: true });
   const to = addDaysKey(week, 6);
   const { state, reload, data } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week], { fresh: true });
+  // 先週までの4週間に、書き忘れた記録がないか
+  const earlier = useLoad(() => api.get<Lesson[]>(`/lessons?from=${addDaysKey(thisWeek, -28)}&to=${addDaysKey(thisWeek, -1)}`), [thisWeek], { fresh: true });
+  const missed = (earlier.data ?? []).filter((l) => needsRecord(l, new Date()));
   // 今週の、記録が済んだ過ぎた日は畳む（今日から見えるように）
   const [showPast, setShowPast] = useState(false);
   const days = useRef<HTMLUListElement>(null);
@@ -74,6 +78,13 @@ export function Lessons() {
         <Loadable state={state} reload={reload} skeleton={<WeekSkeleton />}>
           {(lessons) => (
             <>
+            {week === thisWeek && missed.length > 0 && (
+              <p className="week-note">
+                <button type="button" className="link-btn" onClick={() => setWeek(mondayOf(dateKey(missed[0]!.startsAt)))}>
+                  先週までの記録がまだのレッスン {missed.length}件
+                </button>
+              </p>
+            )}
             {folded.length > 0 && (
               <p className="week-note">
                 <button type="button" className="link-btn quiet" onClick={() => (setShowPast(true), focusSoon(() => days.current?.querySelector<HTMLElement>('a, button')))}>

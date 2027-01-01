@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useSearchParams } from 'react-router-dom';
-import { IconCalendarPlus, IconHome, IconList, IconTeacher, SkipLink, Wordmark, LogoutButton, OfflineBanner } from '@hanamaru/ui';
+import { IconCalendarPlus, IconHome, IconList, IconTeacher, SkipLink, Wordmark, LogoutButton, OfflineBanner, PageBoundary } from '@hanamaru/ui';
 import { api } from './api.js';
 import { InAppBrowserNotice } from './notices.js';
 import { ChildSwitcher, StudentProvider, useStudent } from './student-context.js';
@@ -14,7 +14,20 @@ const TABS = [
 ];
 
 /** 上の帯。メニューは、スマホでは画面の下に、パソコンではこの帯の中に出る（MB-02） */
-function Header({ name }: { /** 読み込めるまでは空 */ name?: string }) {
+function Header({ name, onFit }: { /** 読み込めるまでは空 */ name?: string; /** 名前が帯に入りきるか */ onFit: (fits: boolean) => void }) {
+  const text = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = text.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => {
+      const ok = el.scrollWidth <= el.clientWidth;
+      setFits(ok);
+      onFit(ok);
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [name, onFit]);
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   // 日時の変更は予約一覧の続きなので、予約一覧のタブを選んだままにする
@@ -47,8 +60,12 @@ function Header({ name }: { /** 読み込めるまでは空 */ name?: string }) 
           </ul>
         </nav>
         {name && (
-          <p className="appbar-student" aria-label="表示中の生徒">
-            <span>{name}</span>
+          // 途中で切れるくらいなら帯には出さず、本文の上に出す（場所は残して、幅を測り続ける）
+          <p className="appbar-student" style={fits ? undefined : { visibility: 'hidden' }}>
+            <span className="visually-hidden">表示中の生徒</span>
+            <span ref={text} className="appbar-name">
+              {name}
+            </span>
           </p>
         )}
         <LogoutButton onLogout={logout} />
@@ -64,14 +81,22 @@ function StudentPage({ onName }: { onName: (name: string) => void }) {
   return <Outlet key={current.id} />;
 }
 
+/** 帯に入りきらない名前を、本文の上に出す。切り替えのあるときは、そこで分かるので出さない */
+function StudentName() {
+  const { students, current } = useStudent();
+  const [params] = useSearchParams();
+  return students.length > 1 && !params.has('change') ? null : <p className="strong">{current.name}さん</p>;
+}
+
 /** 帯・タブ・オフラインの案内は、生徒の読み込みより外に置く。つながらないときも、枠と案内は必ず出る（PW-04） */
 export function Layout() {
   const [name, setName] = useState<string>();
+  const [fits, setFits] = useState(true);
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   return (
       <div className="app">
-        <Header name={name} />
+        <Header name={name} onFit={setFits} />
         <main className="app-main" id="main" tabIndex={-1}>
           <div className="stack-lg">
             <OfflineBanner />
@@ -79,7 +104,10 @@ export function Layout() {
             <StudentProvider>
             {/* 変更の途中で別の子に切り替えると、変更中の予約が分からなくなるので出さない */}
             {!params.has('change') && <ChildSwitcher />}
-            <StudentPage onName={setName} />
+            {!fits && <StudentName />}
+            <PageBoundary>
+              <StudentPage onName={setName} />
+            </PageBoundary>
             </StudentProvider>
           </div>
         </main>

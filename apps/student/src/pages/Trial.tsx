@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useLoad, AuthFrame, useUnsaved } from '@hanamaru/ui';
+import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useLoad, AuthFrame, FieldError, MailText, useUnsaved } from '@hanamaru/ui';
 import { api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -68,7 +68,8 @@ export function Trial() {
       // 先に埋まった日時は選び直してもらう。ほかの誤りは、押したボタンのすぐ上に出す
       if (taken) setChoice('');
       setErrors(taken ? { slot: message } : fields);
-      if (!taken && Object.keys(fields).length === 0) setError(message);
+      // 画面に欄のない誤りは、まとめて上に出す（どこが誤りか分からないまま止まらないように）
+      if (!taken && !Object.keys(fields).some((k) => k in form)) setError(Object.values(fields)[0] ?? message);
       focusFirstError();
       slots.reload();
     } finally {
@@ -80,8 +81,7 @@ export function Trial() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
-    if (picked) setConfirming(true);
-    else void send(null);
+    setConfirming(true);
   };
 
   if (done) {
@@ -108,7 +108,7 @@ export function Trial() {
           <p>
             <strong>{form.email}</strong> に確認のメールをお送りしました。届かないときは、迷惑メールのフォルダもご確認ください。
           </p>
-          <p>体験レッスンの料金は当日、教室で現金でお支払いください。</p>
+          <p>体験レッスンの料金は当日、教室にて現金でお支払いください。</p>
           <p>宛先が違うときや、ご都合が変わったときは、教室にご連絡ください。</p>
           <Contact />
         </div>
@@ -125,7 +125,7 @@ export function Trial() {
   // 先の日時まで長く並べない。残りは押して出す
   const shown = all ? available : available.slice(0, FIRST_SLOTS);
   return (
-    <AuthFrame title="体験レッスンのお申し込み" description={`${hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}料金は当日、教室で現金でお支払いください。`} links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
+    <AuthFrame title="体験レッスンのお申し込み" description={`${hasSlots ? '空いている日時から、そのまま予約できます。' : '日時は教室からメールでご連絡します。'}料金は当日、教室にて現金でお支払いください。`} links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
       <form className="stack-lg" onSubmit={submit} noValidate>
         {hasSlots && (
           <fieldset aria-describedby={errors.slot ? 'slot-error' : undefined}>
@@ -156,63 +156,82 @@ export function Trial() {
               </button>
             )}
             {errors.slot && (
-              <p className="field-error" id="slot-error">
-                {errors.slot}
-              </p>
+              <FieldError id="slot-error">{errors.slot}</FieldError>
             )}
           </fieldset>
         )}
-        <div className="stack">
+        <fieldset className="form-group stack">
+          <legend>連絡先</legend>
           <TextField label="レッスンを受ける方のお名前" autoComplete="off" value={form.name} error={errors.name} onChange={set('name')} />
-          <TextField label="保護者のお名前" optional hint="お子さまのお申し込みのとき" autoComplete="name" value={form.guardianName} onChange={set('guardianName')} />
+          <TextField label="保護者のお名前" optional hint="お子さまのお申し込みのとき" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
           <TextField label="メールアドレス" hint="この宛先に、日時をお送りします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
-          <TextField label="電話番号" optional type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} />
+          <TextField label="電話番号" optional hint="メールが届かないときに、お電話します" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} error={errors.phone} onChange={set('phone')} />
+        </fieldset>
+        <fieldset className="form-group stack">
+          <legend>ご希望</legend>
           <TextField label="習いたい楽器" optional value={form.instrument} error={errors.instrument} onChange={set('instrument')} />
           {(!hasSlots || choice === 'other') && (
-            <TextArea label="ご希望の日時" optional hint="例: 平日の16時以降、土曜の午前" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
+            <TextArea label="ご希望の日時" optional hint="例: 平日の16時以降、土曜の午前。2つ3つ書いていただくと、早く決まります" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
           )}
-          <TextArea label="ご質問など" optional value={form.message} onChange={set('message')} />
-        </div>
+          <TextArea label="ご質問など" optional value={form.message} error={errors.message} onChange={set('message')} />
+        </fieldset>
         <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
         {error && <Warning live title={error} />}
-        <Button type="submit" block pending={pending && !picked}>
-          {picked ? '内容を確かめる' : '申し込む'}
+        <Button type="submit" block>
+          内容を確かめる
         </Button>
       </form>
       <ConfirmDialog
-        open={confirming && !!picked}
-        title="この内容で体験レッスンを予約しますか"
-        confirmLabel="予約する"
+        open={confirming}
+        title={picked ? 'この内容で体験レッスンを予約しますか' : 'この内容で申し込みますか'}
+        confirmLabel={picked ? '予約する' : '申し込む'}
         pending={pending}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void send(picked)}
       >
-        {picked && (
+        <div className="stack">
           <dl className="summary">
-            <div>
-              <dt>日時</dt>
-              <dd className="num">
-                {when(picked)}
-              </dd>
-            </div>
-            <div>
-              <dt>講師</dt>
-              <dd>{picked.teacherName}</dd>
-            </div>
-            <div>
-              <dt>レッスン</dt>
-              <dd>{picked.lessonTypeName}</dd>
-            </div>
+            {picked && (
+              <>
+                <div>
+                  <dt>日時</dt>
+                  <dd className="num">{when(picked)}</dd>
+                </div>
+                <div>
+                  <dt>講師</dt>
+                  <dd className="regular">{picked.teacherName}</dd>
+                </div>
+                <div>
+                  <dt>レッスン</dt>
+                  <dd className="regular">{picked.lessonTypeName}</dd>
+                </div>
+              </>
+            )}
             <div>
               <dt>お名前</dt>
               <dd>{form.name}</dd>
             </div>
             <div>
               <dt>メール</dt>
-              <dd>{form.email}</dd>
+              <dd>
+                <MailText>{form.email}</MailText>
+              </dd>
             </div>
+            {!picked && (
+              <>
+                <div>
+                  <dt>電話番号</dt>
+                  <dd className="regular">{form.phone || 'なし'}</dd>
+                </div>
+                <div>
+                  <dt>ご希望の日時</dt>
+                  <dd className="regular pre">{form.preferredTimes || 'なし'}</dd>
+                </div>
+              </>
+            )}
           </dl>
-        )}
+          <p>{picked ? '予約の確認を、このメールにお送りします。' : '日時は、このメールに教室からご連絡します。'}</p>
+        </div>
       </ConfirmDialog>
     </AuthFrame>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fieldErrors } from './api.js';
 import { Avatar, Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
 import { useAction, useLoad, useUnsaved } from './hooks.js';
@@ -140,7 +140,6 @@ function ProfileForm({
   onChanged: () => void;
 }) {
   const toast = useToast();
-  const fileId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [instruments, setInstruments] = useState(initial.instruments.join('、'));
   const [career, setCareer] = useState(initial.career);
@@ -231,22 +230,22 @@ function ProfileForm({
           <div className="stack-sm">
             <p className="small secondary">写真は、真ん中を正方形に切り抜いて表示します。</p>
             <div className="row">
-              <label className="btn btn-secondary" htmlFor={fileId} aria-disabled={upload.pending || undefined}>
+              {/* 入力欄はラベルの中に置く。キーボードで選んだとき、ボタンの側に枠を出すため */}
+              <label className="btn btn-secondary" aria-disabled={upload.pending || undefined}>
                 <IconUpload size={18} />
                 {upload.pending ? '保存しています…' : photo ? '写真を変える' : '写真を選ぶ'}
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="visually-hidden"
+                  disabled={upload.pending}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void upload.run(f);
+                  }}
+                />
               </label>
-              <input
-                ref={fileRef}
-                id={fileId}
-                type="file"
-                accept="image/*"
-                className="visually-hidden"
-                disabled={upload.pending}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void upload.run(f);
-                }}
-              />
               {photo && (
                 <button type="button" className="link-btn quiet" onClick={() => setConfirmDelete(true)}>
                   写真を削除する

@@ -23,7 +23,7 @@ export type ProfileInput = z.infer<typeof profileInput>;
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export const photoInput = z.object({
-  contentType: z.enum(PHOTO_TYPES, { message: '写真は JPEG・PNG・WebP のどれかにしてください' }),
+  contentType: z.enum(PHOTO_TYPES, { message: '写真はJPEG・PNG・WebPのどれかにしてください' }),
   dataBase64: z.string().min(1, '写真を選んでください'),
 });
 

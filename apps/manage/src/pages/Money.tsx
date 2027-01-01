@@ -30,7 +30,7 @@ import {
   okToDiscard,
 } from '@hanamaru/ui';
 import { api, type Course, type Package, type StudentRow } from '../api.js';
-import { CashDialog, Flag, MonthSelect, None, UnpaidFlag } from '../parts.js';
+import { CashDialog, FILTER_FROM, Flag, MonthSelect, None, UnpaidFlag, personMatches } from '../parts.js';
 
 // 入金状況（PY-09）、現金の入金（PY-06）、CSV（PY-15）、単発の請求（PY-17）、料金（PY-01、PY-02、PY-14）
 
@@ -80,7 +80,10 @@ export function Payments() {
   const open = useLoad(() => api.get<UnpaidRow[]>('/payments/unpaid'), []);
   // 見ている月のほかに、未払いが残っている月（古い順）
   const others = [...new Set((open.data ?? []).map((u) => u.month))].filter((m) => m !== month).sort();
-  const { state, reload } = useLoad(() => api.get<PaymentRow[]>(`/payments?month=${month}${unpaid ? '&unpaid=1' : ''}`), [month, unpaid]);
+  // 単発の請求（教材費・発表会費など）の未払い。別の画面にあるので、ここからも気づけるようにする
+  const charges = useLoad(() => api.get<{ amount: number; total: number; paid: number }[]>('/charges'), []);
+  const due = (charges.data ?? []).reduce((a, c) => ({ n: a.n + c.total - c.paid, yen: a.yen + (c.total - c.paid) * c.amount }), { n: 0, yen: 0 });
+  const { state, reload, data } = useLoad(() => api.get<PaymentRow[]>(`/payments?month=${month}${unpaid ? '&unpaid=1' : ''}`), [month, unpaid]);
   // どの月の行を押したかを、行と一緒に持つ。確かめている間に月を切り替えても、別の月を入金済みにしない
   const [target, setTarget] = useState<(PaymentRow & { month: string }) | null>(null);
   const cash = useAction(async (p: PaymentRow & { month: string }) => {
@@ -94,6 +97,8 @@ export function Payments() {
       toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
     }
   });
+  // 同じ金額の未払いがほかにもあるときは、生徒を取り違えやすい
+  const same = target ? (data ?? []).filter((r) => r.status !== 'succeeded' && r.amount === target.amount && r.studentId !== target.studentId).map((r) => `${r.studentName}さん`) : [];
   const [from, setFrom] = useState(`${thisMonth}-01`);
   const [to, setTo] = useState(dateKey(new Date()));
   return (
@@ -112,6 +117,13 @@ export function Payments() {
                 {fmtMonth(m)} {open.data!.filter((u) => u.month === m).length}件
               </Link>
             ))}
+          </p>
+        )}
+        {due.n > 0 && (
+          <p className="other-months">
+            <Link to="/charges">
+              単発の請求の未払い {due.n}件・{fmtYen(due.yen)}
+            </Link>
           </p>
         )}
         <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
@@ -196,6 +208,7 @@ export function Payments() {
         what={target ? `${fmtMonth(target.month)}分の月謝` : ''}
         amount={target?.amount ?? null}
         effect="記録すると、回数が付き、生徒に確認のメールが届きます。カードの請求が残っていれば取り消します。"
+        note={same.length > 0 ? `同じ金額の未払いが、${same.slice(0, 3).join('、')}${same.length > 3 ? `、ほか${same.length - 3}人` : ''}にもあります。生徒を取り違えていないか確かめてください。` : undefined}
         pending={cash.pending}
         onCancel={() => setTarget(null)}
         onConfirm={() => target && void cash.run(target)}
@@ -239,7 +252,7 @@ export function Charges() {
                           {c.dueDate && <span className="unit">期限 {fmtDateKey(c.dueDate)}</span>}
                         </span>
                       </span>
-                      <span className="num strong">{fmtYen(c.amount)}</span>
+                      <span className="num">1人 <strong>{fmtYen(c.amount)}</strong>（税込）</span>
                       <IconChevronDown />
                     </button>
                     {open === c.id && <ChargeItems chargeId={c.id} title={c.title} onChanged={list.reload} />}
@@ -256,7 +269,7 @@ export function Charges() {
 
 function ChargeItems({ chargeId, title, onChanged }: { chargeId: string; title: string; onChanged: () => void }) {
   const toast = useToast();
-  const { state, reload } = useLoad(() => api.get<{ items: { id: string; studentName: string; amount: number; paid: boolean }[] }>(`/charges/${chargeId}`), [chargeId]);
+  const { state, reload } = useLoad(() => api.get<{ items: { id: string; studentId: string; studentName: string; amount: number; paid: boolean }[] }>(`/charges/${chargeId}`), [chargeId]);
   const [target, setTarget] = useState<{ id: string; studentName: string; amount: number } | null>(null);
   const pay = useAction(async (id: string) => {
     try {
@@ -275,7 +288,11 @@ function ChargeItems({ chargeId, title, onChanged }: { chargeId: string; title: 
         <ul className="list charge-items">
           {d.items.map((i) => (
             <li key={i.id} className="list-row">
-              <span className="list-row-main">{i.studentName}</span>
+              <span className="list-row-main">
+                <span className="list-title">
+                  <Link to={`/students/${i.studentId}`}>{i.studentName}</Link>
+                </span>
+              </span>
               {i.paid ? (
                 <span>入金済み</span>
               ) : (
@@ -302,6 +319,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState(addDaysKey(dateKey(new Date()), 14));
   const [ids, setIds] = useState<string[]>([]);
+  const [q, setQ] = useState('');
   const [confirming, setConfirming] = useState(false);
   const total = Number(amount) * ids.length;
   const dirty = !!(title || amount || ids.length);
@@ -331,7 +349,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
       <div className="stack">
       <div className="grid-form">
       <TextField label="請求の名前" hint="例: 発表会参加費" value={title} onChange={(e) => setTitle(e.target.value)} />
-      <TextField label="金額（税込）" unit="円" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+      <TextField label="1人あたりの金額（税込）" unit="円" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
       <div className="field-date">
         <TextField label="期限" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
       </div>
@@ -346,8 +364,13 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
                 {ids.length === list.length ? 'すべて外す' : 'すべて選ぶ'}
               </button>
             </div>
+            {list.length > FILTER_FROM && (
+              <div className="name-filter">
+                <TextField label="生徒を名前で絞り込む" hint="保護者の名前でも探せます" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+            )}
             <div className="check-grid">
-              {list.map((s) => (
+              {list.filter((s) => !q.trim() || personMatches(s, q)).map((s) => (
                 <Checkbox key={s.id} label={s.name} checked={ids.includes(s.id)} onChange={(e) => setIds(e.target.checked ? [...ids, s.id] : ids.filter((x) => x !== s.id))} />
               ))}
             </div>
@@ -417,7 +440,7 @@ export function Pricing() {
               {packages.length === 0 ? (
                 <None>入会セットはまだありません</None>
               ) : (
-                <table className="table rows-sm" aria-label="入会セット">
+                <table className="table rows-sm prices" aria-label="入会セット">
                   <thead>
                     <tr>
                       <th scope="col">名前</th>
@@ -444,7 +467,7 @@ export function Pricing() {
                             {p.name}
                             {!p.active && '（非表示）'}
                           </td>
-                          <td role="cell" data-label="回数" className="num">
+                          <td role="cell" data-m="hide" className="num">
                             {p.lessonCount}回
                           </td>
                           <td role="cell" data-label="入会金" className="num">
@@ -482,7 +505,7 @@ export function Pricing() {
               {courses.length === 0 ? (
                 <None>月額コースはまだありません</None>
               ) : (
-                <table className="table rows-sm" aria-label="月額コース">
+                <table className="table rows-sm prices" aria-label="月額コース">
                   <thead>
                     <tr>
                       <th scope="col">名前</th>
@@ -505,7 +528,7 @@ export function Pricing() {
                           <td role="cell" data-m="title">
                             {c.name}
                           </td>
-                          <td role="cell" data-label="月の回数" className="num">
+                          <td role="cell" data-m="hide" className="num">
                             {c.lessonsPerMonth}回
                           </td>
                           <td role="cell" data-m="end" className="num strong">

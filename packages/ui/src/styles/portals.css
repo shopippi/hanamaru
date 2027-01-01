@@ -43,6 +43,43 @@
 }
 
 /* ダッシュボード */
+/* 対応が必要なこと。行のどこを押しても、その画面が開く */
+.todo-rows > li {
+  padding: 0;
+}
+.todo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 48px;
+  padding: 10px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.todo-label {
+  display: flex;
+  flex: 1;
+  gap: var(--s2);
+  min-width: 0;
+}
+.todo-label > svg {
+  flex: none;
+  margin-top: 0.3em;
+}
+.todo-row > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.todo-row > strong {
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .todo-row:hover .todo-label > span {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: var(--field);
+  }
+}
 .dash-cols {
   display: grid;
   gap: var(--s6);
@@ -180,6 +217,24 @@
   .res-row > .res-actions > .link-btn:only-child {
     margin-block: -10px;
   }
+}
+/* 取り消した予約。なぜ空いたのかだけが分かればよいので、細く1行にする */
+.list > li.gone-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+  padding: 6px 0;
+  color: var(--text-muted);
+  font-size: var(--t-sm);
+}
+.gone-row .link-btn {
+  margin: -10px 0;
+}
+.day-note {
+  padding-top: 6px;
+  font-weight: 700;
 }
 .week-note {
   padding: var(--s2) 0;
@@ -328,6 +383,24 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* 値の下に置く操作（状態を変える、招待を送り直す） */
+.fact-actions {
+  gap: 0 var(--s4);
+}
+.fact-actions .link-btn {
+  margin: 0;
+}
+.fact-line {
+  padding: var(--s3) 0;
+}
+.charge-due {
+  border-bottom: 1px solid var(--rule);
+}
+.cancelled-by {
+  flex: 1 0 100%;
+  padding-left: var(--s4);
+  border-top: 1px solid var(--rule-soft);
+}
 @media (min-width: 760px) {
   .facts.wide dt {
     flex-basis: 15em;
@@ -434,7 +507,7 @@
 .save-bar.changed {
   position: sticky;
   z-index: 5;
-  bottom: calc(60px + env(safe-area-inset-bottom));
+  bottom: var(--tabbar-h, 58px);
   margin-inline: calc(-1 * var(--s4));
   padding-inline: var(--s4);
   border-top: 1px solid var(--ink);

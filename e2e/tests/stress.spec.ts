@@ -37,6 +37,9 @@ const student = async (p: Page) => {
   await p.getByRole('heading', { name: '回数' }).waitFor();
 };
 
+/** 選択欄の「山田 はな太郎（保護者 …）」 */
+const studentOption = async (p: Page) => (await p.getByLabel('生徒', { exact: true }).getByRole('option', { name: /^山田 はな太郎/ }).getAttribute('value'))!;
+
 const SCREENS: Screen[] = [
   ['生徒 ログイン', STUDENT, '/login', 'none'],
   ['生徒 再設定', STUDENT, '/reset-password', 'none'],
@@ -58,6 +61,7 @@ const SCREENS: Screen[] = [
   ['講師 記録', STAFF, '/', 'teacher', (p) => p.locator('a[href*="/record"]').first().click()],
   ['講師 空き時間', STAFF, '/availability', 'teacher', (p) => p.locator('.cal-day:enabled').nth(3).click()],
   ['講師 毎週の基本', STAFF, '/availability', 'teacher', click('button', /^毎週/)],
+  ['講師 毎週の基本を直す', STAFF, '/availability', 'teacher', async (p) => (await click('button', /^毎週/)(p), await click('button', '月曜日の時間を直す')(p))],
   ['講師 レビュー', STAFF, '/reviews', 'teacher'],
   ['講師 プロフィール', STAFF, '/profile', 'teacher'],
   ['管理 ホーム', MANAGE, '/', 'admin'],
@@ -67,14 +71,14 @@ const SCREENS: Screen[] = [
   ['管理 繰り返し予約', MANAGE, '/calendar', 'admin', click('button', '繰り返し予約')],
   ['管理 代理予約の確認', MANAGE, '/calendar', 'admin', async (p) => {
     await click('button', '代理予約')(p);
-    await p.getByLabel('生徒', { exact: true }).selectOption({ label: '山田 はな太郎' });
+    await p.getByLabel('生徒', { exact: true }).selectOption(await studentOption(p));
     await p.getByLabel('担当講師').selectOption({ index: 1 });
     await p.getByLabel('日付').fill('2027-01-26');
     await p.locator('.slot-buttons button').first().click();
   }],
   ['管理 繰り返し予約の確認', MANAGE, '/calendar', 'admin', async (p) => {
     await click('button', '繰り返し予約')(p);
-    await p.getByLabel('生徒', { exact: true }).selectOption({ label: '山田 はな太郎' });
+    await p.getByLabel('生徒', { exact: true }).selectOption(await studentOption(p));
     await p.getByLabel('担当講師').selectOption({ index: 1 });
     await p.getByLabel('レッスンの種類').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
     await p.getByLabel('最初の日').fill('2027-01-28');
@@ -87,10 +91,12 @@ const SCREENS: Screen[] = [
   ['管理 生徒の登録', MANAGE, '/students', 'admin', async (p) => (await click('button', '生徒を登録')(p), await click('button', /^登録して招待/)(p))],
   ['管理 CSV', MANAGE, '/students', 'admin', click('button', 'CSVで登録')],
   ['管理 生徒の詳細', MANAGE, '/students', 'admin', async (p) => (await student(p), await p.locator('summary').first().click())],
-  ['管理 基本情報の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '編集する')(p))],
+  ['管理 基本情報の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '基本情報を編集する')(p))],
   ['管理 回数の調整', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '回数を調整する')(p))],
-  ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await p.getByLabel('新しい状態').selectOption('suspended'), await click('button', '状態を変える')(p))],
-  ['管理 コース変更の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '編集する')(p), await p.getByLabel('月額コース').selectOption({ index: 1 }), await p.getByLabel('支払い方法').selectOption('cash'), await p.getByRole('button', { name: '保存する', exact: true }).click())],
+  ['管理 備考の編集', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '備考を編集する')(p))],
+  ['管理 ログインメールの変更', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', 'ログインメールを変える')(p))],
+  ['管理 休会の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '状態を変える')(p), await p.getByLabel('新しい状態').selectOption('suspended'))],
+  ['管理 コース変更の確認', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '基本情報を編集する')(p), await p.getByLabel('月額コース').selectOption({ index: 1 }), await p.getByLabel('支払い方法').selectOption('cash'), await p.getByRole('button', { name: '保存する', exact: true }).click())],
   ['管理 生徒の現金の記録', MANAGE, '/students', 'admin', async (p) => (await student(p), await click('button', '現金の入金を記録する')(p))],
   ['管理 承認待ち', MANAGE, '/students?pending=1', 'admin', (p) => p.locator('tbody a').first().click()],
   ['管理 入金', MANAGE, '/payments', 'admin', (p) => p.locator('summary').click()],

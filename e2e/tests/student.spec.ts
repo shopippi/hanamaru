@@ -60,7 +60,7 @@ test('PW-04 電波がないときは案内を出し、予約できない', async
   await context.setOffline(true);
   await expect(page.getByText('オフラインです。電波のある場所で開き直してください')).toBeVisible();
   await expect(page.locator('.slot').first()).toBeDisabled();
-  await expect(page.locator('.slot:enabled')).toHaveCount(0);
+  await expect(page.locator('.slot:not([aria-disabled="true"])')).toHaveCount(0);
   await context.setOffline(false);
 });
 

@@ -53,7 +53,7 @@ function Mfa({ setup, onDone }: { setup: boolean; onDone: () => void }) {
       <form className="stack-lg" onSubmit={submit} noValidate>
         {setup && !secret && (
           <div className="stack">
-            <p>管理画面では、パスワードに加えて認証アプリ（Google Authenticator など）の確認コードを使います。最初に認証アプリを登録してください。</p>
+            <p>管理画面では、パスワードに加えて認証アプリ（Google Authenticatorなど）の確認コードを使います。最初に認証アプリを登録してください。</p>
             {error && <Warning live title={error} />}
             <Button block onClick={() => void start()} pending={pending}>
               認証アプリを登録する

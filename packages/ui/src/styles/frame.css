@@ -49,6 +49,18 @@
   max-width: 100%;
   fill: currentColor;
 }
+/* 帯の教室名は、読める幅より縮めない。入らなくなる前に「講師」の札を引っ込める */
+.appbar .wordmark {
+  min-width: 132px;
+}
+.tight > .portal-tag {
+  display: none;
+}
+@media (max-width: 359px) {
+  .appbar .portal-tag {
+    display: none;
+  }
+}
 .brand .portal-tag {
   flex: none;
 }
@@ -99,7 +111,7 @@
 .appbar-student ~ .appbar-end {
   margin-left: 0;
 }
-.appbar-student > span {
+.appbar-name {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -322,6 +334,7 @@
 .shell-content {
   width: 100%;
   max-width: 1160px;
+  margin-inline: auto;
   padding: var(--s5) calc(var(--s4) + env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
 }
 @media (min-width: 900px) {

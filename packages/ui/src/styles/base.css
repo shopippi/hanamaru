@@ -70,7 +70,7 @@ html {
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   /* 上の帯に隠れない位置で止める（ページ内の移動・入力の誤りへの移動） */
-  scroll-padding: 72px 0 96px;
+  scroll-padding: 72px 0 calc(var(--tabbar-h, 58px) + 38px);
 }
 
 body {
@@ -89,7 +89,7 @@ body {
 /* 画面を移ったとき、ここから読み上げる（枠は出さない） */
 /* 保存の帯が付いてくるあいだは、その分も空ける */
 html:has(.save-bar.changed) {
-  scroll-padding-bottom: 200px;
+  scroll-padding-bottom: calc(var(--tabbar-h, 58px) + 142px);
 }
 #main:focus {
   outline: none;

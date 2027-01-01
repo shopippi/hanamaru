@@ -67,7 +67,10 @@ export interface ReservationRow {
   id: string;
   startsAt: string;
   endsAt: string;
-  status: 'pending' | 'confirmed';
+  status: 'pending' | 'confirmed' | 'cancelled';
+  /** 取り消した予約（?cancelled=1 で返る）の、取り消しの種類 */
+  cancelKind?: string | null;
+  phone?: string | null;
   attendance: 'scheduled' | 'attended' | 'no_show';
   teacherId: string;
   teacherName: string;

@@ -76,7 +76,7 @@
   line-height: 1.4;
   letter-spacing: -0.02em;
   word-break: keep-all;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
   font-variant-numeric: tabular-nums;
 }
 .cal-line.count {
@@ -84,8 +84,16 @@
   color: var(--accent);
   font-weight: 700;
 }
-.cal-full {
+.cal-full,
+.cal-line.mini {
   display: none;
+}
+/* 文字を大きくして時刻がマスに入らないときは、「空き」とだけ書く（useTight が測る） */
+.cal.tight .cal-line.time {
+  display: none;
+}
+.cal.tight .cal-line.mini {
+  display: block;
 }
 .cal-day.muted,
 .cal-day:disabled {
@@ -108,7 +116,7 @@
     background: var(--cell);
   }
 }
-@container cal (min-width: 600px) {
+@container cal (min-width: 660px) {
   .cal-full {
     display: inline;
   }
@@ -189,6 +197,35 @@
     padding: 11px 0 0;
   }
 }
+/* 読むだけの行。時間とレッスンを並べ、右に「直す」 */
+.rule-read {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.rule-read > ul {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rule-read li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s4);
+  padding: 9px 0;
+}
+.rule-read li > :first-child {
+  min-width: 7em;
+}
+.rule-read .link-btn {
+  flex: none;
+  justify-content: flex-end;
+  margin: 0;
+}
 .week-rules dd {
   min-width: 0;
   margin: 0;
@@ -209,18 +246,16 @@
 .window-row > .link-btn {
   margin: 0 0 0 auto;
 }
-/* スマホ: 時刻と「削除」で1段、種類で1段 */
-@media (max-width: 599px) {
+/* 置いた場所が狭いとき: 時刻で1段、種類と「削除する」で1段 */
+@container place (max-width: 34rem) {
   .rule-row > .time-pair,
-  .window-row > .time-pair {
-    flex: 1 1 11rem;
+  .window-row:has(.type) > .time-pair {
+    flex: 1 0 100%;
   }
-  /* 種類は1段を使い切り、名前が途中で切れないようにする */
   .window-row .type,
   .rule-row .type {
-    flex-basis: 100%;
+    flex: 1 1 9rem;
     max-width: none;
-    order: 1;
   }
   .rule-row > .checkbox,
   .window-row > .checkbox {
@@ -236,10 +271,17 @@
   max-width: 100%;
 }
 .time-pair .input {
-  flex: 1 1 6.4em;
-  width: 6.4em;
-  min-width: min(6.4em, 100%);
+  flex: 1 1 5em;
+  width: 5em;
+  min-width: min(5em, 100%);
   padding: 0 10px;
+}
+.time-to {
+  flex: 1 1 6.2em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 .window-row .type,
 .rule-row .type {

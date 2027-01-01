@@ -1,4 +1,5 @@
 import {
+  Component,
   createContext,
   useCallback,
   useContext,
@@ -7,6 +8,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ErrorInfo,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -28,7 +30,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   block?: boolean;
   /**
    * 処理中は押せなくし、処理中の表示を出す（UI-13）。サーバーに送る操作のボタンには必ず渡す。
-   * 渡したボタンは、電波がないあいだ押せなくなる（PW-04）
+   * 渡したボタンは、電波がないあいだは送らず、オフラインであることを知らせる（PW-04）
    */
   pending?: boolean;
   pendingLabel?: string;
@@ -37,10 +39,12 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 export function Button({ variant = 'primary', block, pending, pendingLabel = '処理中…', className, children, disabled, type = 'button', onClick, ...rest }: ButtonProps) {
   const online = useOnline();
   const offline = pending !== undefined && !online;
+  const toast = useToast();
+  const held = pending || offline;
   const cls = ['btn', `btn-${variant}`, block ? 'btn-block' : '', className ?? ''].join(' ').trim();
   return (
-    // 処理中は disabled にしない。キーボードの位置が外れて、どこにいたか分からなくなるため
-    <button type={pending ? 'button' : type} className={cls} disabled={(disabled && !pending) || offline} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={pending ? undefined : onClick} {...rest} aria-label={pending ? undefined : rest['aria-label']}>
+    // 処理中・オフラインは disabled にしない。キーボードの位置が外れて、どこにいたか分からなくなるため
+    <button type={held ? 'button' : type} className={cls} disabled={disabled && !held} aria-disabled={held || undefined} aria-busy={pending || undefined} onClick={pending ? undefined : offline ? () => toast(OFFLINE_RETRY, 'error') : onClick} {...rest} aria-label={pending ? undefined : rest['aria-label']}>
       {pending ? (
         <>
           <span className="spinner" aria-hidden="true" />
@@ -81,12 +85,7 @@ function Shell({ id, label, hint, error, optional, unit, children }: FieldShell 
       ) : (
         children
       )}
-      {error && (
-        <span className="field-error" id={`${id}-error`}>
-          <IconAlert size={18} />
-          {error}
-        </span>
-      )}
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
       {hint && (
         <span className="field-hint" id={`${id}-hint`}>
           {hint}
@@ -95,6 +94,14 @@ function Shell({ id, label, hint, error, optional, unit, children }: FieldShell 
     </div>
   );
 }
+
+/** 誤りの理由。欄の下に出す（UI-16） */
+export const FieldError = ({ id, children }: { id: string; children: ReactNode }) => (
+  <span className="field-error" id={id}>
+    <IconAlert size={18} />
+    {children}
+  </span>
+);
 
 const described = (id: string, hint?: ReactNode, error?: string) =>
   [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined;
@@ -306,6 +313,40 @@ export function Warning({ title, children, icon, live }: { title: string; childr
   );
 }
 
+/** 画面の組み立てに失敗したとき、真っ白にせず、読み直しと戻り先を出す。resetKey（画面の場所）が変わったら、もう一度出してみる */
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
+    console.error(error, info.componentStack);
+  }
+  override componentDidUpdate(prev: { resetKey?: string }) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false });
+  }
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="stack crashed" role="alert">
+        <h1>画面を表示できませんでした</h1>
+        <p>もう一度読み込んでも出ないときは、時間をおいてお試しください。</p>
+        <div className="row">
+          <Button onClick={() => location.reload()}>もう一度読み込む</Button>
+          <a className="btn btn-secondary" href="/">
+            ホームへ戻る
+          </a>
+        </div>
+      </div>
+    );
+  }
+}
+
+/** 画面ごとの受け皿。ほかの画面へ移れば、失敗した画面の表示は残らない */
+export function PageBoundary({ children }: { children: ReactNode }) {
+  return <ErrorBoundary resetKey={useLocation().pathname}>{children}</ErrorBoundary>;
+}
+
 // --- トースト（UI-14） --------------------------------------------------------
 
 type Toast = { id: number; message: string };
@@ -406,6 +447,7 @@ export function ConfirmDialog({
   /** 読むだけの窓なら、開いたときに中身も読み上げる。入力欄があるときは、欄の順に読んでもらう */
   const [readAll, setReadAll] = useState(false);
   const { failures, clear, setCovered } = useContext(FailureContext);
+  const online = useOnline();
   // 開いているあいだの失敗は、この窓の中に出す。開いたとき・閉じたときに、前の失敗は消す
   useEffect(() => {
     if (!open) return;
@@ -456,9 +498,15 @@ export function ConfirmDialog({
                 {f.message}
               </p>
             ))}
+          {open && !online && failures.length === 0 && (
+            <p>
+              <IconWifiOff size={18} />
+              {OFFLINE_RETRY}
+            </p>
+          )}
         </div>
         <div className="dialog-actions">
-          <Button variant="quiet" onClick={close} disabled={pending}>
+          <Button variant="secondary" onClick={close} disabled={pending}>
             {cancelLabel}
           </Button>
           <Button onClick={onConfirm} pending={!!pending} disabled={confirmDisabled}>
@@ -492,7 +540,14 @@ export function SaveBar({ changed, pending, disabled, onSave, onReset }: { chang
 /** 帯のログアウト。押し間違えても、確かめてからログアウトする */
 export function LogoutButton({ onLogout }: { onLogout: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
-  const logout = useAction(onLogout);
+  const toast = useToast();
+  const logout = useAction(async () => {
+    try {
+      await onLogout();
+    } catch {
+      toast(LOGOUT_FAILED, 'error');
+    }
+  });
   return (
     <>
       <button type="button" className="appbar-end appbar-logout" onClick={() => setAsking(true)}>
@@ -512,15 +567,23 @@ export function LogoutButton({ onLogout }: { onLogout: () => Promise<void> }) {
   );
 }
 
+export const LOGOUT_FAILED = 'ログアウトできませんでした。電波のある場所で、もう一度お試しください';
+
 // --- オフライン（PW-04） ---------------------------------------------------------
 
+const OFFLINE_RETRY = 'オフラインです。電波のある場所で、もう一度押してください';
+
+/** 電波が切れたときに読み上げられるよう、入れ物はいつも置いておく */
 export function OfflineBanner() {
   const online = useOnline();
-  if (online) return null;
   return (
-    <Warning title={OFFLINE_MESSAGE} icon={<IconWifiOff />}>
-      予約や保存は、電波のある場所で行ってください。
-    </Warning>
+    <div className="offline" role="status">
+      {!online && (
+        <Warning title={OFFLINE_MESSAGE} icon={<IconWifiOff />}>
+          予約や保存は、電波のある場所で行ってください。
+        </Warning>
+      )}
+    </div>
   );
 }
 
@@ -690,17 +753,22 @@ export function Segmented<T extends string>({
   );
 }
 
-/** 前後に送る見出し（週・月）。どの画面でも同じ形で、左右の矢印と真ん中の名前 */
-export function Stepper({ label, prev, next, onPrev, onNext, canPrev = true, canNext = true, as: As = 'h2' }: { label: ReactNode; prev: string; next: string; onPrev: () => void; onNext: () => void; canPrev?: boolean; canNext?: boolean; as?: 'h2' | 'h3' | 'p' }) {
+/**
+ * 前後に送る見出し（週・月）。どの画面でも同じ形で、スマホでは左右の矢印と真ん中の名前、幅があれば名前のすぐ右に矢印。
+ * words: 矢印に「前の週」「次の週」の文字も出す
+ */
+export function Stepper({ words, label, prev, next, onPrev, onNext, canPrev = true, canNext = true, as: As = 'h2' }: { words?: boolean; label: ReactNode; prev: string; next: string; onPrev: () => void; onNext: () => void; canPrev?: boolean; canNext?: boolean; as?: 'h2' | 'h3' | 'p' }) {
   return (
-    <div className="week-nav">
-      <button type="button" className="btn btn-icon" aria-label={prev} disabled={!canPrev} onClick={onPrev}>
+    <div className={words ? 'week-nav words' : 'week-nav'}>
+      <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : prev} disabled={!canPrev} onClick={onPrev}>
         <IconChevronLeft />
+        {words && prev}
       </button>
       <As className="week-nav-label" aria-live="polite">
         {label}
       </As>
-      <button type="button" className="btn btn-icon" aria-label={next} disabled={!canNext} onClick={onNext}>
+      <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : next} disabled={!canNext} onClick={onNext}>
+        {words && next}
         <IconChevronRight />
       </button>
     </div>

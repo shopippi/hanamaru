@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -53,6 +53,13 @@ export function Trials() {
   const [booking, setBooking] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<TrialRequest | null>(null);
   const [chosen, setChosen] = useState('');
+  // 予約の画面から来たときは、その申し込みまで送る（/trials#t-…）。1度だけ
+  const jumped = useRef(false);
+  const jump = (el: HTMLElement | null) => {
+    if (!el || jumped.current || location.hash !== `#${el.id}`) return;
+    jumped.current = true;
+    el.scrollIntoView({ block: 'start' });
+  };
   const act = useAction(async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -79,7 +86,7 @@ export function Trials() {
           ) : (
             <ul className="list ruled">
               {list.map((t) => (
-                <li key={t.id} className="trial">
+                <li key={t.id} id={`t-${t.id}`} ref={jump} className="trial">
                   <div className="spread">
                     <h2>{t.name}</h2>
                     <span>{t.status === 'new' ? <Flag>日時未定</Flag> : TRIAL_STATUS[t.status]}</span>
@@ -207,6 +214,49 @@ export function Trials() {
   );
 }
 
+/** 休講で取り消した予約と電話番号。あとから見直して、電話で伝えられるようにする */
+function CancelledBy({ closure }: { closure: { date: string } }) {
+  const [open, setOpen] = useState(false);
+  const { state, reload } = useLoad(
+    () => (open ? api.get<ReservationRow[]>(`/reservations?from=${closure.date}&to=${closure.date}&cancelled=1`).then((rs) => rs.filter((r) => r.cancelKind === 'school')) : Promise.resolve([] as ReservationRow[])),
+    [open, closure.date],
+  );
+  return (
+    <>
+      <button type="button" className="link-btn quiet" aria-expanded={open} aria-label={`${fmtDateKey(closure.date)}に取り消した予約を見る`} onClick={() => setOpen(!open)}>
+        {open ? '閉じる' : '取り消した予約'}
+      </button>
+      {open && (
+        <div className="cancelled-by">
+          <Loadable state={state} reload={reload} skeleton={<Skeleton lines={2} />}>
+            {(rs) =>
+              rs.length === 0 ? (
+                <p className="muted">この日に休講で取り消した予約はありません。</p>
+              ) : (
+                <ul className="list">
+                  {rs.map((r) => (
+                    <li key={r.id} className="list-row">
+                      <span className="time-cell num">{fmtTimeRange(r.startsAt, r.endsAt)}</span>
+                      <span className="list-row-main">{whoOf(r)}</span>
+                      {r.phone ? (
+                        <a className="nowrap" href={`tel:${r.phone}`}>
+                          {r.phone}
+                        </a>
+                      ) : (
+                        <span className="muted">電話の登録なし</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </Loadable>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function Closures() {
   const toast = useToast();
   const { state, reload } = useLoad(() => api.get<{ id: string; date: string; startTime: string | null; endTime: string | null; reason: string }[]>('/closures'), []);
@@ -319,6 +369,7 @@ export function Closures() {
                         </span>
                         {c.reason && <span className="list-meta">{c.reason}</span>}
                       </span>
+                      <CancelledBy closure={c} />
                       <button type="button" className="link-btn quiet" aria-label={`${fmtDateKey(c.date)}の休講を取り消す`} onClick={() => setTarget(c)}>
                         休講を取り消す
                       </button>

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Button, CalendarSkeleton, ConfirmDialog, Loadable, Panel, RowsSkeleton, SaveBar, Segmented, Warning, useToast } from './components.js';
 import { IconPlus } from './icons.js';
 import { fmtDateKey, fmtDateTime, monthKey, WEEKDAY_LABELS } from './format.js';
-import { focusNextRow, okToDiscard, useAction, useLoad, useUnsaved } from './hooks.js';
-import { CalLine, compactRange, hourRange, mergeRanges, MonthCalendar } from './month-calendar.js';
+import { focusNextRow, focusSoon, okToDiscard, useAction, useLoad, useUnsaved } from './hooks.js';
+import { CalLine, CalTimes, mergeRanges, MonthCalendar } from './month-calendar.js';
 
 // 講師の空き時間の設定（AV-01〜03、AV-07）。講師の画面と管理画面で同じ部品を使う（UI-06）。
 // 「カレンダー」で日ごとに決め、「毎週の基本」で毎週同じ時間を決める。日ごとに決めた日は毎週の基本を使わない
@@ -130,7 +130,10 @@ function WeeklyEditor({
   const [rules, setRules] = useState<AvRule[] | null>(null);
   useUnsaved(rules !== null);
   const [pendingChange, setPendingChange] = useState<{ change: AvChange; affected: AvResult['affected'] } | null>(null);
+  /** 入力の欄を開いている曜日。ふだんは読むだけにして、直す曜日だけを開く */
+  const [editing, setEditing] = useState<number[]>([]);
   const types = lessonTypes.filter((t) => t.active);
+  const reset = () => (setRules(null), setEditing([]));
 
   const submit = useAction(async (change: AvChange, confirm: boolean) => {
     try {
@@ -142,7 +145,7 @@ function WeeklyEditor({
       }
       setPendingChange(null);
       toast(res.affected.length ? `変更しました。${res.affected.length}件の予約を、講師の都合で取り消しました` : '変更しました');
-      setRules(null);
+      reset();
       reload();
     } catch (e) {
       toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
@@ -159,8 +162,8 @@ function WeeklyEditor({
             <Panel title="毎週の基本の空き時間" flush>
               <dl className="week-rules">
                 {/* 月曜日から並べる */}
-                {[1, 2, 3, 4, 5, 6, 0].map((wd) => (
-                  <div key={wd}>
+                {[1, 2, 3, 4, 5, 6, 0].map((wd) => editing.includes(wd) || !current.some((r) => r.weekday === wd) ? (
+                  <div key={wd} data-wd={wd}>
                     <dt>{WEEKDAY_LABELS[wd]}曜日</dt>
                     <dd>
                       {current.map((r, i) => {
@@ -170,8 +173,10 @@ function WeeklyEditor({
                           <div key={i} className="rule-row">
                             <span className="time-pair">
                               <input aria-label={`${at}の開始`} type="time" step={900} className="input" value={r.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
-                              <span>〜</span>
-                              <input aria-label={`${at}の終了`} type="time" step={900} className="input" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+                              <span className="time-to">
+                                〜
+                                <input aria-label={`${at}の終了`} type="time" step={900} className="input" value={r.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+                              </span>
                             </span>
                             <select aria-label={`${at}のレッスンの種類`} className="select type" value={r.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
                               {types.map((t) => (
@@ -203,6 +208,7 @@ function WeeklyEditor({
                           onClick={() => {
                             // 同じ曜日の続きの時間か、ほかの曜日と同じ時間を、はじめの値にする
                             const last = current.filter((r) => r.weekday === wd).at(-1) ?? current.at(-1);
+                            setEditing([...editing, wd]);
                             setRules([...current, { weekday: wd, startTime: last?.startTime ?? '15:00', endTime: last?.endTime ?? '18:00', lessonTypeId: last?.lessonTypeId ?? types[0]?.id ?? '', roomId: null, forTrial: false }]);
                           }}
                         >
@@ -212,11 +218,40 @@ function WeeklyEditor({
                       </div>
                     </dd>
                   </div>
+                ) : (
+                  <div key={wd} data-wd={wd}>
+                    <dt>{WEEKDAY_LABELS[wd]}曜日</dt>
+                    <dd className="rule-read">
+                      <ul>
+                        {current
+                          .filter((r) => r.weekday === wd)
+                          .map((r, i) => (
+                            <li key={i}>
+                              <strong className="num">
+                                {r.startTime}〜{r.endTime}
+                              </strong>
+                              <span>
+                                {typeOption(lessonTypes.find((t) => t.id === r.lessonTypeId)?.name ?? '')}
+                                {r.forTrial && '（体験専用）'}
+                              </span>
+                            </li>
+                          ))}
+                      </ul>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        aria-label={`${WEEKDAY_LABELS[wd]}曜日の時間を直す`}
+                        onClick={() => (setEditing([...editing, wd]), focusSoon(() => document.querySelector<HTMLElement>(`[data-wd="${wd}"] input`)))}
+                      >
+                        直す
+                      </button>
+                    </dd>
+                  </div>
                 ))}
               </dl>
             </Panel>
             <p className="small muted">カレンダーで日ごとに決めた日は、そちらの時間を使います。</p>
-            <SaveBar changed={rules !== null} pending={submit.pending} onSave={() => void submit.run({ rules: current }, false)} onReset={() => setRules(null)} />
+            <SaveBar changed={rules !== null} pending={submit.pending} onSave={() => void submit.run({ rules: current }, false)} onReset={reset} />
             <ConfirmDialog
               open={!!pendingChange}
               title="予約が入っている時間帯があります"
@@ -268,8 +303,10 @@ function DayWindowRows({
         <div key={i} className="window-row">
           <span className="time-pair">
             <input aria-label={`時間帯${i + 1}の開始`} type="time" step={900} className="input" value={w.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
-            <span>〜</span>
-            <input aria-label={`時間帯${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+            <span className="time-to">
+              〜
+              <input aria-label={`時間帯${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+            </span>
           </span>
           <select aria-label={`時間帯${i + 1}のレッスンの種類`} className="select type" value={w.lessonTypeId} onChange={(e) => update(i, { lessonTypeId: e.target.value })}>
             {types.map((t) => (
@@ -398,12 +435,7 @@ function CalendarEditor({
                       {closed && free.length === 0 ? null : free.length === 0 ? (
                         <CalLine full="空きなし" short="なし" />
                       ) : (
-                        <>
-                          {spans.slice(0, 2).map((s) => (
-                            <CalLine key={s.startTime} full={compactRange(s.startTime, s.endTime)} short={hourRange(s.startTime, s.endTime)} />
-                          ))}
-                          {spans.length > 2 && <CalLine full={`ほか${spans.length - 2}つ`} short={`＋${spans.length - 2}`} />}
-                        </>
+                        <CalTimes spans={spans} mini="空き" />
                       )}
                       {x.overridden && <CalLine full="この日だけ" />}
                       {x.reservations > 0 && <CalLine count full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
@@ -411,13 +443,9 @@ function CalendarEditor({
                   );
                 }}
               />
-              {/* この月に出ている略し方だけを説明する */}
+              {/* 略して書いているスマホでだけ、読み方を説明する */}
               <p className="cal-legend">
-                {cal.days.some((x) => x.windows.length > 0) && <span>
-                    <span className="cal-short">15〜20: 15時から20時まで空き</span>
-                    <span className="cal-full">時刻: 空き時間</span>
-                  </span>}
-                {cal.days.some((x) => mergeRanges(x.windows).length > 2) && <span className="cal-short">＋: ほかにも時間帯があります</span>}
+                {cal.days.some((x) => x.windows.length > 0) && <span className="cal-short">数字: 空いている時間（時）</span>}
                 {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">件: 予約の数</span>}
               </p>
             </div>

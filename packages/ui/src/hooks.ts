@@ -205,6 +205,19 @@ export function usePageEffects(pathname: string, site: string): void {
       em.remove();
     };
   }, []);
+  // 下のタブの高さ（文字を大きくすると変わる）を CSS に渡す。知らせと保存の帯を、その上に置く
+  useEffect(() => {
+    const bar = document.querySelector('.tabbar');
+    if (!bar) return;
+    const update = () => document.documentElement.style.setProperty('--tabbar-h', `${getComputedStyle(bar).position === 'fixed' ? Math.ceil(bar.getBoundingClientRect().height) : 0}px`);
+    const watch = new ResizeObserver(update);
+    watch.observe(bar);
+    window.addEventListener('resize', update);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [pathname]);
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -213,6 +226,57 @@ export function usePageEffects(pathname: string, site: string): void {
     window.scrollTo(0, 0);
     document.getElementById('main')?.focus({ preventScroll: true });
   }, [pathname]);
+}
+
+/**
+ * 中身が枠に入りきらないときだけ、枠に tight の印を付ける。文字だけを大きくするアプリ内ブラウザでは、
+ * 幅や rem では分からないので、実際の大きさで決める。select: はみ出していないかを見るもの
+ */
+export function useTight<T extends HTMLElement>(select: string) {
+  const ref = useRef<T>(null);
+  const check = useRef(() => {
+    const box = ref.current;
+    if (!box) return;
+    box.classList.remove('tight');
+    const over = [...box.querySelectorAll<HTMLElement>(select)].some((e) => e.offsetParent && e.parentElement && e.getBoundingClientRect().right > e.parentElement.getBoundingClientRect().right + 1);
+    box.classList.toggle('tight', over);
+  });
+  useEffect(() => check.current());
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const watch = new ResizeObserver(() => check.current());
+    watch.observe(box);
+    for (const e of box.querySelectorAll(select)) watch.observe(e);
+    return () => watch.disconnect();
+  }, [select]);
+  return ref;
+}
+
+/** 枠の中を横に送れるとき、左右のどちらに続きがあるか */
+export function useSideScroll<T extends HTMLElement>(deps: unknown[]) {
+  const ref = useRef<T>(null);
+  const [side, setSide] = useState({ left: false, right: false });
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const update = () => {
+      const left = box.scrollLeft > 4;
+      const right = box.scrollWidth - box.scrollLeft - box.clientWidth > 4;
+      setSide((s) => (s.left === left && s.right === right ? s : { left, right }));
+    };
+    update();
+    const watch = new ResizeObserver(update);
+    watch.observe(box);
+    if (box.firstElementChild) watch.observe(box.firstElementChild);
+    box.addEventListener('scroll', update, { passive: true });
+    return () => {
+      watch.disconnect();
+      box.removeEventListener('scroll', update);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return { ref, ...side };
 }
 
 const LEAVE_MESSAGE = '保存していない内容があります。このまま移ると消えます。移りますか';

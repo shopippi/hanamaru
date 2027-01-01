@@ -32,6 +32,19 @@
   padding-left: 1.2em;
 }
 
+/* 電波の知らせの入れ物。何もないあいだは、場所も余白もとらない */
+.stack-lg > .offline:empty + * {
+  margin-top: 0;
+}
+.crashed {
+  max-width: 720px;
+}
+main.crashed,
+body > #root > .crashed {
+  margin: 0 auto;
+  padding: var(--s6) var(--s4);
+}
+
 /* --- スケルトン（UI-07〜09） ---------------------------------------------------- */
 
 .skeleton {
@@ -75,7 +88,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(74px + env(safe-area-inset-bottom));
+  bottom: calc(var(--tabbar-h, 58px) + 16px);
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -186,12 +199,8 @@ dialog.dialog[open] {
   padding: var(--s4) var(--s5) var(--s4);
 }
 .dialog-actions .btn {
-  flex: 1 1 auto;
-}
-.dialog-actions .btn-primary {
-  flex: 3 1 9em;
+  flex: 1 1 9em;
   min-height: 48px;
-  font-size: var(--t-md);
 }
 .dialog-failure {
   flex: none;
@@ -243,9 +252,7 @@ dialog.dialog[open] {
   }
   .dialog-actions .btn {
     flex: 0 1 auto;
-  }
-  .dialog-actions .btn-primary {
-    min-width: 9em;
+    min-width: 10em;
   }
 }
 @media (max-height: 420px) {

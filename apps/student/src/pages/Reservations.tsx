@@ -51,7 +51,7 @@ function Limits({ r }: { r: Reservation }) {
       <p>
         {r.canChange ? (
           <>
-            日時の変更は<span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span>
+            日時の変更　<span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span>
           </>
         ) : (
           '日時の変更は締め切りました'
@@ -61,7 +61,7 @@ function Limits({ r }: { r: Reservation }) {
       <p>
         {refundable ? (
           <>
-            <span className="nowrap">{fmtDateTime(r.cancelDeadline)}</span>を過ぎてキャンセルすると、回数は戻りません
+            回数が戻るキャンセル　<span className="nowrap">{fmtDateTime(r.cancelDeadline)}まで</span>
           </>
         ) : (
           '締切を過ぎたため、キャンセルしても回数は戻りません'
@@ -127,7 +127,7 @@ export function Reservations() {
   // 予約の画面から来たときは、いま入れた（変えた）予約に印を付ける。読み込み直したら消す
   const location = useLocation();
   const navigate = useNavigate();
-  const [justBooked] = useState(() => (location.state as { booked?: string } | null)?.booked);
+  const [{ booked: justBooked, changed }] = useState(() => (location.state ?? {}) as { booked?: string; changed?: boolean });
   useEffect(() => {
     if (justBooked) void navigate({ search: location.search }, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,7 +206,7 @@ export function Reservations() {
                         <p className="reservation-time num">
                           {fmtTimeRange(r.startsAt, r.endsAt)} {r.mark === 'pending' && <span className="badge-strong">仮予約</span>}
                           {r.mark === 'now' && <span className="badge-strong">レッスン中</span>}
-                          {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">予約しました</span>}
+                          {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">{changed ? '変更しました' : '予約しました'}</span>}
                         </p>
                         <p className="list-meta">
                           {r.teacherName}・{r.lessonTypeName}
@@ -221,8 +221,8 @@ export function Reservations() {
                             <button
                               type="button"
                               className="link-btn quiet"
-                              disabled={!online || openCancel.pending}
-                              onClick={() => void openCancel.run(r.id)}
+                              aria-disabled={!online || openCancel.pending || undefined}
+                              onClick={() => online && void openCancel.run(r.id)}
                               aria-label={`${fmtDate(r.startsAt)}の予約をキャンセルする`}
                             >
                               キャンセルする
@@ -243,9 +243,9 @@ export function Reservations() {
       <ConfirmDialog
         open={!!preview}
         title="この予約をキャンセルしますか"
-        confirmLabel="キャンセルする"
+        confirmLabel="予約をキャンセルする"
+        cancelLabel="キャンセルしない"
         pending={cancel.pending}
-        confirmDisabled={!online}
         onCancel={() => setPreview(null)}
         onConfirm={() => preview && void cancel.run(preview.reservationId)}
       >
@@ -267,20 +267,27 @@ export function Reservations() {
               )}
               <div>
                 <dt>日時</dt>
-                <dd className="num">{fmtDateTime(preview.startsAt)}</dd>
+                <dd className="num">
+                  <span className="nowrap">{fmtDate(preview.startsAt)}</span>
+                  <span className="nowrap">{target ? fmtTimeRange(target.startsAt, target.endsAt) : fmtTime(preview.startsAt)}</span>
+                </dd>
               </div>
-              {target && (
-                <div>
-                  <dt>レッスン</dt>
-                  <dd className="regular">
-                    {target.teacherName}・{target.lessonTypeName}
-                  </dd>
-                </div>
-              )}
               <div>
                 <dt>{fmtMonthShort(monthKey(preview.startsAt))}の残り</dt>
                 <dd className="num">{preview.refund ? (left === undefined ? '1回戻ります' : `${left}回 → ${left + 1}回`) : left === undefined ? '戻りません' : `${left}回のまま`}</dd>
               </div>
+              {target && (
+                <>
+                  <div>
+                    <dt>講師</dt>
+                    <dd className="regular">{target.teacherName}</dd>
+                  </div>
+                  <div>
+                    <dt>レッスン</dt>
+                    <dd className="regular">{target.lessonTypeName}</dd>
+                  </div>
+                </>
+              )}
             </dl>
             <p>キャンセルすると、元に戻せません。</p>
           </div>

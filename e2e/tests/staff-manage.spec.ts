@@ -22,6 +22,9 @@ test('AV-01 講師の空き時間の画面', async ({ page }) => {
   await expect(page.locator('.cal-title')).toBeVisible();
   await page.getByRole('button', { name: '毎週の基本' }).click();
   await expect(page.getByRole('heading', { name: '毎週の基本の空き時間' })).toBeVisible();
+  // ふだんは読むだけ。直したい曜日だけを開く
+  await expect(page.getByLabel(/の開始$/)).toHaveCount(0);
+  await page.getByRole('button', { name: '月曜日の時間を直す' }).click();
   await expect(page.getByRole('button', { name: '保存する' })).toBeDisabled();
 });
 
@@ -69,7 +72,7 @@ test('OP-06 / OP-08 届けられなかった通知を、システムの状態の
   await expect(page.getByRole('heading', { name: 'システムの状態', level: 1 })).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: email });
   await expect(row).toContainText('自動で送り直します');
-  await row.getByRole('button', { name: '再送する' }).click();
+  await row.getByRole('button', { name: '送り直す' }).click();
   await expect(page.getByText('メールを送り直しました')).toBeVisible();
   await expect(row).toHaveCount(0);
   expect((await mails()).some((m) => m.to === email && m.subject.includes('体験レッスンのお申し込み'))).toBe(true);
@@ -128,5 +131,5 @@ test('PY-06 / RS-07 生徒の詳細から、現金の入金の記録と代理予
   await page.getByRole('dialog').getByRole('button', { name: '戻る' }).click();
   // 生徒を選び直さずに予約できる
   await page.getByRole('link', { name: '代理予約する' }).click();
-  await expect(page.getByLabel('生徒', { exact: true }).locator('option:checked')).toHaveText('山田 はな太郎');
+  await expect(page.getByLabel('生徒', { exact: true }).locator('option:checked')).toHaveText(/^山田 はな太郎/);
 });

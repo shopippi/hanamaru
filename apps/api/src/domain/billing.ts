@@ -320,7 +320,7 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     // 設定で止めている支払い方法は出さない（PY-04）
     methods: (
       [
-        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple Pay・Google Pay も使えます', recommended: true },
+        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple Pay・Google Payも使えます', recommended: true },
         { method: 'konbini', label: 'コンビニ払い', note: '毎月1日に、お支払い用のリンクをメールでお送りします', recommended: false },
         { method: 'paypay', label: 'PayPay', note: '毎月1日に、お支払い用のリンクをメールでお送りします', recommended: false },
       ] as const
@@ -435,7 +435,7 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
       .from(payments)
       .where(and(eq(payments.studentId, student.id), eq(payments.kind, 'enrollment'), eq(payments.status, 'succeeded'), sql`${payments.id} <> ${payment.id}`));
     if (other) {
-      return doublePaymentNotices(db, payment, '【要確認】入会の支払いが二重にありました', `入会セットの支払い（Stripe の決済画面 ${payment.stripeCheckoutSessionId ?? ''}）`);
+      return doublePaymentNotices(db, payment, '【要確認】入会の支払いが二重にありました', `入会セットの支払い（Stripeの決済画面 ${payment.stripeCheckoutSessionId ?? ''}）`);
     }
     const [pkg] = payment.enrollmentPackageId
       ? await db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, payment.enrollmentPackageId))
@@ -562,7 +562,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           if (p.method !== 'cash' && p.stripeCheckoutSessionId === ev.sessionId) return { status: 'processed' as const, notices: [] };
           return {
             status: 'processed' as const,
-            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月に、もう一度お支払いがありました', `決済画面での支払い（Stripe の決済画面 ${ev.sessionId}）`),
+            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月に、もう一度お支払いがありました', `決済画面での支払い（Stripeの決済画面 ${ev.sessionId}）`),
           };
         }
         // どの画面で払われたかを残す（あとで別の画面からも払われたら、二重の入金と分かるように）
@@ -587,7 +587,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           if (found.sameInvoice && p.method !== 'cash') return { status: 'processed' as const, notices: [] };
           return {
             status: 'processed' as const,
-            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月にカードの課金がありました', `カードの自動課金（Stripe の請求 ${ev.invoiceId}）`),
+            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月にカードの課金がありました', `カードの自動課金（Stripeの請求 ${ev.invoiceId}）`),
           };
         }
         await tx.update(payments).set({ status: 'succeeded', paidAt: ctx.now(), failureReason: null }).where(eq(payments.id, p.id));
@@ -670,7 +670,7 @@ async function doublePaymentNotices(db: Db, p: Payment, subject: string, source:
     subject,
     body:
       `${student.name} さんの${what}は${p.kind === 'enrollment' ? 'すでに' : `${how}で`}入金済みですが、${source}もありました。\n` +
-      `二重のお支払いになっているため、Stripe の管理画面から返金してください。回数は二重には付けていません。` +
+      `二重のお支払いになっているため、Stripeの管理画面から返金してください。回数は二重には付けていません。` +
       SIGNATURE,
   };
   return (await adminRecipients(db)).map((to) => ({ type: 'payment_succeeded' as const, to, message }));
@@ -682,8 +682,8 @@ async function leftStudentChargedNotices(db: Db, student: Student, p: Payment, i
   const message: Message = {
     subject: `【要確認】${label}中の生徒にカードの課金がありました`,
     body:
-      `${student.name} さんは${label}中ですが、${monthLabel(p.month!)}分のカードの自動課金（Stripe の請求 ${invoiceId}、${yen(p.amount)}）がありました。\n` +
-      `返金が必要か確かめ、必要なら Stripe の管理画面から返金してください。` +
+      `${student.name} さんは${label}中ですが、${monthLabel(p.month!)}分のカードの自動課金（Stripeの請求 ${invoiceId}、${yen(p.amount)}）がありました。\n` +
+      `返金が必要か確かめ、必要ならStripeの管理画面から返金してください。` +
       SIGNATURE,
   };
   return (await adminRecipients(db)).map((to) => ({ type: 'payment_succeeded' as const, to, message }));
@@ -749,7 +749,7 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
         subject: '【要確認】カードの請求を取り消せませんでした',
         body:
           `${s.name} さんの${monthLabel(input.month)}分を現金で入金済みにしましたが、カードの請求（${result.invoiceId}）を取り消せませんでした。\n` +
-          `Stripe の管理画面で請求を取り消してください（${e instanceof Error ? e.message : String(e)}）。` +
+          `Stripeの管理画面で請求を取り消してください（${e instanceof Error ? e.message : String(e)}）。` +
           SIGNATURE,
       };
       for (const to of await adminRecipients(ctx.db)) notices.push({ type: 'payment_failed', to, message });

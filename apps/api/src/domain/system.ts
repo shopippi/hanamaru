@@ -27,7 +27,7 @@ export const JOB_LABELS: Record<string, string> = {
   sendReminders: '前日のお知らせ',
   retryNotifications: 'メールの送り直し',
   cleanup: '古い記録の片付け',
-  stripeWebhook: 'Stripe の通知の受け取り',
+  stripeWebhook: 'Stripeの通知の受け取り',
 };
 
 const label = (name: string) => JOB_LABELS[name] ?? name;
@@ -294,7 +294,7 @@ export async function systemStatus(ctx: Ctx, actor: Actor) {
 
   const attention: string[] = [];
   for (const j of jobs) if (j.state === 'attention') attention.push(j.stale ? `「${j.label}」が動いていません` : `「${j.label}」が失敗しています`);
-  if (stripeWebhook.state === 'attention') attention.push('Stripe の通知の処理が失敗しています');
+  if (stripeWebhook.state === 'attention') attention.push('Stripeの通知の処理が失敗しています');
   if (gaveUp > 0) attention.push(`届けられなかったメールが${gaveUp}件あります`);
   if (ctx.system?.jobsScheduled && !ctx.system?.mailConfigured) attention.push('メール送信（Resend）が設定されていないため、メールが届きません');
   if (backup.state === 'attention') attention.push(backupAt ? 'バックアップが36時間以上成功していません' : 'バックアップの成功の記録がありません');

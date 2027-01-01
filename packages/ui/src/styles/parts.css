@@ -77,6 +77,10 @@
     text-decoration-color: currentColor;
   }
 }
+.btn:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .btn:disabled,
 .btn[aria-disabled='true'] {
   cursor: not-allowed;

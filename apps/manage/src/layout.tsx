@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, Wordmark, OfflineBanner, PortalTag, SkipLink, useAction } from '@hanamaru/ui';
+import { Brand, Button, IconCalendar, IconClose, IconHome, IconLogout, IconMenu, IconUsers, IconYen, OfflineBanner, PageBoundary, SkipLink, LOGOUT_FAILED, useAction, useToast } from '@hanamaru/ui';
 import { api } from './api.js';
 
 // 管理画面（manage.hanamarumusic.com）。手前に Cloudflare Access を置く（URL-02）
@@ -38,15 +38,6 @@ const TABS = [
   { to: '/payments', label: '入金', icon: IconYen },
 ];
 
-function Brand() {
-  return (
-    <a className="brand" href="/">
-      <Wordmark />
-      <PortalTag>管理</PortalTag>
-    </a>
-  );
-}
-
 function SideNav({ onLogout, pending }: { onLogout: () => void; pending: boolean }) {
   return (
     <>
@@ -78,9 +69,15 @@ function SideNav({ onLogout, pending }: { onLogout: () => void; pending: boolean
 export function Layout() {
   const drawer = useRef<HTMLDialogElement>(null);
   const location = useLocation();
+  const toast = useToast();
   const logout = useAction(async () => {
-    await api.post('/auth/logout');
-    window.location.assign('/login');
+    try {
+      await api.post('/auth/logout');
+      window.location.assign('/login');
+    } catch {
+      drawer.current?.close();
+      toast(LOGOUT_FAILED, 'error');
+    }
   });
   // ページを移ったら引き出しを閉じる
   useEffect(() => {
@@ -94,20 +91,22 @@ export function Layout() {
       <SkipLink />
       <aside className="sidebar">
         <div className="sidebar-inner">
-          <Brand />
+          <Brand tag="管理" />
           <SideNav onLogout={() => void logout.run()} pending={logout.pending} />
         </div>
       </aside>
       <div className="shell-main">
         <header className="appbar mobile-only">
           <div className="appbar-inner wide">
-            <Brand />
+            <Brand tag="管理" />
           </div>
         </header>
         <main className="shell-content" id="main" tabIndex={-1}>
           <div className="stack-lg">
             <OfflineBanner />
-            <Outlet />
+            <PageBoundary>
+              <Outlet />
+            </PageBoundary>
           </div>
         </main>
         <nav className="tabbar mobile-only" aria-label="よく使うメニュー">

@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { IconChevronLeft, IconChevronRight } from './icons.js';
 import { fmtDateKey, fmtMonth, WEEKDAY_LABELS, weekdayOfKey } from './format.js';
+import { useTight } from './hooks.js';
 
 // 月のカレンダー（AV-06、AV-07）。教室の受付日と講師の空き時間の設定で同じ部品を使う（UI-06）
 
@@ -18,10 +19,8 @@ export const datesOfMonth = (m: string) => {
   return Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
 };
 
-/** 時間帯を短く書く（カレンダーのマスの中）。10:00〜21:00 → 10〜21時、10:30〜13:00 → 10:30〜13:00 */
-export const compactRange = (start: string, end: string) => start.endsWith(':00') && end.endsWith(':00') ? `${Number(start.slice(0, 2))}〜${Number(end.slice(0, 2))}時` : `${start}〜${end}`;
 /** スマホの狭いマス用に、0分は書かない。13:00〜14:30 → 13〜14:30 */
-export const hourRange = (start: string, end: string) => `${shortTime(start)}〜${shortTime(end)}`;
+const hourRange = (start: string, end: string) => `${shortTime(start)}〜${shortTime(end)}`;
 const shortTime = (t: string) => (t.endsWith(':00') ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}${t.slice(2)}`);
 
 /** 続いている・重なっている時間帯を1つにまとめ、早い順に並べる */
@@ -36,7 +35,7 @@ export function mergeRanges(list: readonly { startTime: string; endTime: string 
 }
 
 /** マスの中の1行。スマホでは短い書き方（short）を出す。short を渡さなければ、広いマスにだけ出す。count は予約の件数（下の端に太字） */
-export function CalLine({ full, short, count }: { full: string; short?: string; count?: boolean }) {
+export function CalLine({ full, short, count, time }: { full: string; short?: string; count?: boolean; time?: boolean }) {
   // 入りきらないときは「〜」のあとで折り返す（数字の途中で切らない）
   const text = (s: string) => s.split(/(?<=〜)/).map((part, i) => (
     <Fragment key={i}>
@@ -45,10 +44,27 @@ export function CalLine({ full, short, count }: { full: string; short?: string; 
     </Fragment>
   ));
   return (
-    <span className={count ? 'cal-line count' : 'cal-line'}>
+    <span className={count ? 'cal-line count' : time ? 'cal-line time' : 'cal-line'}>
       <span className="cal-full">{text(full)}</span>
       {short && <span className="cal-short">{text(short)}</span>}
     </span>
+  );
+}
+
+/**
+ * マスの中の時間帯。スマホでは2行まで（3つ以上は「ほか2」）、パソコンでは2つまで。
+ * 文字を大きくして時刻が入らなくなったら、mini（「空き」「受付」）だけにする。くわしい時刻は、日を選ぶと大きく出る
+ */
+export function CalTimes({ spans, mini }: { spans: readonly { startTime: string; endTime: string }[]; mini: string }) {
+  const range = (s: { startTime: string; endTime: string }) => <CalLine key={s.startTime} time full={`${s.startTime}〜${s.endTime}`} short={hourRange(s.startTime, s.endTime)} />;
+  if (spans.length === 0) return null;
+  return (
+    <>
+      {range(spans[0]!)}
+      {spans.length === 2 && range(spans[1]!)}
+      {spans.length > 2 && <CalLine time full={`ほか${spans.length - 1}つ`} short={`ほか${spans.length - 1}`} />}
+      <span className="cal-line mini">{mini}</span>
+    </>
   );
 }
 
@@ -78,11 +94,13 @@ export function MonthCalendar({
   /** 次の月の中身が届くまで。日付だけ出して、押せないようにする */
   busy?: boolean;
 }) {
+  // 文字を大きくして時刻がマスに入らないときは、「空き」とだけ書く
+  const tight = useTight<HTMLDivElement>('.cal-line.time > span, .cal-day-num');
   const dates = datesOfMonth(month);
   const lead = weekdayOfKey(dates[0]!);
   const tail = (7 - ((lead + dates.length) % 7)) % 7;
   return (
-    <div className="cal">
+    <div className="cal" ref={tight}>
       <div className="cal-head">
         <button type="button" className="btn btn-icon" aria-label="前の月" onClick={() => onMonth(shiftMonthKey(month, -1))}>
           <IconChevronLeft />

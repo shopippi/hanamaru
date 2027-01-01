@@ -480,6 +480,18 @@ table.table {
     min-height: var(--tap);
   }
 }
+/* 料金の2つの表。上下で列の位置をそろえる */
+@container place (min-width: 36rem) {
+  .table.prices {
+    table-layout: fixed;
+  }
+  .table.prices th:nth-last-child(-n + 4) {
+    width: 9rem;
+  }
+  .table.prices th:first-child {
+    width: auto;
+  }
+}
 /* 列の少ない表（講師別のレッスン数）は、もっと狭くなるまで表のまま出す */
 @container place (min-width: 24rem) {
   .table.rows-sm.few {

@@ -23,7 +23,7 @@ async function adminPage(browser: Browser) {
 async function studentPage(browser: Browser) {
   const page = await open(browser);
   await login(page, STUDENT, EMAIL, 'student-pass-1');
-  await expect(page.getByLabel('表示中の生徒')).toHaveText(NAME);
+  await expect(page.locator('.appbar-name')).toHaveText(NAME);
   return page;
 }
 
@@ -154,6 +154,8 @@ test('RS-06 承認制のときは仮予約になり、管理者が承認する�
     await a.getByRole('button', { name: '次の週' }).click();
   }
   await approve.click();
+  // 承認すると生徒にメールが届くので、確かめてから（UI-15）
+  await a.getByRole('dialog').getByRole('button', { name: '承認する' }).click();
   await expect(a.getByText('承認しました')).toBeVisible();
   await s.reload();
   await expect(s.locator('.badge-strong', { hasText: '仮予約' })).toHaveCount(0);
@@ -173,7 +175,7 @@ test('RS-04 生徒は締切前なら日時を変更でき、回数は新しい�
   await expect(s.getByText(/）\d+:\d+に変更しました/)).toBeVisible();
   expect(await remaining(s)).toBe(before);
   // 変更のメール（NT-01）
-  expect((await mails()).some((m) => m.to === EMAIL && m.subject.includes('予約変更'))).toBe(true);
+  expect((await mails()).some((m) => m.to === EMAIL && m.subject.includes('レッスンの日時を変更しました'))).toBe(true);
   await s.context().close();
 });
 
@@ -250,7 +252,8 @@ test('RS-07 管理者が毎週の繰り返し予約を作ると、各回が生�
   const a = await adminPage(browser);
   await adminNav(a, '予約');
   await a.getByRole('button', { name: '繰り返し予約する' }).click();
-  await a.getByLabel('生徒', { exact: true }).selectOption({ label: NAME });
+  // 選択肢には、名前のほかに保護者の名前も出る
+  await a.getByLabel('生徒', { exact: true }).selectOption((await a.getByLabel('生徒', { exact: true }).getByRole('option', { name: new RegExp(`^${NAME}`) }).getAttribute('value'))!);
   await a.getByLabel('担当講師').selectOption({ label: '松田 悠義' });
   await a.getByLabel('レッスンの種類').selectOption({ label: 'ポピュラーピアノ（対面）60分' });
   await a.getByLabel('曜日').selectOption({ label: '月曜日' });
@@ -290,7 +293,7 @@ test('SR-04 / SR-05 講師がレッスン記録を書くと、管理者と担当
     await t.clock.setFixedTime(new Date(after));
     await login(t, STAFF, 'teacher@example.test');
     await t.locator('li', { hasText: NAME }).getByRole('link', { name: '記録を書く' }).first().click();
-    await t.getByLabel('その回の内容').fill('通しテストの記録: ハノン1番');
+    await t.getByLabel('レッスンの内容').fill('通しテストの記録: ハノン1番');
     await t.getByRole('button', { name: '保存する' }).click();
     await expect(t.getByText('記録を保存しました')).toBeVisible();
   } finally {
@@ -373,7 +376,8 @@ test('TR-01 体験の申込に、管理者が枠を押さえて連絡する', as
   await v.getByLabel('メールアドレス').fill('trial-request@example.test');
   await v.getByLabel('習いたい楽器').fill('ピアノ');
   await v.getByLabel('ご希望の日時').fill('平日の夕方');
-  await v.getByRole('button', { name: '申し込む' }).click();
+  await v.getByRole('button', { name: '内容を確かめる' }).click();
+  await v.getByRole('dialog').getByRole('button', { name: '申し込む' }).click();
   await expect(v.getByRole('heading', { name: 'お申し込みを受け付けました' })).toBeVisible();
   await v.context().close();
   expect((await mails()).some((m) => m.to === 'admin@example.test' && m.text.includes('体験 申込'))).toBe(true);
@@ -417,15 +421,15 @@ test('ST-05 休会は翌月から。実行の前に影響を示し、予定の�
   const a = await adminPage(browser);
   await adminNav(a, '生徒');
   await a.getByRole('cell').getByRole('link', { name: NAME, exact: true }).click();
-  await a.getByLabel('新しい状態').selectOption('suspended');
   await a.getByRole('button', { name: '状態を変える' }).click();
+  await a.getByLabel('新しい状態').selectOption('suspended');
   await expect(a.getByRole('dialog').getByText(/1日以降の予約/)).toBeVisible();
   await a.getByRole('dialog').getByRole('button', { name: '休会にする' }).click();
-  await expect(a.getByText(/から休会の予定です/)).toBeVisible();
+  await expect(a.getByText(/在籍中（.+から休会）/)).toBeVisible();
   await a.getByRole('button', { name: '休会の予定を取りやめる' }).click();
   await a.getByRole('dialog').getByRole('button', { name: '予定を取りやめる' }).click();
   await expect(a.getByText('休会の予定を取りやめました')).toBeVisible();
-  await expect(a.getByLabel('新しい状態')).toBeVisible();
+  await expect(a.getByRole('button', { name: '状態を変える' })).toBeVisible();
   await a.context().close();
 });
 
@@ -460,7 +464,7 @@ test('PY-17 / PY-15 単発の請求の入金状況が分かり、入金履歴を
   await adminNav(a, '単発の請求');
   await a.getByRole('main').getByRole('button', { name: '請求を作る' }).first().click();
   await a.getByLabel('請求の名前').fill('発表会参加費');
-  await a.getByLabel('金額（税込）').fill('3000');
+  await a.getByLabel('1人あたりの金額（税込）').fill('3000');
   await a.getByRole('button', { name: 'すべて選ぶ' }).click();
   // 作ったあとは直せないので、金額と人数と合計を確かめてから請求する（UI-15）
   await a.getByRole('button', { name: '内容を確かめる' }).click();
@@ -560,13 +564,13 @@ test('PY-03 / PY-06 カード払いに切り替えた生徒は、メールのリ
   await a.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
   // いったん現金にしてカードの自動課金を止め、もう一度カード払いにする
   for (const value of ['cash', 'card']) {
-    await a.getByRole('button', { name: '編集する' }).click();
+    await a.getByRole('button', { name: '基本情報を編集する' }).click();
     await a.getByLabel('支払い方法').selectOption(value);
     await a.getByRole('button', { name: '保存する', exact: true }).click();
     // 支払い方法を変えると何が起きるかを、保存の前に確かめる（UI-15）
     await expect(a.getByRole('dialog').getByText(value === 'card' ? /カード登録のお願いをメールで送ります/ : /今月末で止めます/)).toBeVisible();
     await a.getByRole('dialog').getByRole('button', { name: 'この内容で保存する' }).click();
-    await expect(a.getByRole('button', { name: '編集する' })).toBeVisible();
+    await expect(a.getByRole('button', { name: '基本情報を編集する' })).toBeVisible();
   }
   // 「戻る」を止めるために足した履歴の片付けが終わってから読み直す（人の操作では重ならない）
   await expect.poll(() => a.evaluate(() => !(history.state as { guard?: boolean } | null)?.guard)).toBe(true);
@@ -651,9 +655,9 @@ test('ST-04 同じ保護者のお子さま（兄弟）は、1つのログイン�
   const s = await studentPage(browser);
   await s.getByRole('button', { name: '通し 次郎' }).click();
   await expect(s.getByRole('button', { name: '通し 次郎' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(s.getByLabel('表示中の生徒')).toHaveText('通し 次郎');
+  await expect(s.locator('.appbar-name')).toHaveText('通し 次郎');
   await s.getByRole('button', { name: NAME }).click();
-  await expect(s.getByLabel('表示中の生徒')).toHaveText(NAME);
+  await expect(s.locator('.appbar-name')).toHaveText(NAME);
   await s.context().close();
 });
 
@@ -744,6 +748,7 @@ test('TC-06 / TC-07 管理者が講師を登録し、プロフィールと写真
   // 生徒の担当にする
   await adminNav(a, '生徒');
   await a.getByRole('row').filter({ hasText: EMAIL }).getByRole('link', { name: NAME }).click();
+  await a.getByRole('button', { name: /^担当講師を(決める|変える)$/ }).click();
   await a.getByRole('checkbox', { name: TEACHER }).check();
   await a.getByRole('button', { name: '担当講師を保存する' }).click();
   await expect(a.getByText('担当講師を保存しました')).toBeVisible();

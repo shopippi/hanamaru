@@ -15,8 +15,8 @@ import {
   WEEKDAY_LABELS,
   Warning,
   CalLine,
-  compactRange,
-  hourRange,
+  CalTimes,
+  mergeRanges,
   datesOfMonth,
   fmtDateKey,
   fmtDateTime,
@@ -132,7 +132,7 @@ export function SchoolHours() {
                         {x.windows.length === 0 ? (
                           <CalLine full="休み" short="休み" />
                         ) : (
-                          x.windows.map((w) => <CalLine key={w.startTime} full={compactRange(w.startTime, w.endTime)} short={hourRange(w.startTime, w.endTime)} />)
+                          <CalTimes spans={mergeRanges(x.windows)} mini="受付" />
                         )}
                         {x.closures.length > 0 && <CalLine full="休講" short="休講" />}
                         {x.reservations > 0 && <CalLine count full={`予約${x.reservations}件`} short={`${x.reservations}件`} />}
@@ -142,8 +142,7 @@ export function SchoolHours() {
                 />
                 <p className="cal-legend">
                   <span>
-                    <span className="cal-short">10〜21: 10時から21時まで受付</span>
-                    <span className="cal-full">時刻: 受付時間</span>
+                    マスの時刻は、予約を受け付ける時間です
                   </span>
                   {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">件: 予約の数</span>}
                 </p>
@@ -179,8 +178,10 @@ export function SchoolHours() {
                         <div key={i} className="window-row">
                           <span className="time-pair">
                           <input aria-label={`受付時間${i + 1}の開始`} type="time" step={900} className="input" value={w.startTime} onChange={(e) => updateWindow(i, { startTime: e.target.value })} />
-                          <span>〜</span>
-                          <input aria-label={`受付時間${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => updateWindow(i, { endTime: e.target.value })} />
+                          <span className="time-to">
+                            〜
+                            <input aria-label={`受付時間${i + 1}の終了`} type="time" step={900} className="input" value={w.endTime} onChange={(e) => updateWindow(i, { endTime: e.target.value })} />
+                          </span>
                           </span>
                           {windows.length > 1 && (
                             <button type="button" className="link-btn quiet" onClick={(e) => (focusNextRow(e.currentTarget, '.window-row'), setWindows(windows.filter((_, j) => j !== i)))} aria-label={`受付時間${i + 1}を削除する`}>

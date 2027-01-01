@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
 import { api, type Lesson, type StudentDetail } from '../api.js';
 
-// レッスン記録の入力（SR-04）。その回の内容と、どこまで進んだか
+// レッスン記録の入力（SR-04）。レッスンの内容と、進み具合
 
 export function Record() {
   const { id } = useParams();
@@ -97,8 +97,8 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
           {last.progress && <p className="small">進み具合: {last.progress}</p>}
         </section>
       )}
-      <TextArea label="その回の内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
-      <TextArea label="どこまで進んだか" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
+      <TextArea label="レッスンの内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
+      <TextArea label="進み具合" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
       {error && <Warning live title={error} />}
       <Button type="submit" block pending={pending}>
         保存する
