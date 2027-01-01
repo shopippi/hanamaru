@@ -195,7 +195,7 @@ export function SlotPicker({
       </div>
       <ConfirmDialog
         open={!!pick}
-        title={title}
+        title={unpaid ? 'この月の予約は入れられません' : title}
         confirmLabel={confirmLabel}
         pending={pending}
         confirmDisabled={unpaid}
@@ -205,7 +205,7 @@ export function SlotPicker({
         {pick && (
           <div className="stack">
             {unpaid && (
-              <Warning title={`${fmtMonthShort(pickMonth)}分の月謝が未払いです`}>猶予を過ぎているため、予約は入れられません。先に入金を記録してください。</Warning>
+              <Warning title={`${fmtMonthShort(pickMonth)}分の月謝が未払いです`}>猶予を過ぎています。先に入金を記録してください。</Warning>
             )}
             {!unpaid && left !== null && left <= 0 && (
               <Warning title={`${fmtMonthShort(monthKey(pick.startsAt))}の回数が足りません`}>予約はできますが、残りが{left - 1}回になります。あとで生徒の画面から回数を足してください。</Warning>
@@ -230,7 +230,7 @@ export function SlotPicker({
                 <dt>レッスン</dt>
                 <dd>{typeName(pick.lessonTypeId)}</dd>
               </div>
-              {left !== null && (
+              {!unpaid && left !== null && (
                 <div>
                   <dt>{fmtMonthShort(monthKey(pick.startsAt))}の残り</dt>
                   <dd className="num">
@@ -244,7 +244,7 @@ export function SlotPicker({
                 </div>
               )}
             </dl>
-            <p>{note}</p>
+            {!unpaid && <p>{note}</p>}
           </div>
         )}
       </ConfirmDialog>

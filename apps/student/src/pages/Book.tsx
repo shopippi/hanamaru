@@ -392,7 +392,11 @@ export function Book() {
                     full
                     many={typeIds.length > 2}
                     value={typeId}
-                    options={typeIds.map((id) => [id, typeName(id).replace(/（(対面|オンライン)）/, ' ').trim()] as const)}
+                    options={typeIds.map((id) => {
+                      // 「ポピュラーピアノ（対面）60分」を、名前と時間の2段にする（受け方は上の欄で選んでいる）
+                      const [, name, minutes] = /^(.+?)\s*(\d+分)?$/.exec(typeName(id).replace(/（(対面|オンライン)）/, ' ').trim())!;
+                      return [id, name!, undefined, minutes] as const;
+                    })}
                     onChange={(v) => {
                       setType(v);
                       setWeek(null);

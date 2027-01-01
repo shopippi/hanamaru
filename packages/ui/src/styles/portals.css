@@ -416,10 +416,18 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2) var(--s4);
+  gap: var(--s2);
   padding: var(--s3) 0;
   background: var(--paper);
   border-top: 1px solid var(--rule);
+}
+/* 文が1段に入らず折り返しても、ボタンは右にそろえる */
+.save-bar > .row {
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+.save-bar > [role='status'] {
+  font-size: var(--t-sm);
 }
 /* 変えたところがあるときだけ、画面の下に付いてくる */
 .save-bar.changed {

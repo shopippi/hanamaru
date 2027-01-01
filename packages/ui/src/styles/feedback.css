@@ -163,6 +163,10 @@
 .dialog-scroll > h2 {
   margin-bottom: var(--s3);
 }
+/* 確認の窓の注意書きと、下の一覧の線がくっつかないようにする */
+.dialog .warning + .summary {
+  margin-top: var(--s4);
+}
 /* 左に「戻る」、右に実行。見た目・Tab・読み上げの順が同じになる。入りきらないときは上下に並ぶ */
 .dialog-actions {
   flex: none;

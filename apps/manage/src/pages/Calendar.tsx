@@ -389,6 +389,10 @@ function BookPanel({ initial, types, students, onDone, onCancel }: { initial: st
   );
 }
 
+/** 予約できない日を、理由ごとにまとめる（同じ理由の行が何十も並ばないように）。曜日はどれも同じなので書かない */
+const byReason = (skipped: { date: string; reason: string }[]): [string, string][] =>
+  [...new Set(skipped.map((s) => s.reason))].map((reason) => [reason, skipped.filter((s) => s.reason === reason).map((s) => fmtDateKey(s.date).replace(/（.）$/, '')).join('、')]);
+
 /** 毎週の繰り返し予約（RS-07）。各月の回数から使い、足りない月は警告を出す */
 function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: string; types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
@@ -461,9 +465,9 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
                 {result.warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
-                {result.skipped.map((s) => (
-                  <li key={s.date}>
-                    {fmtDateKey(s.date)}は予約できませんでした（{s.reason}）
+                {byReason(result.skipped).map(([reason, dates]) => (
+                  <li key={reason}>
+                    {dates}は予約できませんでした（{reason}）
                   </li>
                 ))}
               </ul>
@@ -516,7 +520,7 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
         </div>
         {form.studentId && assigned.data && teachers.length === 0 && <NoTeacher studentId={form.studentId} />}
         {form.studentId && assigned.data && <UnpaidNotice studentId={form.studentId} months={assigned.data.unpaidMonths} />}
-        <ConfirmDialog open={confirming} title="この内容で予約しますか" confirmLabel={preview?.dates.length ? `${preview.dates.length}回を予約する` : '予約する'} confirmDisabled={!preview?.dates.length} pending={create.pending} onCancel={() => setConfirming(false)} onConfirm={() => void create.run()}>
+        <ConfirmDialog open={confirming} title={preview?.dates.length ? 'この内容で予約しますか' : '予約できる日がありません'} confirmLabel={preview?.dates.length ? `${preview.dates.length}回を予約する` : '予約する'} confirmDisabled={!preview?.dates.length} pending={create.pending} onCancel={() => setConfirming(false)} onConfirm={() => void create.run()}>
           <div className="stack">
             <dl className="summary">
               <div>
@@ -549,20 +553,20 @@ function SeriesPanel({ initial, types, students, onDone, onCancel }: { initial: 
               </div>
             </dl>
             {preview && (preview.warnings.length > 0 || preview.skipped.length > 0) && (
-              <Warning title={preview.dates.length ? '確かめてください' : '予約できる日がありません'}>
+              <Warning title="確かめてください">
                 <ul className="todo-list">
                   {preview.warnings.map((w) => (
                     <li key={w}>{w}</li>
                   ))}
-                  {preview.skipped.map((s) => (
-                    <li key={s.date}>
-                      {fmtDateKey(s.date)}は除きます（{s.reason}）
+                  {byReason(preview.skipped).map(([reason, dates]) => (
+                    <li key={reason}>
+                      {dates}は除きます（{reason}）
                     </li>
                   ))}
                 </ul>
               </Warning>
             )}
-            <p>生徒にメールは送りません。あとで取り消すときは1件ずつで、そのたびに生徒へメールが届きます。</p>
+            {!!preview?.dates.length && <p>生徒にメールは送りません。あとで取り消すときは1件ずつで、そのたびに生徒へメールが届きます。</p>}
           </div>
         </ConfirmDialog>
       </div>

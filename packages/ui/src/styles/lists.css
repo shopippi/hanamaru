@@ -57,6 +57,10 @@
 .segmented-row > .segmented {
   flex: 1 1 15rem;
 }
+/* 見出しの分だけ幅が狭いので、左右の余白を詰めて「ポピュラーピアノ」を1行に入れる */
+.segmented-row button {
+  padding-inline: var(--s2);
+}
 /* 2つなら必ず半々にする。上下に並べたとき、仕切りの位置がそろう。文字が大きくて入らないときは1つずつ上下に並ぶ */
 .segmented.full:not(.many) {
   display: grid;
@@ -418,7 +422,8 @@ table.table {
   }
 }
 
-.list-title .badge-strong {
+.list-title .badge-strong,
+.page-header p .badge-strong {
   margin-left: 4px;
 }
 /* 札と、その補足（「未払い　猶予を過ぎています」） */
