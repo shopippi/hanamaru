@@ -1,8 +1,11 @@
-import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
   accounts,
+  authTokens,
+  chargeItems,
+  charges,
   courses,
   creditLedger,
   lessonRecords,
@@ -23,7 +26,7 @@ import { conflict, forbidden, invalid, notFound, ruleViolation } from './errors.
 import { parseCsv } from '../lib/csv.js';
 import { applyBillingChange, monthlyAmountOf, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
 import { availableCredits, hasAutopay } from './credits.js';
-import { cancelForCause, sendNotices, unpaidMonths } from './booking.js';
+import { cancelForCause, lessonMark, sendNotices, unpaidMonths } from './booking.js';
 import { DomainError } from './errors.js';
 import { enabledBillingMethods, getSettings } from './settings.js';
 
@@ -242,6 +245,34 @@ export async function updateStudent(ctx: Ctx, actor: Actor, studentId: string, r
 }
 
 /**
+ * ログインメールの訂正と、招待の送り直し（ST-01、OP-06）。
+ * まだパスワードを決めていなければ、前のリンクを使えなくして、新しい招待を送る
+ */
+export async function updateLoginEmail(ctx: Ctx, actor: Actor, studentId: string, raw: unknown): Promise<{ invited: boolean }> {
+  assertAdmin(actor);
+  const { email } = parse(z.object({ email: studentInput.shape.accountEmail }), raw);
+  const s = await loadStudent(ctx.db, studentId);
+  const { account, changed } = await ctx.db.transaction(async (tx) => {
+    const [before] = await tx.select().from(accounts).where(eq(accounts.id, s.accountId)).for('update');
+    if (!before) throw notFound('生徒が見つかりません');
+    const changed = before.email !== email;
+    if (changed) {
+      const [used] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.email, email));
+      if (used) throw conflict('このメールアドレスは、ほかのログインで使われています');
+    }
+    // 打ち間違えた宛先に届いたリンクで、ほかの人がパスワードを決められないようにする
+    if (changed || !before.passwordHash) await tx.delete(authTokens).where(and(eq(authTokens.accountId, before.id), isNull(authTokens.usedAt)));
+    const [account] = await tx.update(accounts).set({ email }).where(eq(accounts.id, before.id)).returning();
+    if (changed) await audit(tx, actor, 'student.login_email', 'student', studentId);
+    return { account: account!, changed };
+  });
+  if (account.passwordHash) return { invited: false };
+  await issueInvite(ctx, account);
+  if (!changed) await audit(ctx.db, actor, 'student.invite', 'student', studentId);
+  return { invited: true };
+}
+
+/**
  * 状態の切り替え（SR-02）。退会・休会は管理者だけが操作し、翌月1日から効く（ST-05）。
  * それまでは支払い済みの月の予約を続けられる。
  */
@@ -405,7 +436,14 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
 export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: string) {
   assertAdmin(actor);
   const s = await loadStudent(ctx.db, studentId);
-  const [account] = await ctx.db.select({ email: accounts.email }).from(accounts).where(eq(accounts.id, s.accountId));
+  const [account] = await ctx.db.select({ email: accounts.email, passwordHash: accounts.passwordHash }).from(accounts).where(eq(accounts.id, s.accountId));
+  const siblings = await ctx.db.select({ name: students.name }).from(students).where(and(eq(students.accountId, s.accountId), ne(students.id, s.id))).orderBy(asc(students.createdAt));
+  const chargeRows = await ctx.db
+    .select({ id: chargeItems.id, title: charges.title, amount: chargeItems.amount, dueDate: charges.dueDate, paid: chargeItems.paid })
+    .from(chargeItems)
+    .innerJoin(charges, eq(charges.id, chargeItems.chargeId))
+    .where(eq(chargeItems.studentId, s.id))
+    .orderBy(desc(charges.createdAt));
   const [teacherRows, records, ledger, paymentRows, course] = await Promise.all([
     ctx.db
       .select({ id: teachers.id, name: teachers.name })
@@ -414,7 +452,7 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
       .where(eq(studentTeachers.studentId, studentId)),
     recordsOf(ctx.db, studentId),
     ctx.db
-      .select({ ...getTableColumns(creditLedger), /** どのレッスンの分か（予約と、その取り消し） */ lessonAt: reservations.startsAt })
+      .select({ ...getTableColumns(creditLedger), /** どのレッスンの分か（予約と、その取り消し） */ lessonAt: reservations.startsAt, reservation: reservations })
       .from(creditLedger)
       .leftJoin(reservations, eq(reservations.id, creditLedger.reservationId))
       .where(eq(creditLedger.studentId, studentId))
@@ -451,10 +489,17 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
     /** この生徒の月謝（PY-14）。コースが未設定なら null */
     monthlyAmount: await monthlyAmountOf(ctx.db, s),
     accountEmail: account?.email ?? null,
+    /** まだパスワードを決めていない（招待を送り直せる） */
+    invitePending: !account?.passwordHash,
+    /** 同じログインのきょうだい（ST-04）。ログインメールを変えると、みんな変わる */
+    siblings: siblings.map((x) => x.name),
+    /** 単発の請求（PY-17） */
+    charges: chargeRows,
     course: course[0] ?? null,
     teachers: teacherRows,
     lessonRecords: records,
-    creditLedger: ledger,
+    /** outcome: 予約した回数が、そのあとどうなったか（欠席・締切後のキャンセルでも、回数は戻らない。RS-05） */
+    creditLedger: ledger.map(({ reservation: r, ...l }) => ({ ...l, outcome: r ? lessonMark(r, ctx.now()) : null })),
     payments: paymentRows,
     /** カード払いなのにカードが未登録（PY-03） */
     needsCard: needsCard(s),

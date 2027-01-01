@@ -279,7 +279,7 @@ describe('AV-04 / NT-01 休講', () => {
     await createClosure(f.ctx, f.admin, { date: '2026-10-28' });
     const mail = f.mail.sent.filter((m) => m.to === 'trial@example.test').at(-1)!;
     expect(mail.subject).toContain('体験レッスンの予約をキャンセルしました');
-    expect(mail.text).toContain('教室の都合・休講');
+    expect(mail.text).toContain('教室の都合により');
   });
 
   test('OP-03 管理画面から休講を削除できる（本文のない削除を受け付ける）', async () => {

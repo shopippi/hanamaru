@@ -24,8 +24,8 @@ export const JOB_LABELS: Record<string, string> = {
   prepareMonth: '月謝の請求',
   expireUnpaid: '未払いの予約の取り消し',
   reconcilePayments: '決済の照合',
-  sendReminders: '前日のリマインド',
-  retryNotifications: '通知の送り直し',
+  sendReminders: '前日のお知らせ',
+  retryNotifications: 'メールの送り直し',
   cleanup: '古い記録の片付け',
   stripeWebhook: 'Stripe の通知の受け取り',
 };
@@ -124,7 +124,7 @@ export async function resendNotification(ctx: Ctx, actor: Actor, id: string): Pr
   const n = await loadFailedNotification(ctx, id);
   if (isRedacted(n.body)) {
     throw ruleViolation(
-      '招待・パスワード再設定のメールは、リンクを記録していないため送り直せません。生徒・講師の画面から招待をやり直すか、パスワード再設定をもう一度申し込んでもらってください',
+      '招待・パスワード再設定のメールは、ここからは送り直せません。生徒への招待は、生徒の画面の「招待を送り直す」で送れます。ほかの方には、ログイン画面の「パスワードを忘れた方」から申し込んでもらってください',
     );
   }
   const ok = await ctx.notifier.retry(id);
@@ -295,7 +295,7 @@ export async function systemStatus(ctx: Ctx, actor: Actor) {
   const attention: string[] = [];
   for (const j of jobs) if (j.state === 'attention') attention.push(j.stale ? `「${j.label}」が動いていません` : `「${j.label}」が失敗しています`);
   if (stripeWebhook.state === 'attention') attention.push('Stripe の通知の処理が失敗しています');
-  if (gaveUp > 0) attention.push(`届けられなかった通知が${gaveUp}件あります`);
+  if (gaveUp > 0) attention.push(`届けられなかったメールが${gaveUp}件あります`);
   if (ctx.system?.jobsScheduled && !ctx.system?.mailConfigured) attention.push('メール送信（Resend）が設定されていないため、メールが届きません');
   if (backup.state === 'attention') attention.push(backupAt ? 'バックアップが36時間以上成功していません' : 'バックアップの成功の記録がありません');
   if (database.state === 'attention') attention.push('データベースの更新が終わっていません');

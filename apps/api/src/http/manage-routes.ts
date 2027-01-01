@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { auditLogs, closures, lessonTypes, reservations, students, teachers, trialRequests } from '../db/schema.js';
@@ -30,7 +30,7 @@ import {
   updateCourse,
 } from '../domain/billing.js';
 import { listLessonTypes, listRooms, saveLessonType, saveRoom } from '../domain/catalog.js';
-import { dashboard, pendingReservations, unpaidPayments } from '../domain/dashboard.js';
+import { dashboard, pendingReservations, unmarkedReservations, unpaidPayments } from '../domain/dashboard.js';
 import { dismissNotification, resendNotification, systemStatus } from '../domain/system.js';
 import { bookTrialAsAdmin, listTrialRequests, setTrialStatus } from '../domain/trial.js';
 import { adjustCredits } from '../domain/credits.js';
@@ -46,6 +46,7 @@ import {
   setStudentTeachers,
   setTeacherActive,
   studentDetailForAdmin,
+  updateLoginEmail,
   updateStudent,
 } from '../domain/people.js';
 import { createInviteCode, deactivateInviteCode, listInviteCodes } from '../domain/registration.js';
@@ -99,6 +100,8 @@ export function manageRoutes(deps: AppDeps) {
   });
   priv.get('/students/:id', async (c) => c.json(await studentDetailForAdmin(ctx, c.get('actor'), c.req.param('id'))));
   priv.patch('/students/:id', async (c) => c.json(await updateStudent(ctx, c.get('actor'), c.req.param('id'), await rawBody(c))));
+  // ログインメールの訂正と、招待の送り直し（ST-01）
+  priv.post('/students/:id/login-email', async (c) => c.json(await updateLoginEmail(ctx, c.get('actor'), c.req.param('id'), await rawBody(c))));
   priv.post('/students/:id/status', async (c) => {
     const input = await body(c, z.object({ status: studentStatus, immediately: z.boolean().default(false) }));
     return c.json(await changeStudentStatus(ctx, c.get('actor'), c.req.param('id'), input.status, input));
@@ -167,9 +170,12 @@ export function manageRoutes(deps: AppDeps) {
 
   // --- 予約（RS-06、RS-07） ---
   priv.get('/reservations', async (c) => {
-    const q = query(c, z.object({ from: dateParam, to: dateParam, teacherId: z.string().uuid().optional() }));
+    const q = query(c, z.object({ from: dateParam, to: dateParam, teacherId: z.string().uuid().optional(), cancelled: z.literal('1').optional() }));
     const conds = [
-      inArray(reservations.status, ['pending', 'confirmed'] as const),
+      // cancelled=1 なら、取り消した予約も返す。日時を変えたものは、新しい予約のほうに出るので除く
+      q.cancelled
+        ? or(inArray(reservations.status, ['pending', 'confirmed'] as const), ne(reservations.cancelKind, 'rescheduled'))!
+        : inArray(reservations.status, ['pending', 'confirmed'] as const),
       gte(reservations.startsAt, jst(q.from)),
       lt(reservations.startsAt, new Date(jst(q.to).getTime() + 86_400_000)),
     ];
@@ -181,6 +187,9 @@ export function manageRoutes(deps: AppDeps) {
         endsAt: reservations.endsAt,
         status: reservations.status,
         attendance: reservations.attendance,
+        cancelKind: reservations.cancelKind,
+        /** 体験や、電話をかけるときのための連絡先 */
+        phone: sql<string | null>`coalesce(${students.phone}, ${trialRequests.phone})`,
         roomId: reservations.roomId,
         teacherId: reservations.teacherId,
         teacherName: teachers.name,
@@ -203,6 +212,7 @@ export function manageRoutes(deps: AppDeps) {
     return c.json(rows.map((r) => ({ ...r, cancelDeadline: cancelDeadlineOf(settings, r.startsAt) })));
   });
   priv.get('/payments/unpaid', async (c) => c.json(await unpaidPayments(ctx, c.get('actor'))));
+  priv.get('/reservations/unmarked', async (c) => c.json(await unmarkedReservations(ctx, c.get('actor'))));
   priv.get('/reservations/pending', async (c) => c.json(await pendingReservations(ctx, c.get('actor'))));
   priv.get('/slots', async (c) => {
     const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam }));

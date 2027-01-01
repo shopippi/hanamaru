@@ -2,11 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { availabilityRules, chargeItems, charges, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
 import { createCharge, createCourse, expireUnpaid, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
-import { bookAsAdmin, bookAsStudent, createSeries, decidePending, previewSeries, slotsForStudent } from '../src/domain/booking.js';
-import { issueInvite } from '../src/domain/auth.js';
+import { bookAsAdmin, bookAsStudent, cancelAsAdmin, cancelAsStudent, createSeries, decidePending, previewSeries, slotsForStudent } from '../src/domain/booking.js';
+import { issueInvite, passwordTokenUsable } from '../src/domain/auth.js';
+import { auditLogsForAdmin } from '../src/domain/audit.js';
 import { balance } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
-import { changeStudentStatus, listStudents, studentDetailForAdmin, updateStudent } from '../src/domain/people.js';
+import { changeStudentStatus, listStudents, studentDetailForAdmin, updateLoginEmail, updateStudent } from '../src/domain/people.js';
 import { createClosure, setSchoolHours } from '../src/domain/schedule.js';
 import { jst } from '../src/lib/time.js';
 import { DomainError } from '../src/domain/errors.js';
@@ -278,11 +279,11 @@ describe('RS-07 代理予約と、月謝の未払い・回数', () => {
     const preview = await previewSeries(f.ctx, f.admin, input);
     expect(await f.db.select().from(reservations)).toHaveLength(before.length);
     expect(preview.skipped).toEqual([{ date: '2026-10-28', reason: '空き時間外か、埋まっています' }]);
-    expect(preview.warnings).toEqual(['11月の回数が2回足りません']);
+    expect(preview.shortages).toEqual([{ month: '2026-11', left: -2 }]);
     const made = await createSeries(f.ctx, f.admin, input);
     expect(made.created).toHaveLength(preview.dates.length);
     expect(made.skipped).toEqual(preview.skipped);
-    expect(made.warnings).toEqual(preview.warnings);
+    expect(made.warnings).toEqual(['11月の回数が2回足りません']);
   });
 });
 
@@ -355,6 +356,69 @@ describe('生徒に見せる文', () => {
     const closed = f.mail.sent.filter((m) => m.to === rejected.to).at(-1)!;
     expect(closed.subject).toContain('キャンセル');
     expect(closed.text).toContain('ご迷惑をおかけし申し訳ありません');
+  });
+});
+
+describe('締切のあとの取り消し', () => {
+  test('NT-01 / RS-05 締切のあとのキャンセルは、過ぎた締切と、回数が戻らないことをメールに書く。回数の履歴でも見分けられる', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    const r = await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, '15:00') });
+    f.clock.now = jst(WED, '12:00');
+    await cancelAsStudent(f.ctx, s.actor, r.id);
+    const mail = f.mail.sent.at(-1)!;
+    expect(mail.text).toContain('太郎 様');
+    expect(mail.text).toMatch(/締切（10月.+）を過ぎていたため、回数は戻りません。/);
+    expect(mail.text).not.toContain('ご本人');
+    const d = await studentDetailForAdmin(f.ctx, f.admin, s.id);
+    expect(d.creditLedger.find((l) => l.reason === 'consume')!.outcome).toBe('late_cancel');
+  });
+
+  test('NT-01 教室が回数を戻して取り消したときは、教室が取り消したことと、戻した回数を書く', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    const r = await bookAsStudent(f.ctx, s.actor, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, '15:00') });
+    await cancelAsAdmin(f.ctx, f.admin, r.id, { refund: true });
+    const mail = f.mail.sent.at(-1)!;
+    expect(mail.text).toContain('教室で、次のレッスンの予約を取り消しました。');
+    expect(mail.text).toContain('回数は1回お戻ししました。');
+    // だれの・いつのレッスンの操作かが、操作記録で分かる（OP-03）
+    const log = (await auditLogsForAdmin(f.ctx, f.admin, { targetType: 'student', targetId: s.id })).find((l) => l.label === '予約の取り消し')!;
+    expect(log.targetName).toBe('太郎');
+    expect(log.summary).toBe('10月28日 15:00のレッスン・回数を戻した');
+  });
+});
+
+describe('ST-01 ログインメールの訂正', () => {
+  test('ST-01 / OP-06 打ち間違えたメールを直すと、前のリンクは使えなくなり、新しい宛先に招待が届く', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    const old = await issueInvite(f.ctx, s.account);
+    expect((await studentDetailForAdmin(f.ctx, f.admin, s.id)).invitePending).toBe(true);
+    expect(await updateLoginEmail(f.ctx, f.admin, s.id, { email: 'right@example.test' })).toEqual({ invited: true });
+    expect(await passwordTokenUsable(f.ctx, old)).toBe(false);
+    expect(f.mail.sent.at(-1)).toMatchObject({ to: 'right@example.test', subject: '【はなまる音楽教室】ご登録のご案内' });
+    // ほかの人が使っているメールには変えられない
+    const other = await mk('花子');
+    await expectError(updateLoginEmail(f.ctx, f.admin, other.id, { email: 'right@example.test' }), 'conflict');
+    await expect(updateLoginEmail(f.ctx, s.actor, s.id, { email: 'x@example.test' })).rejects.toThrow();
+  });
+});
+
+describe('PY-10 前の月の未払い', () => {
+  test('PY-10 前の月の月謝が残っているときは、ホームに月と金額を出し、予約できない理由にも月を書く', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await prepareMonth(f.ctx, '2026-10');
+    f.clock.now = jst('2026-11-02', '10:00');
+    await prepareMonth(f.ctx, '2026-11');
+    await recordCashPayment(f.ctx, f.admin, { studentId: s.id, month: '2026-11' });
+    const home = await studentHome(f.ctx, s.actor, s.id);
+    expect(home.payment).toBe('paid');
+    expect(home.overdue).toEqual([{ month: '2026-10', amount: 14300 }]);
+    expect(home.blocker).toBe('10月分のお支払いが確認できていないため予約できません');
   });
 });
 

@@ -137,7 +137,7 @@ async function currentPrice(db: Db, courseId: string) {
 
 /** 生徒に適用する料金。未設定なら新規の生徒向けの料金を割り当てる */
 async function priceForStudent(db: Db, student: Student) {
-  if (!student.courseId) throw ruleViolation('月額コースが設定されていません。教室にお問い合わせください');
+  if (!student.courseId) throw ruleViolation('月額コースが設定されていません。教室にご連絡ください');
   if (student.coursePriceId) {
     const [p] = await db.select().from(coursePrices).where(eq(coursePrices.id, student.coursePriceId));
     if (p) return p;
@@ -344,7 +344,7 @@ export async function startEnrollment(
   if (input.agreed !== true) throw invalid('契約の内容と利用規約への同意が必要です');
   if (!enabledBillingMethods(await getSettings(ctx.db)).includes(input.method)) throw invalid('この支払い方法は、いまは使えません');
   if (!s.approved) throw ruleViolation('教室の承認後に入会手続きができます');
-  if (!s.courseId) throw ruleViolation('月額コースが設定されていません。教室にお問い合わせください');
+  if (!s.courseId) throw ruleViolation('月額コースが設定されていません。教室にご連絡ください');
   const [pkg] = await ctx.db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, input.packageId));
   if (!pkg || !pkg.active) throw notFound('入会セットが見つかりません');
   const amount = pkg.admissionFee + pkg.lessonsPrice;
@@ -489,7 +489,7 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
     type: 'payment_succeeded',
     to,
     message: {
-      subject: '【お支払い確認】お支払いを確認しました',
+      subject: '【はなまる音楽教室】お支払いを確認しました',
       body:
         `${student.name} 様\n\n${yen(payment.amount)}（税込）のお支払いを確認しました。` +
         (payment.kind === 'one_off' ? '' : '\nレッスンの回数をお付けしました。予約画面からご予約ください。') +
@@ -644,13 +644,13 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           type: 'payment_failed',
           to: await recipientOfStudent(tx, student),
           message: {
-            subject: '【重要】月謝のお支払いができませんでした',
+            subject: '【はなまる音楽教室】月謝のお支払いができませんでした',
             body:
               `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝（${yen(p.amount)}・税込）をカードでお支払いできませんでした。\n` +
               `お手数ですが、次のリンクからカードの変更、または本人確認のやり直しをお願いします。\n\n` +
               (ev.hostedUrl ? `お支払い画面: ${ev.hostedUrl}\n` : '') +
               `カードの変更: ${studentLink(ctx, student.id, 'billing=update')}\n\n` +
-              `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約はキャンセルになります。` +
+              `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約は取り消しになります。` +
               SIGNATURE,
           },
         };
@@ -832,7 +832,7 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
     .where(eq(payments.id, payment.id));
   const label = method === 'konbini' ? 'コンビニ' : 'PayPay';
   await ctx.notifier.send('payment_link', await recipientOfStudent(ctx.db, s), {
-    subject: `【はなまる音楽教室】${monthLabel(month)}分 月謝のお支払いのお願い`,
+    subject: `【はなまる音楽教室】${monthLabel(month)}分の月謝のお支払いのお願い`,
     body:
       `${s.name} 様\n\n${monthLabel(month)}分の月謝（${yen(payment.amount)}・税込）のお支払いをお願いします。\n` +
       `次のリンクから${label}でお支払いください。お支払いを確認してから、今月のレッスンを予約できます。\n\n${session.url}\n\n` +

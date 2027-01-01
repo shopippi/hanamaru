@@ -1,5 +1,5 @@
-import { desc, eq, and, inArray } from 'drizzle-orm';
-import { accounts, auditLogs, students, teachers } from '../db/schema.js';
+import { desc, eq, and, inArray, or, sql } from 'drizzle-orm';
+import { accounts, auditLogs, chargeItems, charges, payments, reservations, reservationSeries, students, teachers, trialRequests } from '../db/schema.js';
 import type { Db } from '../db/client.js';
 import { assertAdmin } from './access.js';
 import { actorId, type Actor, type Ctx } from './context.js';
@@ -29,6 +29,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   'student.teachers': '担当講師の変更',
   'student.note.admin': '管理用備考の変更',
   'student.note.teacher': '講師用備考の変更',
+  'student.login_email': 'ログインメールの変更',
+  'student.invite': '招待の送り直し',
   'student.card_request': 'カード登録のお願いを送った',
   'student.terms_agreed': '契約の内容への同意',
   'credits.adjust': '回数の手動調整',
@@ -65,8 +67,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   'invite_code.deactivate': '招待コードの停止',
   'trial.status': '体験の申し込みの状態の変更',
   'trial.book': '体験レッスンの予約',
-  'notification.resend': '通知の再送',
-  'notification.dismiss': '通知を送らないことにした',
+  'notification.resend': 'メールの送り直し',
+  'notification.dismiss': 'メールを送らないことにした',
 };
 
 const STATUS: Record<string, string> = { trial: '体験', enrolling: '入会手続き中', active: '在籍中', suspended: '休会', withdrawn: '退会' };
@@ -155,13 +157,10 @@ export function summarize(action: string, d: Record<string, unknown>): string {
       add(d.viaInviteCode ? '招待コードで登録' : '承認待ちで登録');
       break;
     case 'student.teachers':
-      add(Array.isArray(d.teacherIds) ? `担当講師 ${d.teacherIds.length}人` : '');
-      break;
-    case 'reservation.create':
-      add(dateLabel(d.startsAt));
+      add(Array.isArray(d.from) && Array.isArray(d.to) ? `担当講師 ${d.from.length}人 → ${d.to.length}人` : '');
       break;
     case 'reservation.cancel':
-      add(d.refund === true ? '回数を戻した' : d.refund === false ? '回数は戻さない' : '');
+      add(d.refund === true ? '回数を戻した' : d.refund === false ? '回数は戻していない' : '');
       break;
     case 'reservation.attendance':
       add(ATTENDANCE[String(d.attendance)] ?? '');
@@ -205,8 +204,21 @@ export function summarize(action: string, d: Record<string, unknown>): string {
 export async function auditLogsForAdmin(ctx: Ctx, actor: Actor, filter: { targetType?: string; targetId?: string }) {
   assertAdmin(actor);
   const conds = [];
-  if (filter.targetType) conds.push(eq(auditLogs.targetType, filter.targetType));
-  if (filter.targetId) conds.push(eq(auditLogs.targetId, filter.targetId));
+  if (filter.targetType === 'student' && filter.targetId) {
+    // 生徒の画面では、その生徒の予約と入金の操作も出す
+    const id = filter.targetId;
+    conds.push(
+      or(
+        and(eq(auditLogs.targetType, 'student'), eq(auditLogs.targetId, id)),
+        and(eq(auditLogs.targetType, 'reservation'), sql`${auditLogs.targetId} in (select id::text from reservations where student_id::text = ${id})`),
+        and(eq(auditLogs.targetType, 'reservation_series'), sql`${auditLogs.targetId} in (select id::text from reservation_series where student_id::text = ${id})`),
+        and(eq(auditLogs.targetType, 'payment'), sql`${auditLogs.targetId} in (select id::text from payments where student_id::text = ${id})`),
+      ),
+    );
+  } else {
+    if (filter.targetType) conds.push(eq(auditLogs.targetType, filter.targetType));
+    if (filter.targetId) conds.push(eq(auditLogs.targetId, filter.targetId));
+  }
   const rows = await ctx.db
     .select({ log: auditLogs, actorName: accounts.displayName })
     .from(auditLogs)
@@ -214,7 +226,7 @@ export async function auditLogsForAdmin(ctx: Ctx, actor: Actor, filter: { target
     .where(conds.length ? and(...conds) : undefined)
     .orderBy(desc(auditLogs.createdAt))
     .limit(500);
-  // 対象の名前は、生徒・講師のものだけをまとめて引く（1件ずつ問い合わせない）
+  // 対象の名前は、種類ごとにまとめて引く（1件ずつ問い合わせない）
   const idsOf = (type: string) => [...new Set(rows.filter((r) => r.log.targetType === type && r.log.targetId).map((r) => r.log.targetId!))];
   const studentIds = idsOf('student');
   const teacherIds = idsOf('teacher');
@@ -225,7 +237,47 @@ export async function auditLogsForAdmin(ctx: Ctx, actor: Actor, filter: { target
   if (teacherIds.length) {
     for (const t of await ctx.db.select({ id: teachers.id, name: teachers.name }).from(teachers).where(inArray(teachers.id, teacherIds))) names.set(t.id, t.name);
   }
+  // 予約と入金は、だれの・いつのものかを付ける
+  const lessons = new Map<string, Date>();
+  const reservationIds = idsOf('reservation');
+  if (reservationIds.length) {
+    const found = await ctx.db
+      .select({ id: reservations.id, startsAt: reservations.startsAt, student: students.name, trial: trialRequests.name })
+      .from(reservations)
+      .leftJoin(students, eq(students.id, reservations.studentId))
+      .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
+      .where(inArray(reservations.id, reservationIds));
+    for (const r of found) {
+      names.set(r.id, r.student ?? `体験: ${r.trial ?? ''}`);
+      lessons.set(r.id, r.startsAt);
+    }
+  }
+  const seriesIds = idsOf('reservation_series');
+  if (seriesIds.length) {
+    for (const r of await ctx.db.select({ id: reservationSeries.id, name: students.name }).from(reservationSeries).innerJoin(students, eq(students.id, reservationSeries.studentId)).where(inArray(reservationSeries.id, seriesIds))) names.set(r.id, r.name);
+  }
+  const titles = new Map<string, string>();
+  const paymentIds = idsOf('payment');
+  if (paymentIds.length) {
+    const found = await ctx.db
+      .select({ id: payments.id, name: students.name, title: charges.title })
+      .from(payments)
+      .innerJoin(students, eq(students.id, payments.studentId))
+      .leftJoin(chargeItems, eq(chargeItems.id, payments.chargeItemId))
+      .leftJoin(charges, eq(charges.id, chargeItems.chargeId))
+      .where(inArray(payments.id, paymentIds));
+    for (const r of found) {
+      names.set(r.id, r.name);
+      if (r.title) titles.set(r.id, r.title);
+    }
+  }
+  const trialIds = idsOf('trial_request');
+  if (trialIds.length) {
+    for (const r of await ctx.db.select({ id: trialRequests.id, name: trialRequests.name }).from(trialRequests).where(inArray(trialRequests.id, trialIds))) names.set(r.id, `体験: ${r.name}`);
+  }
   return rows.map(({ log, actorName }) => {
+    const at = log.targetId ? lessons.get(log.targetId) : undefined;
+    const title = log.targetId ? titles.get(log.targetId) : undefined;
     const details = (log.details ?? {}) as Record<string, unknown>;
     return {
       id: log.id,
@@ -235,7 +287,7 @@ export async function auditLogsForAdmin(ctx: Ctx, actor: Actor, filter: { target
       actorName: log.actorAccountId ? (actorName ?? '（削除されたアカウント）') : '自動処理',
       byAdmin: !!log.actorAccountId,
       targetName: log.targetId ? (names.get(log.targetId) ?? null) : null,
-      summary: summarize(log.action, details),
+      summary: [at ? `${dateLabel(at.toISOString())}のレッスン` : '', title ?? '', summarize(log.action, details)].filter(Boolean).join('・'),
     };
   });
 }

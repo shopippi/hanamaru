@@ -76,7 +76,7 @@ export async function login(ctx: Ctx, portal: Role, email: string, password: str
     throw unauthorized(LOGIN_FAILED);
   }
   if (account.role === 'student' && (await allStudentsWithdrawn(ctx.db, account.id))) {
-    throw unauthorized('退会済みのためログインできません。教室にお問い合わせください');
+    throw unauthorized('退会済みのためログインできません。教室にご連絡ください');
   }
   await ctx.db.update(accounts).set({ failedLoginCount: 0, lockedUntil: null }).where(eq(accounts.id, account.id));
 

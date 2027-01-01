@@ -11,7 +11,7 @@ import {
   teachers,
   trialRequests,
 } from '../db/schema.js';
-import { addDays, addMonths, dateOf, DAY_MS, HOUR_MS, jst, monthOf, startOfMonth, weekdayOf, type DateStr, type Month } from '../lib/time.js';
+import { addDays, addMonths, dateOf, DAY_MS, formatJa, HOUR_MS, jst, monthOf, startOfMonth, weekdayOf, type DateStr, type Month } from '../lib/time.js';
 import {
   adminRecipients,
   assertAdmin,
@@ -26,7 +26,7 @@ import { actorId, type Actor, type Ctx } from './context.js';
 import { addLedger, availableCredits, hasAutopay } from './credits.js';
 import { conflict, DomainError, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { listSlots, type Slot } from './availability.js';
-import { CANCEL_REASON_LABEL, messages } from './messages.js';
+import { CANCEL_REASON_LABEL, messages, type CancelStory } from './messages.js';
 import { cancelDeadlineLabel, cancelDeadlineOf, getSettings, type Settings } from './settings.js';
 import type { Recipient, Message } from './notify.js';
 import type { NotificationType } from './settings.js';
@@ -95,9 +95,8 @@ export async function studentBlocker(db: Db, student: Student, now: Date, settin
   }
   if (await hasUnpaidPastGrace(db, student.id, now, settings.graceDays)) {
     // カードの引き落としが失敗した人は、自分でカードを変えられる
-    return hasAutopay(student)
-      ? 'お支払いが確認できていないため予約できません。カードをご確認ください'
-      : 'お支払いが確認できていないため予約できません';
+    const label = (await unpaidMonths(db, student.id, now, settings.graceDays)).map(monthLabel).join('・');
+    return `${label}分のお支払いが確認できていないため予約できません${hasAutopay(student) ? '。カードをご確認ください' : ''}`;
   }
   return null;
 }
@@ -309,23 +308,36 @@ async function cancelInTx(
   return { refunded: true };
 }
 
-async function cancelNotices(db: Db, r: Reservation, kind: CancelKind, refunded: boolean, toAdmins: boolean, leaving?: '休会' | '退会'): Promise<Notice[]> {
+async function cancelNotices(
+  db: Db,
+  r: Reservation,
+  kind: CancelKind,
+  refunded: boolean,
+  toAdmins: boolean,
+  opts: { leaving?: '休会' | '退会'; now: Date },
+): Promise<Notice[]> {
   const d = await describe(db, r);
   const notices: Notice[] = [];
-  const reason = leaving ? `${leaving}のため` : (CANCEL_REASON_LABEL[kind] ?? kind);
+  const story: CancelStory =
+    opts.leaving ?? (kind === 'admin' ? 'by_school' : kind === 'student_late' || kind === 'rescheduled' ? 'student' : kind);
+  const deadline = cancelDeadlineOf(await getSettings(db), r.startsAt);
   // 未払いの月・休会や退会のあとの月は、まだ付いていない回数の予約なので「1回お戻ししました」とは書かない
-  const credits = leaving
+  const credits = opts.leaving
     ? null
     : kind === 'unpaid'
       ? 'お支払いを確認できると、あらためて予約できます。'
-      : `回数: ${refunded ? '1回お戻ししました' : '締切後のため戻りません'}`;
-  const message = messages.reservationCancelled(d, reason, credits, kind);
+      : refunded
+        ? '回数は1回お戻ししました。'
+        : opts.now > deadline
+          ? `締切（${formatJa(deadline)}）を過ぎていたため、回数は戻りません。`
+          : '回数は戻りません。';
+  const message = messages.reservationCancelled(d, story, credits);
   if (d.student) notices.push({ type: 'reservation_cancelled', to: await recipientOfStudent(db, d.student), message });
   // 体験レッスンの申込者にも知らせる（NT-01）
   if (r.trialRequestId) {
     const [req] = await db.select().from(trialRequests).where(eq(trialRequests.id, r.trialRequestId));
     if (req) {
-      notices.push({ type: 'reservation_cancelled', to: { email: req.email }, message: messages.trialCancelled({ ...d, studentName: req.name }, reason) });
+      notices.push({ type: 'reservation_cancelled', to: { email: req.email }, message: messages.trialCancelled({ ...d, studentName: req.name }, story) });
     }
   }
   if (toAdmins) {
@@ -346,7 +358,7 @@ export async function cancelForCause(
   const notices: Notice[] = [];
   for (const r of list) {
     const { refunded } = await cancelInTx(db, r, kind, true, actor, now);
-    notices.push(...(await cancelNotices(db, r, kind, refunded, kind !== 'unpaid', leaving)));
+    notices.push(...(await cancelNotices(db, r, kind, refunded, kind !== 'unpaid', { leaving, now })));
   }
   return notices;
 }
@@ -450,7 +462,7 @@ export async function cancelAsStudent(ctx: Ctx, actor: Actor, reservationId: str
   const late = now.getTime() > cancelDeadlineOf(settings, r.startsAt).getTime();
   const kind: CancelKind = late ? 'student_late' : 'student';
   const result = await ctx.db.transaction((tx) => cancelInTx(tx, r, kind, !late, actor, now));
-  await flush(ctx, await cancelNotices(ctx.db, r, kind, result.refunded, false));
+  await flush(ctx, await cancelNotices(ctx.db, r, kind, result.refunded, false, { now }));
   return result;
 }
 
@@ -528,7 +540,7 @@ export async function slotsForStudent(
  * 締切後のキャンセルと欠席は回数を使ったまま（RS-05）なので、印を残す。回数を戻した取り消しは印なし
  */
 export type LessonMark = 'booked' | 'pending' | 'now' | 'attended' | 'absent' | 'late_cancel';
-function lessonMark(r: Pick<Reservation, 'status' | 'cancelKind' | 'attendance' | 'startsAt' | 'endsAt'>, now: Date): LessonMark | null {
+export function lessonMark(r: Pick<Reservation, 'status' | 'cancelKind' | 'attendance' | 'startsAt' | 'endsAt'>, now: Date): LessonMark | null {
   if (r.status === 'cancelled') return r.cancelKind === 'student_late' ? 'late_cancel' : null;
   if (r.startsAt > now) return r.status === 'pending' ? 'pending' : 'booked';
   if (r.attendance === 'no_show') return 'absent';
@@ -634,7 +646,7 @@ export async function cancelAsAdmin(
     await audit(tx, actor, 'reservation.cancel', 'reservation', r.id, { refund: opts.refund });
     return res;
   });
-  await flush(ctx, await cancelNotices(ctx.db, r, kind, result.refunded, false));
+  await flush(ctx, await cancelNotices(ctx.db, r, kind, result.refunded, false, { now: ctx.now() }));
   return result;
 }
 
@@ -667,7 +679,7 @@ export async function decidePending(ctx: Ctx, actor: Actor, reservationId: strin
     await audit(tx, actor, 'reservation.reject', 'reservation', r.id);
     return res;
   });
-  await flush(ctx, await cancelNotices(ctx.db, r, 'rejected', result.refunded, false));
+  await flush(ctx, await cancelNotices(ctx.db, r, 'rejected', result.refunded, false, { now: ctx.now() }));
 }
 
 /** 出欠を付ける。無断欠席でも予約時に使った回数は戻らない（RS-05） */
@@ -743,12 +755,13 @@ export async function previewSeries(ctx: Ctx, actor: Actor, input: SeriesInput) 
       skipped.push({ date: d, reason: e.message });
     }
   }
-  const warnings: string[] = [];
+  /** 回数が足りなくなる月。left は、予約したあとの残り（マイナス） */
+  const shortages: { month: Month; left: number }[] = [];
   for (const m of new Set(open.map((d) => d.slice(0, 7)))) {
     const left = (await availableCredits(ctx.db, student, m, now)) - open.filter((d) => d.startsWith(m)).length;
-    if (left < 0) warnings.push(`${monthLabel(m)}の回数が${-left}回足りません`);
+    if (left < 0) shortages.push({ month: m, left });
   }
-  return { dates: open, skipped, warnings };
+  return { dates: open, skipped, shortages };
 }
 
 /**

@@ -95,7 +95,7 @@ describe('OP-06 送れなかった通知の送り直し', () => {
     // あきらめた通知は「システムの状態」で要確認になる
     const st = await systemStatus(f.ctx, f.admin);
     expect(st.notifications).toMatchObject({ failedCount: 1, gaveUpCount: 1, state: 'attention' });
-    expect(st.attention).toContain('届けられなかった通知が1件あります');
+    expect(st.attention).toContain('届けられなかったメールが1件あります');
 
     // 管理者がすぐに送り直せる
     f.mail.failing = false;
@@ -124,7 +124,7 @@ describe('OP-06 送れなかった通知の送り直し', () => {
     expect(n).toMatchObject({ status: 'failed', nextRetryAt: null });
     expect(n!.body).not.toContain('abc123');
     f.mail.failing = false;
-    await expect(resendNotification(f.ctx, f.admin, n!.id)).rejects.toThrow('招待をやり直す');
+    await expect(resendNotification(f.ctx, f.admin, n!.id)).rejects.toThrow('招待を送り直す');
     expect((await systemStatus(f.ctx, f.admin)).notifications.failed[0]).toMatchObject({ id: n!.id, canResend: false });
     // 「送らない」にすると一覧から外れる
     await dismissNotification(f.ctx, f.admin, n!.id);

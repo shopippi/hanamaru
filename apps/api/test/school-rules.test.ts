@@ -149,7 +149,7 @@ describe('RS-09 オンラインのレッスン', () => {
     const { f, online } = await withOnline();
     const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
     await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: online.id, startsAt: jst('2026-10-26', '22:00') });
-    const mail = f.mail.sent.find((m) => m.subject.includes('予約確定'))!;
+    const mail = f.mail.sent.find((m) => m.subject.includes('予約が確定しました'))!;
     expect(mail.text).toContain('（オンライン）');
     expect(mail.text).toContain('参加用のURLは講師からご連絡します');
   });

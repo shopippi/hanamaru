@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { courses, lessonTypes, payments, reservations, students, teachers } from '../db/schema.js';
 import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js';
 import { studentForActor } from './access.js';
-import { bookableMonths, reservationsOfStudent, studentBlocker } from './booking.js';
+import { bookableMonths, reservationsOfStudent, studentBlocker, unpaidMonths } from './booking.js';
 import type { Actor, Ctx } from './context.js';
 import { needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
 import { availableCredits, carriedInto, carriedRemaining, hasAutopay } from './credits.js';
@@ -110,6 +110,13 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
   // 未払いの月謝の期限（猶予期間の最後の日。PY-10）。過ぎたあとは、予約できない理由のほうを出す
   const dueBy = new Date(startOfMonth(month).getTime() + settings.graceDays * DAY_MS - 1);
 
+  // 前の月から残っている未払い。今月分は払っていても、こちらで予約が止まる（PY-10）
+  const overdueMonths = new Set(await unpaidMonths(ctx.db, s.id, now, settings.graceDays));
+  const overdue = paymentRows
+    .filter((p) => p.kind === 'monthly' && p.month && p.month !== month && overdueMonths.has(p.month) && p.status !== 'succeeded')
+    .map((p) => ({ month: p.month!, amount: p.amount }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+
   return {
     student: { id: s.id, name: s.name, status: s.status, scheduledStatus: s.scheduledStatus, scheduledStatusAt: s.scheduledStatusAt },
     month,
@@ -131,6 +138,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     nextReservation: next ?? null,
     usual: usual ?? null,
     payment,
+    /** 前の月から残っている未払いの月謝（金額は税込） */
+    overdue,
     /** 今月分（入会した月は入会のお支払い）の金額（税込） */
     paymentAmount: target?.amount ?? null,
     /** 次にカードから引き落とす日。休会・退会の予定があれば引き落とさない */

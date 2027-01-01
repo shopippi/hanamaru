@@ -46,7 +46,7 @@ describe('RS-01 予約すると、その月の残り回数が1減る', () => {
     expect(r.status).toBe('confirmed');
     expect(r.lessonMonth).toBe('2026-10');
     expect(await balance(f.db, student.id, '2026-10')).toBe(3);
-    expect(f.mail.sent.map((m) => m.subject)).toContain('【予約確定】レッスンの予約が確定しました');
+    expect(f.mail.sent.map((m) => m.subject)).toContain('【はなまる音楽教室】レッスンの予約が確定しました');
   });
 
   test('回数は「レッスン日が属する月」から使う', async () => {
