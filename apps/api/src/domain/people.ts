@@ -463,7 +463,8 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
       .select({ id: teachers.id, name: teachers.name })
       .from(studentTeachers)
       .innerJoin(teachers, eq(teachers.id, studentTeachers.teacherId))
-      .where(eq(studentTeachers.studentId, studentId)),
+      .where(eq(studentTeachers.studentId, studentId))
+      .orderBy(asc(teachers.name)),
     recordsOf(ctx.db, studentId),
     ctx.db
       .select({ ...getTableColumns(creditLedger), /** どのレッスンの分か（予約と、その取り消し） */ lessonAt: reservations.startsAt, reservation: reservations })

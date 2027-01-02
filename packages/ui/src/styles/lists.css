@@ -420,14 +420,10 @@ a.list-title,
   text-decoration-color: currentColor;
 }
 
-/* メールが2行になっても、左の見出しと1行目をそろえる */
-.summary dd > a {
-  --reach: max(8px, calc((var(--tap) - 1.4em) / 2));
-  padding-block: var(--reach);
-}
 /* 名前のリンク。行の高さは変えずに、押せる高さを広げる（UI-04） */
 .list-title > a,
 a.list-title,
+.summary dd > a,
 .facts dd > a,
 .overview dd > a,
 .table td > a {
@@ -436,10 +432,11 @@ a.list-title,
   margin-block: calc(-1 * var(--reach));
   padding-block: var(--reach);
 }
-/* 名前が2行になっても、時刻や金額と1行目をそろえる（inline-block では、2行目にそろってしまう） */
+/* 名前やメールが2行になっても、時刻や金額と1行目をそろえる（inline-block では、2行目にそろってしまう） */
 .list-title > a,
 a.list-title,
-.table td[data-m='title'] > a {
+.table td[data-m='title'] > a,
+.summary dd > a {
   display: inline-flex;
   max-width: 100%;
 }
