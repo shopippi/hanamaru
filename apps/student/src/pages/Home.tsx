@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Button,
-  LessonName,
+  LessonLine,
   LoadError,
   Loadable,
   Notice,
@@ -32,7 +32,7 @@ import { useStudent } from '../student-context.js';
 
 const PAYMENT_LABEL: Record<HomeData['payment'], string> = {
   paid: '支払い済み',
-  confirming: '確認しています',
+  confirming: 'お支払いを確認中',
   unpaid: '未払い',
   failed: 'お支払いができませんでした',
   none: '請求はまだありません',
@@ -67,8 +67,12 @@ const MARK_TEXT: Record<LessonMark, string> = {
   late_cancel: 'キャンセル',
 };
 
+/** 回数券のマス。空いているマスは予約へ、予約のマスは予約一覧へ移れる */
+const Cell = ({ to, children }: { to: string | null; children: ReactNode }) => (to ? <Link to={to}>{children}</Link> : <span className="cell">{children}</span>);
+
 /** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
 function Ticket({ h }: { h: HomeData }) {
+  const bookable = !h.blocker && !h.creditBlocker;
   const total = h.lessons.length + h.remaining;
   if (total === 0) return null;
   return (
@@ -78,21 +82,23 @@ function Ticket({ h }: { h: HomeData }) {
         const [date, weekday] = fmtDate(l.startsAt).split('（');
         return (
           <li key={l.id} className={upcoming ? 'booked' : 'used'}>
-            <span>
-              <span className="visually-hidden">{date}</span>
-              <strong aria-hidden="true">{Number(dateKey(l.startsAt).slice(8))}</strong>
-              <span className="wd">{weekday?.replace('）', '')}</span>
-            </span>
-            <span className="mark">
-              {l.mark === 'late_cancel' && l.bySchool ? '取り消し' : MARK_TEXT[l.mark]}
-              {l.mark === 'late_cancel' && <small>1回使用</small>}
-            </span>
+            <Cell to={upcoming ? '/reservations' : null}>
+              <span>
+                <span className="visually-hidden">{date}</span>
+                <strong aria-hidden="true">{Number(dateKey(l.startsAt).slice(8))}</strong>
+                <span className="wd">{weekday?.replace('）', '')}</span>
+              </span>
+              <span className="mark">
+                {l.mark === 'late_cancel' && l.bySchool ? '取り消し' : MARK_TEXT[l.mark]}
+                {l.mark === 'late_cancel' && <small>1回使用</small>}
+              </span>
+            </Cell>
           </li>
         );
       })}
       {Array.from({ length: h.remaining }, (_, i) => (
         <li key={i} className="open">
-          未予約
+          <Cell to={bookable ? '/book' : null}>未予約</Cell>
         </li>
       ))}
     </ul>
@@ -124,7 +130,7 @@ function CreditPanel({ h }: { h: HomeData }) {
         {h.remaining > 0 && !h.blocker && <small>予約できます</small>}
       </p>
       <Ticket h={h} />
-      {h.lessons.some((l) => l.mark === 'late_cancel' && !l.bySchool) && <p className="credit-note">締切のあとのキャンセルは、1回使ったことになります。</p>}
+      {h.lessons.some((l) => l.mark === 'late_cancel' && !l.bySchool) && <p className="credit-note">締切を過ぎてからのキャンセルでは、回数は戻りません。</p>}
       {/* 残りがないときや予約できないときは、いつまで使えるかを書かない */}
       {h.remaining > 0 && !h.blocker && carryText(h).length > 0 && (
         <p className="credit-note">
@@ -205,9 +211,11 @@ function PaymentRequest({ h, action, changed }: { h: HomeData; action: ReactNode
             ? '教室で、現金でお支払いください。'
             : !action
               ? 'お支払いの方法は、教室にご連絡ください。'
-              : 'お支払い専用のStripeの画面が開きます。'}
+              : 'お支払いをする専用の画面（Stripe社）が開きます。'}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
+      {/* カードの変更では、数日待つことになる。期限が近い人が、すぐに払える道も書く（PY-11） */}
+      {failed && <p>期限が近いときは、「月謝のお支払いができませんでした」のメールにある「お支払い画面」から、すぐにお支払いいただけます。</p>}
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
       <DueBy h={h} />
       {action}
@@ -349,13 +357,25 @@ export function Home() {
                     <div className="credit-head">
                       <h2 id="enroll-title">入会手続き</h2>
                     </div>
-                    <p className="credit-lead">あと少しで予約できます</p>
-                    <p className="credit-text">{month}分のお支払いが済むと、レッスンを予約できます。</p>
-                    <Link className="btn btn-primary btn-block" to="/enroll">
-                      入会手続きへ進む
-                    </Link>
-                    {/* 前に決済画面を開いている。払い終えた人が、もう一度払わないように */}
-                    {h.payment === 'confirming' && <p className="credit-next">お支払いがお済みの方は、確認できるまでそのままお待ちください。</p>}
+                    {h.payment === 'confirming' ? (
+                      // 前に決済画面を開いている。払い終えた人が、もう一度払わないように、手続きのボタンは目立たせない
+                      <>
+                        <p className="credit-lead">お支払いを確認しています</p>
+                        <p className="credit-text">お済みの方は、このままお待ちください。確認できると、レッスンを予約できます。</p>
+                        <p className="credit-next">
+                          <span>お支払いがまだの方</span>
+                          <Link to="/enroll">入会手続きへ進む</Link>
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="credit-lead">あと少しで予約できます</p>
+                        <p className="credit-text">{month}分のお支払いが済むと、レッスンを予約できます。</p>
+                        <Link className="btn btn-primary btn-block" to="/enroll">
+                          入会手続きへ進む
+                        </Link>
+                      </>
+                    )}
                   </section>
                   <HomeTeachers studentId={current.id} />
                   </div>
@@ -413,11 +433,18 @@ export function Home() {
                             <span className="nowrap">{fmtTimeRange(h.nextReservation.startsAt, h.nextReservation.endsAt)}</span>
                           </p>
                           <p className="rows-sub">
-                            {h.nextReservation.teacherName}・<LessonName>{h.nextReservation.lessonTypeName}</LessonName>
+                            <LessonLine teacher={h.nextReservation.teacherName} lesson={h.nextReservation.lessonTypeName} />
                           </p>
-                          <Link className="link-btn" to="/reservations">
-                            変更・キャンセル
-                          </Link>
+                          <p className="reservation-actions">
+                            {h.nextReservation.canChange && (
+                              <Link className="link-btn" to={`/book?change=${h.nextReservation.id}`}>
+                                日時を変更する
+                              </Link>
+                            )}
+                            <Link className="link-btn quiet" to="/reservations">
+                              {h.nextReservation.canChange ? 'キャンセル' : '予約を見る'}
+                            </Link>
+                          </p>
                           {h.nextReservation.status === 'pending' && (
                             <p className="rows-sub">
                               <span className="badge-strong">仮予約</span> 教室の確認後に確定します。
@@ -448,10 +475,10 @@ export function Home() {
                       {h.autopay && !h.needsCard && !payRequest && (
                         <>
                           <p className="rows-sub">領収書はメールでお送りします。</p>
+                          <p className="rows-sub">カードの手続きをする専用の画面（Stripe社）が開きます。</p>
                           <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
                             {portal.pending ? '開いています…' : <span>カードの変更・<wbr />お支払いの記録</span>}
                           </button>
-                          <p className="rows-sub">お支払い専用のStripeの画面が開きます。</p>
                         </>
                       )}
                     </Row>
@@ -465,7 +492,7 @@ export function Home() {
                     <h2 className="section-title" id="contact-title">
                       教室への連絡
                     </h2>
-                    {h.student.status === 'active' && <p>休会・退会をご希望の方は、教室にご連絡ください。</p>}
+                    {h.student.status === 'active' && <p>当日のお休みや遅れ、休会・退会は、教室にご連絡ください。</p>}
                     <Contact />
                   </section>
                 </div>

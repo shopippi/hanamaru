@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, LessonName, MailText, useUnsaved } from '@hanamaru/ui';
+import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, LessonLine, LessonName, MailText, useUnsaved } from '@hanamaru/ui';
 import { SITE_URL, api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -152,7 +152,7 @@ export function Trial() {
                   <span>
                     <span className="list-title num">{when(s)}</span>
                     <span className="list-meta">
-                      {s.teacherName}・<LessonName>{s.lessonTypeName}</LessonName>
+                      <LessonLine teacher={s.teacherName} lesson={s.lessonTypeName} />
                     </span>
                   </span>
                 </label>
@@ -178,13 +178,13 @@ export function Trial() {
         <fieldset className="form-group stack">
           <legend>連絡先</legend>
           <TextField label="レッスンを受ける方のお名前" required autoComplete="off" value={form.name} error={errors.name} onChange={set('name')} />
-          <TextField label="保護者のお名前" optional hint="お子さまのお申し込みのとき" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
-          <TextField label="メールアドレス" required hint="この宛先に、日時をお送りします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
+          <TextField label="保護者のお名前" optional hint="お子さまが受けるときは、ご記入ください" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
+          <TextField label="メールアドレス" required hint="体験の日時を、このアドレスにお知らせします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
           <TextField label="電話番号" optional hint="メールが届かないときに、お電話します" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} error={errors.phone} onChange={set('phone')} />
         </fieldset>
         <fieldset className="form-group stack">
           <legend>ご希望</legend>
-          <TextField label="習いたい楽器" optional value={form.instrument} error={errors.instrument} onChange={set('instrument')} />
+          <TextField label="習いたい楽器" optional hint="例: ピアノ、ドラム、ギター" value={form.instrument} error={errors.instrument} onChange={set('instrument')} />
           {(!hasSlots || choice === 'other') && (
             <TextArea label="ご希望の日時" optional hint="例: 平日の16時以降、土曜の午前。2つ3つ書いていただくと、早く決まります" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
           )}
@@ -229,7 +229,7 @@ export function Trial() {
                 ['メール', <MailText>{form.email}</MailText>],
                 ['電話番号', form.phone],
                 ['習いたい楽器', form.instrument],
-                ['ご希望の日時', picked ? '' : form.preferredTimes.trim() || '書かれていません。教室から候補をご連絡します。'],
+                ['ご希望の日時', picked ? '' : form.preferredTimes.trim() || '未記入（教室から候補をご連絡します）'],
                 ['ご質問など', form.message],
               ] as const
             ).map(

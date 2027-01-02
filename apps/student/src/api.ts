@@ -27,7 +27,7 @@ export interface Home {
   remaining: number;
   /** opensOn: まだ公開していないとき、予約の受付が始まる日 */
   nextMonth: { month: string; remaining: number; opensOn: string | null };
-  nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean } | null;
+  nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean; canChange: boolean } | null;
   /** 直近に予約したレッスン。予約の画面で、はじめに選んでおく */
   usual: { teacherId: string; lessonTypeName: string } | null;
   /** 残り回数のうち、先月から繰り越した分（今月末まで。PY-07） */

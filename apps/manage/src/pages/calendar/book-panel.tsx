@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Panel, Select, fmtDate, fmtTime, useAction, useToast } from '@hanamaru/ui';
 import { api, type LessonType, type Slot, type StudentRow } from '../../api.js';
-import { CreditsLeft, SlotPicker, StudentSelect, UnpaidNotice } from '../../parts.js';
+import { CreditsLeft, SlotPicker, StudentSelect, UnpaidNotice, useMailNote } from '../../parts.js';
 import { NoTeacher, useStudentTeachers } from './student.js';
 
 // 代理予約（RS-07）
@@ -9,6 +9,7 @@ import { NoTeacher, useStudentTeachers } from './student.js';
 /** 管理者の代理予約。公開期間より先や締切後でも入れられる（RS-07） */
 export function BookPanel({ initial, initialTeacher = '', initialDate, initialTime, types, students, onDone, onCancel }: { initial: string; initialTeacher?: string; initialDate?: string; /** 週の表で押した時刻 */ initialTime?: string; types: LessonType[]; students: StudentRow[]; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
+  const mail = useMailNote();
   const [studentId, setStudentId] = useState(initial);
   const [chosen, setChosen] = useState(initialTeacher);
   const assigned = useStudentTeachers(studentId);
@@ -63,7 +64,7 @@ export function BookPanel({ initial, initialTeacher = '', initialDate, initialTi
             personLabel="生徒"
             personName={studentName}
             title="この内容で予約しますか"
-            note="回数を1回使い、生徒に確定のメールを送ります。"
+            note={`回数を1回使います。${mail('reservation_confirmed', '生徒に確定のメールを送ります。')}`}
             credits={assigned.data.credits}
             blockedMonths={assigned.data.unpaidMonths}
             confirmLabel="予約する"

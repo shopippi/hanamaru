@@ -43,6 +43,8 @@ export interface Detail {
   }[];
   /** 今月から先の、月ごとの残り回数（先に使える翌月分も含む） */
   credits: Credit[];
+  /** 月謝が、入会のお支払いに含まれている月 */
+  enrollmentMonths: string[];
   /** 月謝が未払いのまま猶予を過ぎた月 */
   unpaidMonths: string[];
   /** 今月分の月謝の猶予の最後の日（'YYYY-MM-DD'） */

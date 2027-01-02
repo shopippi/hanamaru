@@ -77,7 +77,7 @@ export function Reviews() {
             {d.reviews.length === 0 ? (
               <Empty message="レビューはまだありません" text="生徒がレビューを書くと、ここに届きます。" />
             ) : (
-              <ul className="list">
+              <ul className="list ruled">
                 {d.reviews.map((r) => (
                   <li key={r.id} className={r.checked ? 'review-item' : 'review-item unread'}>
                     <div className="stack-sm">

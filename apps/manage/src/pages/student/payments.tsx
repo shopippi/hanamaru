@@ -26,7 +26,7 @@ export function PaymentsSection({ d, packages, open, setOpen, onChanged }: { d: 
     .map((p) => p.month!)
     .sort()[0];
   // 入会のお支払いには、その月の回数が含まれている。同じ月の月謝は受け取らない
-  const covered = (m: string) => d.payments.some((p) => p.kind === 'enrollment' && p.status === 'succeeded' && p.month === m);
+  const covered = (m: string) => d.enrollmentMonths.includes(m);
   const thisMonth = monthKey(new Date());
   const paid = (m: string) => monthly.some((p) => p.month === m && p.status === 'succeeded');
   const firstMonth = oldest ?? (covered(thisMonth) || paid(thisMonth) ? shiftMonthKey(thisMonth, 1) : thisMonth);

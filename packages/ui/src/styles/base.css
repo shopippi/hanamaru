@@ -181,6 +181,11 @@ summary,
   }
 }
 /* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
+.auth-description,
+.auth-description > p,
+.prose dd {
+  word-break: normal;
+}
 .prose-text {
   word-break: normal;
   text-wrap: wrap;
@@ -252,9 +257,26 @@ legend {
 }
 /* 名前のうしろの「（対面）60分」。折り返したときに、行の頭の「（」で字下がりに見えないように詰める */
 .lesson-sub {
-  display: inline-block;
   white-space: nowrap;
-  text-spacing-trim: trim-start;
+}
+/* 「・」でつなぐ並び。折り返した行の頭の「・」は、左へはみ出させて隠す */
+.dot-line {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1em;
+  clip-path: inset(-4px -4px -4px 1em);
+}
+.dot-line > span {
+  min-width: 0;
+  /* 1つの言葉が2行になっても、2行目の頭を隠さない */
+  padding-left: 1em;
+}
+.dot-line > span::before {
+  content: '・' / '';
+  display: inline-block;
+  width: 1em;
+  margin-left: -1em;
+  text-align: center;
 }
 /* ひとまとまり（日付、金額、電話番号、コース名）で折り返し、それでも入らないときだけ中で折り返す */
 .unit {

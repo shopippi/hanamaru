@@ -110,11 +110,11 @@
   background: var(--accent);
   color: var(--paper);
 }
-.slot:disabled,
 /* 週の表で押した時刻 */
-.slot[aria-current] {
+.slot.asked {
   border: 2px solid var(--accent);
 }
+.slot:disabled,
 .slot[aria-disabled='true'] {
   border-color: transparent;
   background: none;

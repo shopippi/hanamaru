@@ -29,7 +29,7 @@ import {
   weekdayOfKey,
 } from '@hanamaru/ui';
 import { api } from '../api.js';
-import { CancelledPanel } from '../parts.js';
+import { CancelledPanel, useMailNote } from '../parts.js';
 
 // 教室の受付日（AV-06）。不定休なので、カレンダーで日付ごとに受け付ける時間を決める。
 // 受付時間のない日は予約を受け付けない。予約できるのは、講師の空き時間と重なる時間だけ（AV-08）
@@ -58,6 +58,7 @@ const DEFAULT_WINDOW: Window = { startTime: '10:00', endTime: '21:00' };
 
 export function SchoolHours() {
   const toast = useToast();
+  const mail = useMailNote();
   // 「2月の受付日がまだ決まっていません」から来たときは、その月を開く（?month=）
   const asked = useSearchParams()[0].get('month') ?? '';
   const [month, setMonth] = useState(() => (/^\d{4}-\d{2}$/.test(asked) ? asked : monthKey(new Date())));
@@ -259,7 +260,7 @@ export function SchoolHours() {
                         </li>
                       ))}
                     </ul>
-                    <p>回数を戻し、生徒にメールでお知らせします。</p>
+                    <p>回数を戻します。{mail('reservation_cancelled', '生徒にメールでお知らせします。')}</p>
                     {pending.onlineLeft > 0 && <p>オンラインの予約{pending.onlineLeft}件は残ります。取り消すときは、その日を休講にしてください。</p>}
                   </Warning>
                 )}

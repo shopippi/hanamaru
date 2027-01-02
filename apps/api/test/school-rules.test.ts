@@ -176,7 +176,7 @@ describe('TR-01 体験レッスンの料金は当日に教室で', () => {
     expect(f.mail.sent.find((m) => m.to === 'trial@example.test')!.text).toContain('料金は当日、教室で現金でお支払いください');
     await bookTrialAsAdmin(f.ctx, f.admin, req.id, { teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: THU });
     const confirmed = f.mail.sent.filter((m) => m.to === 'trial@example.test').at(-1)!;
-    expect(confirmed.subject).toContain('ご予約が確定しました');
+    expect(confirmed.subject).toContain('予約が確定しました');
     expect(confirmed.text).toContain('料金は当日、教室で現金でお支払いください');
   });
 });

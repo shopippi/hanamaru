@@ -5,6 +5,7 @@ import {
   ConfirmDialog,
   sentence,
   Empty,
+  LessonLine,
   LessonName,
   Loadable,
   Segmented,
@@ -391,7 +392,7 @@ export function Book() {
             .join('・');
           const chooseLink = (
             <button type="button" className="link-btn" onClick={() => (setChoosing(true), focusSoon(() => choices.current?.querySelector<HTMLElement>('[aria-pressed="true"]')))}>
-              講師・レッスンを変更する
+              ほかの講師・レッスンを選ぶ
             </button>
           );
           const mine = base.data![3].filter((r) => r.mark === 'booked' || r.mark === 'pending');
@@ -412,7 +413,7 @@ export function Book() {
                       <span className="nowrap">{fmtDate(original.startsAt)}</span><wbr />
                       <span className="nowrap">{fmtTimeRange(original.startsAt, original.endsAt)}</span>
                       <span className="summary-note">
-                        {original.teacherName}・<LessonName>{original.lessonTypeName}</LessonName>
+                        <LessonLine teacher={original.teacherName} lesson={original.lessonTypeName} />
                       </span>
                     </dd>
                   </div>
@@ -533,7 +534,7 @@ export function Book() {
                             {/* 説明は時間割の下に置く。小さい画面でも、開いてすぐに時刻が見えるように */}
                             <div className="small muted slot-notes">
                             <p>
-                              時刻を押すと、{changeId ? '変更' : '予約'}できます。
+                              時刻を押すと、確認の画面が開きます。
                               {h.reserveDeadlineHours > 0 && (changeId ? `変更できるのは、今から${h.reserveDeadlineHours}時間より先の時間です。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`)}
                             </p>
                             {/* 余った回数がどうなるか。急いで使い切らなくてもよいように */}

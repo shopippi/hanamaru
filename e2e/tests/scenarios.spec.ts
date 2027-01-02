@@ -300,7 +300,7 @@ test('RS-05 管理者が取り消した予約は、その日に細い行で残�
   await expect(confirm).toContainText(NAME);
   await confirm.getByRole('button', { name: '取り消す', exact: true }).click();
   // 講師の都合や休講で消えた予約とは、書き分ける
-  const gone = a.locator('.gone-row', { hasText: NAME }).filter({ hasText: '教室で取り消し' });
+  const gone = a.locator('.gone-row', { hasText: NAME }).filter({ hasText: '（教室）' });
   await expect(gone).toHaveCount(1);
   await gone.getByRole('button', { name: `${NAME}さんの別の日時を予約する` }).click();
   await expect(a.getByLabel('生徒', { exact: true }).locator('option:checked')).toContainText(NAME);
@@ -308,7 +308,7 @@ test('RS-05 管理者が取り消した予約は、その日に細い行で残�
   await a.context().close();
 });
 
-test('RS-05 管理者が日時を移すときは、先に新しい予約を入れ、そのあと元の予約の取り消しにつなぐ', async ({ browser }) => {
+test('RS-04 / RS-07 管理者は予約の日時を1回で変更でき、生徒へのメールは1通', async ({ browser }) => {
   const a = await adminPage(browser);
   await adminNav(a, '予約');
   const item = a.getByRole('button', { name: new RegExp(`^18:00〜19:00 ${NAME}`) });
@@ -317,18 +317,14 @@ test('RS-05 管理者が日時を移すときは、先に新しい予約を入�
     await expect(item.first()).toBeVisible({ timeout: 1500 });
   }).toPass();
   await item.first().click();
-  await a.locator('.wg-picked').getByRole('button', { name: /取り消す/ }).click();
-  await a.getByRole('dialog').getByRole('button', { name: '先に新しい日時を予約する' }).click();
-  await expect(a.getByText(`${NAME}さんの新しい日時を選んでください`)).toBeVisible();
-  await expect(a.getByLabel('生徒', { exact: true }).locator('option:checked')).toContainText(NAME);
-  await a.locator('.slot:enabled').first().click();
-  await a.getByRole('button', { name: /^予約する|予約を確定する/ }).last().click();
-  // 予約が済んだら、残っている元の予約を、回数を戻して取り消せる
-  await expect(a.getByText(`${NAME}さんの元の予約が残っています`)).toBeVisible();
-  await a.getByRole('button', { name: '元の予約を取り消す' }).click();
-  await expect(a.getByRole('dialog').getByRole('radio', { name: /回数を戻す/ })).toBeChecked();
-  await a.getByRole('dialog').getByRole('button', { name: '取り消す', exact: true }).click();
-  await expect(a.getByText(`${NAME}さんの元の予約が残っています`)).toBeHidden();
+  const before = (await mails()).length;
+  await a.locator('.wg-picked').getByRole('button', { name: /日時を変更する/ }).click();
+  await expect(a.getByRole('heading', { name: `${NAME}さんの日時を変更する` })).toBeVisible();
+  await a.locator('.slot-buttons button:enabled').first().click();
+  await expect(a.getByRole('dialog').getByText('この日時に変更しますか')).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: '変更する', exact: true }).click();
+  await expect(a.getByText(new RegExp(`${NAME}さんの予約を、.+に変更しました`))).toBeVisible();
+  await expect.poll(async () => (await mails()).slice(before).filter((m) => m.to === EMAIL).map((m) => m.subject)).toEqual([expect.stringContaining('日時を変更しました')]);
   await a.context().close();
 });
 
@@ -452,12 +448,12 @@ test('TR-01 体験の申込に、管理者が枠を押さえて連絡する', as
   await item.locator('.slot-buttons button').first().click();
   // 時刻を押しただけでは決まらない（UI-15）
   await expect(a.getByRole('dialog').getByText('体験 申込', { exact: true })).toBeVisible();
-  await a.getByRole('dialog').getByRole('button', { name: '決めてメールを送る' }).click();
-  await expect(a.getByText('日時を決めました。申し込んだ方に確定のメールを送りました')).toBeVisible();
+  await a.getByRole('dialog').getByRole('button', { name: 'この日時に決める' }).click();
+  await expect(a.getByText('日時を決めました')).toBeVisible();
   await expect(item.getByText('日時確定')).toBeVisible();
   await expect(item.getByText('決まった日時')).toBeVisible();
   await a.context().close();
-  expect((await mails()).some((m) => m.to === 'trial-request@example.test' && m.subject.includes('ご予約が確定'))).toBe(true);
+  expect((await mails()).some((m) => m.to === 'trial-request@example.test' && m.subject.includes('予約が確定'))).toBe(true);
 });
 
 test('TR-01 体験の申し込みを取り消すと、決まっていた予約も一緒に消える', async ({ browser }) => {
@@ -465,7 +461,7 @@ test('TR-01 体験の申し込みを取り消すと、決まっていた予約�
   await adminNav(a, '体験');
   const item = a.locator('li', { hasText: '体験 申込' });
   await item.getByRole('button', { name: /申し込みを取り消す/ }).click();
-  await expect(a.getByRole('dialog').getByText(/の予約も取り消し、申し込んだ方に次のメールを送ります/)).toBeVisible();
+  await expect(a.getByRole('dialog').getByText(/の予約も取り消します。申し込んだ方には、次のメールを送ります/)).toBeVisible();
   await a.getByRole('dialog').getByRole('button', { name: '取り消す' }).click();
   await expect(item.getByText('決まった日時')).toHaveCount(0);
   await a.context().close();

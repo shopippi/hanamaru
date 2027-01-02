@@ -98,7 +98,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: clamp(12px, var(--t-xs), 24px);
+  font-size: clamp(13px, var(--t-sm), 28px);
   color: var(--accent);
   white-space: nowrap;
   cursor: pointer;
@@ -121,6 +121,41 @@
   text-align: right;
 }
 .appbar-student ~ .appbar-end {
+  margin-left: 0;
+}
+/* 講師の名前。押すとプロフィールが開く */
+.appbar-me {
+  display: flex;
+  flex: 1 1 0;
+  order: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  font-size: clamp(13px, var(--t-sm), 28px);
+  color: var(--accent);
+  text-decoration: none;
+}
+/* 絵に替えたときも、名前の幅を測るために場所を残す */
+.appbar-me > svg {
+  flex: none;
+  margin-left: calc(-1 * var(--s3));
+}
+@media (max-width: 429px) {
+  .appbar-inner:has(.appbar-me) .portal-tag {
+    display: none;
+  }
+}
+.appbar-me[aria-current='page'] {
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .appbar-me:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.appbar-me ~ .appbar-end {
   margin-left: 0;
 }
 .appbar-name {
@@ -179,11 +214,15 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
-/* 未確認の印 */
+/* 未確認の印。アイコンの右上に付ける。アイコンを出さないパソコンでは、言葉の右に付ける */
+.tab-icon {
+  position: relative;
+  display: flex;
+}
 .tab-dot {
   position: absolute;
-  top: 5px;
-  left: calc(50% + 9px);
+  top: -1px;
+  right: -5px;
   width: 9px;
   height: 9px;
   border-radius: 50%;
@@ -228,10 +267,13 @@
   .tabbar svg {
     display: none;
   }
+  .tab-icon {
+    order: 1;
+    align-self: center;
+    margin-left: 4px;
+  }
   .tab-dot {
-    top: 12px;
-    left: auto;
-    right: 0;
+    position: static;
   }
   .tabbar a {
     min-height: 56px;
@@ -301,7 +343,7 @@
 .sidebar-inner > .brand {
   flex: none;
   padding: var(--s4) 20px var(--s5);
-  font-size: 15px;
+  font-size: max(15px, 0.9375rem);
 }
 .nav-group + .nav-group {
   margin-top: var(--s4);

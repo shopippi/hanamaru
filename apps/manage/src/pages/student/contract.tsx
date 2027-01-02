@@ -41,7 +41,7 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
   if (target === 'withdrawn' || target === 'suspended') {
     return [
       target === 'withdrawn' ? `${next}に退会となり、月謝も止まります。この生徒の画面は使えなくなります。` : `${next}から休会になり、月謝も止まります。`,
-      `${fmtMonthShort(thisMonth)}末までは予約できます。${left > 0 ? `残りの${left}回は、${fmtMonthShort(shiftMonthKey(thisMonth, 1))}には使えません。` : ''}`,
+      `${fmtMonthShort(thisMonth)}中のレッスンは、これまでどおり予約できます。${left > 0 ? `残りの${left}回は、${fmtMonthShort(shiftMonthKey(thisMonth, 1))}には使えません。` : ''}`,
       '支払い済みの月謝は返金しません。',
       ...(d.laterReservations > 0 ? [`${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。`] : []),
     ];
@@ -254,7 +254,7 @@ export function InfoSection({ d, courses, onSaved }: { d: Detail; courses: Cours
         <TextField label="住所" optional value={form.address} onChange={set('address')} />
         <Select label="月額コース" value={form.courseId} onChange={set('courseId')}>
           {!(d.status === 'active' && saved.courseId) && <option value="">未設定</option>}
-          {courses.map((c) => (
+          {courses.filter((c) => c.active || c.id === saved.courseId).map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>

@@ -11,11 +11,15 @@ import {
   handlePaymentEvent,
   markChargePaid,
   paymentsCsv,
+  cancelPriceChange,
+  listCourses,
+  monthlyAmountOf,
   paymentsOfMonth,
   prepareMonth,
   reconcilePayments,
   recordCashPayment,
   revisePrice,
+  updateCourse,
   savePackage,
   startEnrollment,
   applyPriceChanges,
@@ -338,6 +342,39 @@ describe('PY-14 月額料金の改定', () => {
     const newPrice = f.gateway.prices.find((p) => p.amount === 15400)!;
     expect(subs(f)[0]!.priceId).toBe(newPrice.id);
     expect(await applyPriceChanges(f.ctx)).toBe(0);
+  });
+
+  test('PY-14 今の生徒への改定の予定は1つだけ。入れ直すと前の予定は消え、取りやめると料金は変わらない', async () => {
+    const { f, course } = await billingWorld(jst('2026-10-31', '10:00'));
+    const { student } = await f.mkStudent('太郎', { autopay: false });
+    await f.db.update(students).set({ courseId: course.id, billingMethod: 'cash' }).where(eq(students.id, student.id));
+    const planned = async () => (await listCourses(f.db)).find((c) => c.id === course.id)!.plannedChange;
+    await revisePrice(f.ctx, f.admin, course.id, { amount: 15400, applyToExisting: true, effectiveMonth: '2026-12' });
+    await revisePrice(f.ctx, f.admin, course.id, { amount: 16000, applyToExisting: true, effectiveMonth: '2027-01' });
+    expect(await planned()).toMatchObject({ effectiveMonth: '2027-01', amount: 16000 });
+    // 前に入れた12月からの予定は、もう効かない
+    f.clock.now = jst('2026-11-30', '10:00');
+    expect(await applyPriceChanges(f.ctx)).toBe(0);
+    await cancelPriceChange(f.ctx, f.admin, course.id);
+    expect(await planned()).toBeNull();
+    f.clock.now = jst('2026-12-31', '10:00');
+    expect(await applyPriceChanges(f.ctx)).toBe(0);
+    const [s] = await f.db.select().from(students).where(eq(students.id, student.id));
+    expect(await monthlyAmountOf(f.db, s!)).toBe(14300);
+    await expect(cancelPriceChange(f.ctx, f.admin, course.id)).rejects.toThrow('改定の予定はありません');
+  });
+});
+
+describe('PY-01 月額コースの編集', () => {
+  test('PY-01 名前を直しても、新しい生徒に選べないようにしても、今の生徒の月謝は変わらない', async () => {
+    const { f, course } = await billingWorld();
+    const { student } = await f.mkStudent('太郎', { autopay: false });
+    await f.db.update(students).set({ courseId: course.id }).where(eq(students.id, student.id));
+    await updateCourse(f.ctx, f.admin, course.id, { name: '60分×月4回', active: false });
+    expect((await listCourses(f.db)).find((c) => c.id === course.id)).toMatchObject({ name: '60分×月4回', active: false });
+    const [s] = await f.db.select().from(students).where(eq(students.id, student.id));
+    expect(s!.courseId).toBe(course.id);
+    expect(await monthlyAmountOf(f.db, s!)).toBe(14300);
   });
 });
 

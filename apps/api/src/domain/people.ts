@@ -414,10 +414,12 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
   if (filter.pendingApproval) conds.push(eq(students.approved, false));
   const { graceDays } = await getSettings(ctx.db);
   const unpaid = await ctx.db
-    .select({ studentId: payments.studentId, month: payments.month })
+    .select({ studentId: payments.studentId, month: payments.month, status: payments.status })
     .from(payments)
     .where(and(eq(payments.kind, 'monthly'), inArray(payments.status, ['pending', 'failed'])));
-  const overdue = new Set(unpaid.filter((p) => p.month && startOfMonth(p.month).getTime() + graceDays * DAY_MS < ctx.now().getTime()).map((p) => p.studentId));
+  const late = unpaid.filter((p) => p.month && startOfMonth(p.month).getTime() + graceDays * DAY_MS < ctx.now().getTime());
+  const overdue = new Set(late.map((p) => p.studentId));
+  const failed = new Set(late.filter((p) => p.status === 'failed').map((p) => p.studentId));
   const rows = await ctx.db
     .select({
       id: students.id,
@@ -438,7 +440,7 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
     .where(conds.length ? and(...conds) : undefined);
   // 通っている人を先に、その中は五十音に近い順に並べる（DB の文字コード順では、名前を探しにくい）
   return rows
-    .map((r) => ({ ...r, /** 月謝の未払いが猶予を過ぎて、予約が止まっている（PY-10） */ overdue: overdue.has(r.id) }))
+    .map((r) => ({ ...r, /** 月謝の未払いが猶予を過ぎて、予約が止まっている（PY-10） */ overdue: overdue.has(r.id), /** カードの決済に失敗している（カードを直してもらう） */ overdueFailed: failed.has(r.id) }))
     .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.name.localeCompare(b.name, 'ja'));
 }
 
@@ -511,6 +513,8 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
     /** outcome: 予約した回数が、そのあとどうなったか（欠席・締切後のキャンセルでも、回数は戻らない。RS-05） */
     creditLedger: ledger.map(({ reservation: r, ...l }) => ({ ...l, outcome: r ? lessonMark(r, ctx.now()) : null })),
     payments: paymentRows,
+    /** 月謝が、入会のお支払いに含まれている月（入会した月） */
+    enrollmentMonths: paymentRows.filter((p) => p.kind === 'enrollment' && p.status === 'succeeded' && p.paidAt).map((p) => monthOf(p.paidAt!)),
     /** カード払いなのにカードが未登録（PY-03） */
     needsCard: needsCard(s),
     autopay: hasAutopay(s),

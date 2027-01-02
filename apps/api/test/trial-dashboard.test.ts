@@ -40,7 +40,7 @@ describe('TR-01 体験レッスンの申込', () => {
     });
     expect(booked.status).toBe(201);
     expect((await admin.get('/trial-requests')).data[0].status).toBe('scheduled');
-    expect(f.mail.sent.at(-1)).toMatchObject({ to: 'trial@example.test', subject: expect.stringContaining('体験レッスンのご予約が確定') });
+    expect(f.mail.sent.at(-1)).toMatchObject({ to: 'trial@example.test', subject: expect.stringContaining('体験レッスンの予約が確定') });
     expect(await f.db.select().from(creditLedger)).toHaveLength(0);
     const day = (await admin.get('/reservations?from=2026-10-22&to=2026-10-22')).data;
     expect(day.map((r: any) => r.trialRequestId)).toEqual([req.id]);
@@ -215,6 +215,16 @@ describe('DB-01〜04 管理者のダッシュボード', () => {
     await cancelAsAdmin(f.ctx, f.admin, r.id, { refund: true });
     d = (await admin.get('/dashboard')).data.reservations;
     expect(d.week).toEqual([]);
+    expect(d.cancelledToday).toEqual([]);
+    // 今日のレッスンが取り消されたら、どこがなぜ空いたかを、今日の一覧に出す
+    const again = await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-21', '16:00') });
+    f.clock.now = jst('2026-10-21', '09:00');
+    await cancelAsAdmin(f.ctx, f.admin, again.id, { refund: false });
+    d = (await admin.get('/dashboard')).data.reservations;
+    expect(d.today).toEqual([]);
+    const at15 = { studentName: '太郎', teacherName: '講師A', cancelledByAdmin: true };
+    expect(d.cancelledToday).toHaveLength(2);
+    expect(d.cancelledToday).toEqual(expect.arrayContaining([expect.objectContaining({ ...at15, cancelKind: 'admin' }), expect.objectContaining({ ...at15, cancelKind: 'student_late' })]));
   });
 
   test('DB-03 未払い・決済失敗の生徒と猶予期間の残り日数。入金済みにすると消える', async () => {

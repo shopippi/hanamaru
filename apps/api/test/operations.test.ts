@@ -242,6 +242,10 @@ describe('ST-01 生徒の一覧', () => {
     const aoi = (await listStudents(f.ctx, f.admin))[0]!;
     await f.db.insert(payments).values({ studentId: aoi.id, kind: 'monthly', method: 'cash', month: '2026-10', amount: 14300, status: 'pending' });
     expect((await listStudents(f.ctx, f.admin)).map((s) => s.overdue)).toEqual([true, false, false]);
+    // カードの決済に失敗しているのか、まだ入金がないのかも分ける
+    expect((await listStudents(f.ctx, f.admin))[0]!.overdueFailed).toBe(false);
+    await f.db.update(payments).set({ status: 'failed' });
+    expect((await listStudents(f.ctx, f.admin))[0]!.overdueFailed).toBe(true);
   });
 });
 

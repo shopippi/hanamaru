@@ -113,7 +113,7 @@ export function Students() {
                         {s.approved ? STUDENT_STATUS_LABEL[s.status] : <Flag>承認待ち</Flag>}
                         {s.overdue && (
                           <span className="also">
-                            <UrgentFlag>未払い</UrgentFlag>
+                            <UrgentFlag>{s.overdueFailed ? '決済失敗' : '未払い'}</UrgentFlag>
                           </span>
                         )}
                         {s.scheduledStatus && s.scheduledStatusAt && (
@@ -326,7 +326,8 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
             使える講師の名前: {names.data[1].filter((t) => t.active).map((t) => t.name).join('、') || 'まだありません'}
           </li>
         )}
-        <li>同じログインメールの行は、同じ家庭のきょうだいとして登録します。「生徒のメール」は、保護者と別のアドレスに知らせるときだけ書きます。</li>
+        <li>ログイン用のメールアドレスは、「ログインメール」の列に書きます。</li>
+        <li>「ログインメール」が同じ行は、同じ家庭のきょうだいとして登録します。「生徒のメール」は、保護者と別のアドレスに知らせるときだけ書きます。</li>
       </ul>
       <div className="row">
         <a className="btn btn-secondary" href={SAMPLE_CSV} download="生徒の登録の見本.csv">

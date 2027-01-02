@@ -1,5 +1,5 @@
-import { and, asc, count, eq, gte, inArray, lt, ne, type SQL } from 'drizzle-orm';
-import { chargeItems, charges, lessonTypes, payments, reservations, rooms, schoolHours, students, teachers, trialRequests } from '../db/schema.js';
+import { and, asc, count, eq, gte, inArray, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { accounts, chargeItems, charges, lessonTypes, payments, reservations, rooms, schoolHours, students, teachers, trialRequests } from '../db/schema.js';
 import { addDays, addMonths, dateOf, DAY_MS, jst, monthOf, startOfMonth, weekdayOf, type Month } from '../lib/time.js';
 import { assertAdmin } from './access.js';
 import { creditShortages } from './booking.js';
@@ -45,6 +45,9 @@ async function upcoming(ctx: Ctx) {
       online: lessonTypes.online,
       phone: students.phone,
       trialPhone: trialRequests.phone,
+      cancelKind: reservations.cancelKind,
+      /** 教室が取り消した（本人の締切後のキャンセルと見分ける） */
+      cancelledByAdmin: sql<boolean>`coalesce(${accounts.role} = 'admin', false)`,
     })
     .from(reservations)
     .innerJoin(teachers, eq(teachers.id, reservations.teacherId))
@@ -52,11 +55,16 @@ async function upcoming(ctx: Ctx) {
     .leftJoin(rooms, eq(rooms.id, reservations.roomId))
     .leftJoin(students, eq(students.id, reservations.studentId))
     .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
-    .where(and(inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, from), lt(reservations.startsAt, to)))
+    .leftJoin(accounts, eq(accounts.id, reservations.cancelledBy))
+    // 取り消したものも返す。朝に、どの枠が空いたかが分かるように。日時を変えたものは、新しい予約のほうに出る
+    .where(and(or(inArray(reservations.status, ['pending', 'confirmed']), ne(reservations.cancelKind, 'rescheduled')), gte(reservations.startsAt, from), lt(reservations.startsAt, to)))
     .orderBy(asc(reservations.startsAt));
-  const list = rows.map((r) => ({ ...r, studentName: r.studentName ?? `体験: ${r.trialName ?? ''}`, trialName: undefined, phone: r.phone ?? r.trialPhone, trialPhone: undefined }));
+  const all = rows.map((r) => ({ ...r, studentName: r.studentName ?? `体験: ${r.trialName ?? ''}`, trialName: undefined, phone: r.phone ?? r.trialPhone, trialPhone: undefined }));
+  const list = all.filter((r) => r.status !== 'cancelled');
   return {
     today: list.filter((r) => dateOf(r.startsAt) === today),
+    /** 今日のレッスンのうち、取り消されたもの */
+    cancelledToday: all.filter((r) => r.status === 'cancelled' && dateOf(r.startsAt) === today),
     week: list,
     weekStart: monday,
   };
@@ -140,7 +148,7 @@ export async function unpaidPayments(ctx: Ctx, actor: Actor) {
 export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } = {}) {
   assertAdmin(actor);
   const month = opts.month ?? monthOf(ctx.now());
-  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials, finishedTrials, cancelledToday, unmarked, noHours, overdueCharges] =
+  const [counts, reservationsView, unpaidList, teacherStats, shortages, pendingApproval, pending, newTrials, finishedTrials, unmarked, noHours, overdueCharges] =
     await Promise.all([
       statusCounts(ctx),
       upcoming(ctx),
@@ -156,11 +164,6 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
         .from(trialRequests)
         .innerJoin(reservations, and(eq(reservations.trialRequestId, trialRequests.id), eq(reservations.status, 'confirmed')))
         .where(and(eq(trialRequests.status, 'scheduled'), lt(reservations.endsAt, ctx.now()))),
-      // 今日のレッスンのうち、取り消されたもの。日時を変えたものは数えない
-      ctx.db
-        .select({ n: count() })
-        .from(reservations)
-        .where(and(eq(reservations.status, 'cancelled'), ne(reservations.cancelKind, 'rescheduled'), gte(reservations.startsAt, jst(dateOf(ctx.now()))), lt(reservations.startsAt, jst(addDays(dateOf(ctx.now()), 1))))),
       unmarkedReservations(ctx, actor, true),
       monthWithoutHours(ctx),
       // 期限を過ぎた、単発の請求の未払い（PY-17）
@@ -172,7 +175,7 @@ export async function dashboard(ctx: Ctx, actor: Actor, opts: { month?: Month } 
     ]);
   return {
     studentCounts: counts,
-    reservations: { ...reservationsView, cancelledToday: cancelledToday[0]?.n ?? 0 },
+    reservations: reservationsView,
     unpaid: unpaidList,
     teacherStats: { month, teachers: teacherStats },
     // 対応が必要なもの（ST-02 の承認、RS-06 の仮予約、TR-01 の申込、RS-07 の回数不足）

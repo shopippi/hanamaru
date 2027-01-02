@@ -26,6 +26,7 @@ table.table {
   border-top: 1px solid var(--rule-soft);
 }
 .table th {
+  word-break: keep-all;
   height: 40px;
   padding-top: 6px;
   padding-bottom: 6px;
@@ -77,13 +78,6 @@ table.table {
   padding: 0 0 var(--s2);
   font-size: var(--t-sm);
   color: var(--text-muted);
-}
-.table-caption .total {
-  display: block;
-}
-.table-caption strong {
-  margin-right: var(--s3);
-  color: var(--ink);
 }
 /*
  * 置いた場所が狭いか、文字が大きいときは、表を横に送らせず、1件を数行に積む（MB-09）。
@@ -147,46 +141,36 @@ table.table {
     text-align: right;
   }
   /* 操作のある行。1行目に名前と金額、2行目に残りと操作。入りきらなければ折り返す */
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link) {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
   }
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline)::before {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link)::before {
     content: '';
     order: -1;
     flex: 0 0 100%;
   }
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='title'] {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link) > td[data-m='title'] {
     order: -2;
-    flex: 1 1 60%;
+    flex: 1 1 min(60%, 9em);
   }
-  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline) > td[data-m='end'] {
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link) > td[data-m='end'] {
     order: -2;
   }
   /* 方法の右に、状態を続ける。文字が大きくて入らないときだけ次の行へ */
   .table.rows-sm td[data-m='rest'] {
     flex: 1 1 13em;
   }
-  /* 生徒の一覧。2行目の左に保護者、右に電話 */
-  .table.rows-sm td[data-m='sub'] {
-    grid-area: 2 / 1;
-  }
-  .table.rows-sm td[data-m='sub-end'] {
-    grid-area: 2 / 2;
-    text-align: right;
+  /* 生徒の一覧。2行目の左に保護者、右に電話。入りきらなければ、電話だけを次の行に置く */
+  .table.rows-sm .row-link > td[data-m='sub'] {
+    flex: 1 1 auto;
+    max-width: 100%;
   }
   .table.rows-sm td[data-m='action'] {
     margin-top: var(--s2);
     margin-left: auto;
     text-align: right;
-  }
-  /* 文字をとても大きくしたときは、横に並べずに1つずつ積む */
-  @container place (max-width: 16rem) {
-    .table.rows-sm tr.row-link > td:is([data-m='end'], [data-m='sub'], [data-m='sub-end']) {
-      grid-area: auto / 1 / auto / -1;
-      text-align: left;
-    }
   }
   .table.rows-sm td[data-label]::before {
     content: attr(data-label) '\3000';
@@ -209,6 +193,7 @@ table.table {
     transform: translateY(-50%) rotate(45deg);
   }
   .table.rows-sm .row-link td[data-m='title'] a {
+    color: var(--ink);
     text-decoration: none;
   }
   .table.rows-sm .row-link td[data-m='title'] a::after {
@@ -229,12 +214,6 @@ table.table {
 }
 /* 料金の2つの表。上下で列の位置をそろえる */
 @container place (min-width: 36rem) {
-  /* 行ごと押せるのはスマホだけ。表では、名前に矢印を付けて開けることを示す */
-  .table .row-link td[data-m='title'] > a::after {
-    content: '\00a0\00a0\00a0' / '';
-    background: currentcolor;
-    mask: var(--chevron) right 1px center / auto 0.62em no-repeat;
-  }
   .table.prices {
     table-layout: fixed;
   }
@@ -243,6 +222,9 @@ table.table {
   }
   .table.prices th:first-child {
     width: auto;
+  }
+  .table.prices th:last-child {
+    width: 14rem;
   }
 }
 /* 列の少ない表（講師別のレッスン数）は、もっと狭くなるまで表のまま出す */
@@ -305,4 +287,22 @@ table.table {
 
 .table tr.off td {
   color: var(--text-muted);
+}
+
+/* 講師別のレッスン数。名前と数字が離れすぎないよう、広い画面でも列を詰める */
+@container place (min-width: 42rem) {
+  .table.rows-sm.stats {
+    width: auto;
+  }
+  .table.stats th:first-child {
+    width: 14rem;
+  }
+  .table.stats th:not(:first-child) {
+    width: 10rem;
+  }
+}
+/* 表の中の時間や名前は、言葉の途中で切らない */
+.table td:not([data-m='title']) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }

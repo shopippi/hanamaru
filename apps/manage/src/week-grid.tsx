@@ -11,11 +11,16 @@ const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)
 const USUAL: [number, number] = [10 * 60, 20 * 60];
 
 type Range = { startTime: string; endTime: string };
-/** 講師の空き時間のうち、予約を受け付ける時間。対面は、教室の受付時間と重なるところだけ（AV-08） */
-export function teacherOpenHours(days: AvCalendarDay[], types: LessonType[]): Map<string, Range[]> {
+/** 予約を受け付ける時間。講師が何人かのときは、だれか1人でも空いている時間。対面は、教室の受付時間と重なるところだけ（AV-08） */
+export function openHours(teachers: AvCalendarDay[][], types: LessonType[]): Map<string, Range[]> {
   const online = new Set(types.filter((t) => t.online).map((t) => t.id));
   const both = (a: Range, b: Range) => ({ startTime: a.startTime > b.startTime ? a.startTime : b.startTime, endTime: a.endTime < b.endTime ? a.endTime : b.endTime });
-  return new Map(days.map((d) => [d.date, mergeRanges(d.windows.flatMap((w) => (online.has(w.lessonTypeId) ? [w] : d.school.map((s) => both(w, s)).filter((r) => r.startTime < r.endTime))))]));
+  const out = new Map<string, Range[]>();
+  for (const d of teachers.flat()) {
+    const ranges = d.windows.flatMap((w) => (online.has(w.lessonTypeId) ? [w] : d.school.map((s) => both(w, s)).filter((r) => r.startTime < r.endTime)));
+    out.set(d.date, mergeRanges([...(out.get(d.date) ?? []), ...ranges]));
+  }
+  return out;
 }
 
 /** 押したところの時刻（1時間ごと）。空き時間が途中から始まるときは、その始まり */

@@ -4,6 +4,7 @@ import { creditLedger, enrollmentPackages, students } from '../src/db/schema.js'
 import { recordCashEnrollment } from '../src/domain/billing.js';
 import { bookAsStudent, cancelAsAdmin, cancelAsStudent, markAttendance, reservationsOfStudent, slotsForStudent } from '../src/domain/booking.js';
 import { studentHome } from '../src/domain/home.js';
+import { studentDetailForAdmin } from '../src/domain/people.js';
 import { createClosure } from '../src/domain/schedule.js';
 import { jst } from '../src/lib/time.js';
 import { setup } from './fixtures.js';
@@ -89,8 +90,10 @@ describe('MB-01 今月の記録の状態', () => {
     const flags = async () => (await reservationsOfStudent(f.ctx, actor, student.id)).map((x) => [x.canChange, x.canCancel]);
     f.clock.now = jst('2026-10-21', '15:00');
     expect(await flags()).toEqual([[true, true]]);
+    expect((await studentHome(f.ctx, actor, student.id)).nextReservation).toMatchObject({ canChange: true });
     f.clock.now = jst('2026-10-21', '15:01');
     expect(await flags()).toEqual([[false, true]]);
+    expect((await studentHome(f.ctx, actor, student.id)).nextReservation).toMatchObject({ canChange: false });
     f.clock.now = r.startsAt;
     expect(await flags()).toEqual([[false, false]]);
   });
@@ -104,6 +107,8 @@ describe('MB-01 お支払いと回数の説明が、実際と食い違わない'
     const [pkg] = await f.db.insert(enrollmentPackages).values({ name: '月4回（最初の月）', admissionFee: 0, lessonCount: 4, lessonsPrice: 20000 }).returning();
     expect((await studentHome(f.ctx, actor, student.id)).payment).toBe('none');
     await recordCashEnrollment(f.ctx, f.admin, student.id, pkg!.id);
+    // 管理の画面でも、この月の月謝は「入会のお支払いに含む」と分かる
+    expect((await studentDetailForAdmin(f.ctx, f.admin, student.id)).enrollmentMonths).toEqual(['2026-10']);
     expect(await studentHome(f.ctx, actor, student.id)).toMatchObject({ payment: 'paid', remaining: 4, student: { status: 'active' } });
     f.clock.now = jst('2026-11-02', '12:00');
     expect((await studentHome(f.ctx, actor, student.id)).payment).toBe('none');

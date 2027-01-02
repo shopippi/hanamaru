@@ -4,6 +4,7 @@ import {
   ConfirmDialog,
   DayCell,
   Empty,
+  LessonLine,
   LessonName,
   Loadable,
   Skeleton,
@@ -65,7 +66,7 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
               <dd>
                 <span className="nowrap">{fmtDateTime(r.cancelDeadline)}までなら、</span><wbr />
                 <span className="nowrap">回数が戻ります。</span><wbr />
-                <span className="nowrap">過ぎると1回使用です。</span>
+                <span className="nowrap">過ぎると、回数は戻りません。</span>
               </dd>
             </div>
           )}
@@ -87,7 +88,7 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
         ) : (
           <p>日時を変えたいときは、キャンセルする前に、空いている日時を教室にご確認ください。</p>
         ))}
-      {!refundable && <p>キャンセルの締切を過ぎたため、キャンセルしても回数は戻りません。</p>}
+      {!refundable && <p>キャンセルの締切を過ぎました。キャンセルしても、回数は戻りません。</p>}
     </div>
   );
 }
@@ -121,7 +122,7 @@ function PastList({ past }: { past: Reservation[] }) {
             <span className="list-row-main">
               <span className="num">{fmtDateTime(r.startsAt)}</span>
               <span className="list-meta">
-                {r.teacherName}・<LessonName>{r.lessonTypeName}</LessonName>
+                <LessonLine teacher={r.teacherName} lesson={r.lessonTypeName} />
               </span>
             </span>
             <span className="past-result">
@@ -241,7 +242,7 @@ export function Reservations() {
                           {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">{changed ? '変更しました' : '予約しました'}</span>}
                         </p>
                         <p className="list-meta">
-                          {r.teacherName}・<LessonName>{r.lessonTypeName}</LessonName>
+                          <LessonLine teacher={r.teacherName} lesson={r.lessonTypeName} />
                         </p>
                         {r.off && r.refunded && <p>回数は戻りました。</p>}
                         {r.canCancel && (
@@ -293,7 +294,8 @@ export function Reservations() {
       >
         {preview && (
           <div className="stack">
-            {/* 読まずに押さないよう、いちばん上に出す（UI-15） */}
+            {/* 読まずに押さないよう、いちばん上に出す（UI-15）。文字を大きくしていても、ボタンを押す前に目に入る */}
+            <p className="strong">キャンセルすると、元に戻せません。</p>
             {!preview.refund && <Warning title="締切を過ぎているため、回数は戻りません">この予約で使った1回は、キャンセルしても戻りません。</Warning>}
             {target?.canChange && (
               <p>
@@ -331,7 +333,6 @@ export function Reservations() {
                 </>
               )}
             </dl>
-            <p className="strong">キャンセルすると、元に戻せません。</p>
           </div>
         )}
       </ConfirmDialog>

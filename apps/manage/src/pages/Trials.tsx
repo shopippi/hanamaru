@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { Button, ConfirmDialog, Empty, LessonName, Loadable, MailText, PageHeader, RowsSkeleton, Select, fmtDate, fmtDateTime, fmtTime, fmtTimeRange, useAction, useLoad, useToast } from '@hanamaru/ui';
+import { Button, ConfirmDialog, Empty, LessonLine, Loadable, MailText, PageHeader, RowsSkeleton, Select, fmtDate, fmtDateTime, fmtTime, fmtTimeRange, useAction, useLoad, useToast } from '@hanamaru/ui';
 import { api, type LessonType, type Teacher } from '../api.js';
-import { Flag, None, SlotPicker } from '../parts.js';
+import { Flag, None, SlotPicker, useMailNote } from '../parts.js';
 
 // 体験の申し込み（TR-01）
 
@@ -26,6 +26,7 @@ const moves = (t: TrialRequest) => !!t.reservation && new Date(t.reservation.sta
 
 export function Trials() {
   const toast = useToast();
+  const mail = useMailNote();
   const { state, reload } = useLoad(() => Promise.all([api.get<TrialRequest[]>('/trial-requests'), api.get<Teacher[]>('/teachers'), api.get<LessonType[]>('/lesson-types')]), []);
   const [booking, setBooking] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<TrialRequest | null>(null);
@@ -52,7 +53,7 @@ export function Trials() {
   });
   return (
     <div>
-      <PageHeader title="体験" description="日時を決めると、申し込んだ方に確定のメールを送ります。" />
+      <PageHeader title="体験" description={mail('reservation_confirmed', '日時を決めると、申し込んだ方に確定のメールを送ります。')} />
       <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
         {([list, teachers, types]) => {
           const active = teachers.filter((x) => x.active);
@@ -75,7 +76,7 @@ export function Trials() {
                           <span className="nowrap">{fmtDate(t.reservation.startsAt)}</span><wbr />
                           <span className="nowrap">{fmtTimeRange(t.reservation.startsAt, t.reservation.endsAt)}</span>
                           <span className="summary-note">
-                            {t.reservation.teacherName}・<LessonName>{t.reservation.lessonTypeName}</LessonName>
+                            <LessonLine teacher={t.reservation.teacherName} lesson={t.reservation.lessonTypeName} />
                           </span>
                         </strong>
                       ),
@@ -122,6 +123,14 @@ export function Trials() {
                   </button>
                 </div>
               )}
+              {/* 押し間違えたときに、元に戻せるようにする */}
+              {t.status === 'done' && t.reservation && (
+                <div className="row">
+                  <button type="button" className="link-btn quiet" aria-label={`${t.name}さんの体験を日時確定に戻す`} disabled={act.pending} onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'scheduled' }), '日時確定に戻しました')}>
+                    日時確定に戻す
+                  </button>
+                </div>
+              )}
               {booking === t.id && (
                 <div className="stack">
                   {moves(t) && <p>新しい日時を選ぶまで、今の予約は残ります。</p>}
@@ -147,13 +156,13 @@ export function Trials() {
                       personName={t.name}
                       before={moves(t) ? t.reservation! : undefined}
                       title={moves(t) ? 'この日時に変更しますか' : 'この日時で決めますか'}
-                      note={moves(t) ? `今の予約を取り消し、${t.name}さんに、日時の変更をメールでお知らせします。` : `${t.name}さんに、確定のメールを送ります。`}
-                      confirmLabel={moves(t) ? '変更してメールを送る' : '決めてメールを送る'}
+                      note={mail('reservation_confirmed', moves(t) ? `${t.name}さんに、日時の変更をメールでお知らせします。` : `${t.name}さんに、確定のメールを送ります。`)}
+                      confirmLabel={moves(t) ? '変更する' : 'この日時に決める'}
                       pending={act.pending}
                       onBook={(x) =>
                         act.run(
                           () => api.post(`/trial-requests/${t.id}/reservations`, { teacherId, lessonTypeId: x.lessonTypeId, startsAt: x.startsAt }),
-                          moves(t) ? '日時を変更しました。申し込んだ方にメールを送りました' : '日時を決めました。申し込んだ方に確定のメールを送りました',
+                          moves(t) ? '日時を変更しました' : '日時を決めました',
                         )
                       }
                     />
@@ -197,9 +206,9 @@ export function Trials() {
           <div className="stack-sm">
             <p>
               {fmtDate(cancelTarget.reservation.startsAt)}
-              {fmtTime(cancelTarget.reservation.startsAt)}の予約も取り消し、申し込んだ方に次のメールを送ります。
+              {fmtTime(cancelTarget.reservation.startsAt)}の予約も取り消します。{mail('reservation_cancelled', '申し込んだ方には、次のメールを送ります。')}
             </p>
-            <p className="last-record small">「次の体験レッスンの予約をキャンセルしました。またのお申し込みをお待ちしています。」</p>
+            {mail.on('reservation_cancelled') && <p className="last-record small">「次の体験レッスンの予約をキャンセルしました。またのお申し込みをお待ちしています。」</p>}
             <p>日時だけを変えるときは、取り消さずに「日時を変更する」を押してください。</p>
           </div>
         ) : (

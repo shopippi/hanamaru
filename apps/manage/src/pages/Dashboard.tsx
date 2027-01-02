@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  LessonLine,
   LessonName,
   ColumnsSkeleton,
   IconAlert,
@@ -26,7 +27,7 @@ import {
   todayLine,
   useLoad,
 } from '@hanamaru/ui';
-import { api } from '../api.js';
+import { api, cancelReason } from '../api.js';
 import { AttendanceToggle, Flag, None, UnpaidFlag } from '../parts.js';
 
 // ホーム（ダッシュボード。3.10）。今日やることが上に来る順に並べる: 対応が必要なこと、予約、未払い、人数、講師別
@@ -37,8 +38,8 @@ interface Dash {
     today: Res[];
     week: Res[];
     weekStart: string;
-    /** 今日取り消された、今日からの予約の数 */
-    cancelledToday: number;
+    /** 今日のレッスンのうち、取り消されたもの */
+    cancelledToday: Res[];
   };
   unpaid: { paymentId: string; studentId: string; studentName: string; month: string; method: string; amount: number; status: string; graceDaysLeft: number }[];
   teacherStats: { month: string; teachers: { teacherId: string; name: string; lessons: number; done: number; teacherCancels: number }[] };
@@ -79,6 +80,8 @@ interface Res {
   lessonTypeName: string;
   /** オンラインのレッスン（RS-09） */
   online?: boolean;
+  cancelKind?: string | null;
+  cancelledByAdmin?: boolean;
 }
 
 /** 対応が必要なことの1行。行のどこを押しても、その画面が開く */
@@ -143,7 +146,8 @@ export function Dashboard() {
             d.todo.systemAttention > 0 && { key: 'sys', to: '/system', label: 'システムの確認', count: `${d.todo.systemAttention}件` },
           ];
           const todos = rows.filter((t): t is Todo => !!t);
-          const list = range === 'today' ? d.reservations.today : d.reservations.week;
+          // 今日は、取り消された枠も時刻の順に並べる。どこが空いたかを、朝いちばんに知るため
+          const list = range === 'today' ? [...d.reservations.today, ...d.reservations.cancelledToday].sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : d.reservations.week;
           const groups = new Map<string, Res[]>();
           for (const r of list) {
             const k = groupBy === 'teacher' ? r.teacherName : r.online ? 'オンライン' : (r.roomName ?? '部屋の指定なし');
@@ -196,10 +200,19 @@ export function Dashboard() {
                       <section key={name} className="group">
                         <h3 className="group-title">
                           {name}
-                          <span>{rs.length}件</span>
+                          <span>{rs.filter((r) => !r.cancelKind).length}件</span>
                         </h3>
                         <ul className="list">
-                          {rs.map((r) => (
+                          {rs.map((r) =>
+                            r.cancelKind ? (
+                              <li key={r.id} className="list-row res-row cancelled">
+                                <span className="time-cell num">{fmtTimeRange(r.startsAt, r.endsAt)}</span>
+                                <span className="list-row-main">
+                                  <span>{r.studentName}</span>
+                                  <span className="list-meta">取り消し（{cancelReason(r)}）</span>
+                                </span>
+                              </li>
+                            ) : (
                             <li key={r.id} className="list-row res-row">
                               <span className="time-cell num">
                                 {range === 'week' && <span className="list-meta">{fmtDate(r.startsAt)}</span>}
@@ -212,8 +225,7 @@ export function Dashboard() {
                                   {r.studentId ? <Link to={`/students/${r.studentId}`}>{r.studentName}</Link> : r.trialRequestId ? <Link to={`/trials#t-${r.trialRequestId}`}>{r.studentName}</Link> : r.studentName} {r.status === 'pending' && <Flag>仮予約</Flag>}
                                 </span>
                                 <span className="list-meta">
-                                  <LessonName>{r.lessonTypeName}</LessonName>
-                                  {groupBy === 'room' ? `・${r.teacherName}` : ''}
+                                  {groupBy === 'room' ? <LessonLine teacher={r.teacherName} lesson={r.lessonTypeName} /> : <LessonName>{r.lessonTypeName}</LessonName>}
                                 </span>
                                 {r.phone && aroundStart(r) && (
                                   <span className="list-meta">
@@ -227,13 +239,13 @@ export function Dashboard() {
                                 </span>
                               )}
                             </li>
-                          ))}
+                            ),
+                          )}
                         </ul>
                       </section>
                     ))
                   )}
                   <p className="row">
-                    {range === 'today' && d.reservations.cancelledToday > 0 && <span className="muted">今日の取り消し {d.reservations.cancelledToday}件</span>}
                     <Link className="link-btn" to="/calendar">
                       予約の画面で開く
                     </Link>
@@ -264,7 +276,7 @@ export function Dashboard() {
 
               <Panel title="講師別のレッスン数" flush>
                 <Stepper as="h3" label={fmtMonth(d.teacherStats.month)} prev="前の月" next="次の月" onPrev={() => setMonth(shiftMonthKey(month, -1))} onNext={() => setMonth(shiftMonthKey(month, 1))} />
-                <table role="table" className="table rows-sm few">
+                <table role="table" className="table rows-sm few stats">
                   <thead role="rowgroup">
                     <tr role="row">
                       <th role="columnheader" scope="col">講師</th>

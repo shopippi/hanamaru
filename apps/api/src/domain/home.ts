@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { courses, lessonTypes, payments, reservations, students, teachers } from '../db/schema.js';
 import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js';
 import { studentForActor } from './access.js';
-import { bookableMonths, reservationsOfStudent, studentBlocker, unpaidMonths } from './booking.js';
+import { changeDeadlineOf, bookableMonths, reservationsOfStudent, studentBlocker, unpaidMonths } from './booking.js';
 import type { Actor, Ctx } from './context.js';
 import { needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
 import { availableCredits, carriedInto, carriedRemaining, hasAutopay } from './credits.js';
@@ -137,7 +137,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
       /** まだ1日も公開していないとき、予約の受付が始まる日（RS-03）。受け付けていれば null */
       opensOn: months.some((m) => m.month === addMonths(month, 1)) ? null : dateOf(new Date(next1.getTime() - settings.publishWeeks * 7 * DAY_MS)),
     },
-    nextReservation: next ?? null,
+    /** canChange: 生徒が自分で日時を変えられるか（締切は RS-04） */
+    nextReservation: next ? { ...next, canChange: next.startsAt > now && now <= changeDeadlineOf(settings, next.startsAt) } : null,
     usual: usual ?? null,
     payment,
     /** 前の月から残っている未払いの月謝（金額は税込） */

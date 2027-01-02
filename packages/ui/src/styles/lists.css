@@ -170,19 +170,11 @@
   font-weight: 700;
   line-height: 1.5;
 }
-/* 名前を押すと、その人の画面が開く。下線の代わりに、小さな矢印で示す */
+/* 名前だけを押す一覧。濃紺の太字で、押せることを示す。行のどこでも押せる一覧は、墨の字の名前と、右端の矢印 */
 .list-title > a,
 a.list-title,
 .table td[data-m='title'] > a {
   text-decoration: none;
-}
-/* 矢印は、折り返しのない空白の上に描く。名前の最後の字から離れず、次の行の字とも重ならない */
-.list-title > a::after,
-a.list-title::after,
-.table tr:not(.row-link) td[data-m='title'] > a::after {
-  content: '\00a0\00a0\00a0' / '';
-  background: currentcolor;
-  mask: var(--chevron) right 1px center / auto 0.62em no-repeat;
 }
 @media (hover: hover) {
   .list-title > a:hover,
@@ -355,8 +347,10 @@ a.list-row {
 }
 /* これまでの予約の、回数の扱い（「回数は戻りました」「1回使用」） */
 .past-result {
-  flex: none;
-  text-align: right;
+  flex: 0 1 auto;
+  /* 「キャンセル」の幅。短い言葉の行も、左の端をそろえる */
+  min-width: 5em;
+  text-align: left;
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
@@ -437,6 +431,13 @@ a.list-title,
   margin-block: calc(-1 * var(--reach));
   padding-block: var(--reach);
 }
+/* 名前が2行になっても、時刻や金額と1行目をそろえる（inline-block では、2行目にそろってしまう） */
+.list-title > a,
+a.list-title,
+.table td[data-m='title'] > a {
+  display: inline-flex;
+  max-width: 100%;
+}
 
 /* 状態: ふつうの状態は文字だけ。人が気づくべき例外だけ、枠の付いた札にする */
 .badge {
@@ -513,7 +514,7 @@ a.list-title,
     display: grid;
     grid-template-columns: 7.5rem minmax(0, 1fr) auto;
     gap: 0 var(--s4);
-    align-items: baseline;
+    align-items: first baseline;
   }
   .res-row > .list-row-main,
   .res-row > .res-actions,

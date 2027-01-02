@@ -31,7 +31,7 @@ export async function loginAdmin(page: Page) {
 /** 予約の画面で、講師・受け方・レッスンの選ぶ欄を開く（いつものレッスンが分かるときは、1行にまとめてある） */
 export async function openChoices(page: Page) {
   await page.locator('.timetable').waitFor();
-  const change = page.getByRole('button', { name: '講師・レッスンを変更する' });
+  const change = page.getByRole('button', { name: 'ほかの講師・レッスンを選ぶ' });
   if (await change.isVisible()) await change.click();
 }
 

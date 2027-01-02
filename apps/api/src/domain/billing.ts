@@ -204,6 +204,8 @@ export async function revisePrice(ctx: Ctx, actor: Actor, courseId: string, raw:
     await tx.update(coursePrices).set({ isCurrent: false }).where(eq(coursePrices.courseId, courseId));
     const [price] = await tx.insert(coursePrices).values({ courseId, amount: input.amount, isCurrent: true }).returning();
     if (input.applyToExisting) {
+      // 今の生徒への改定の予定は、コースごとに1つだけ。月や金額を直して入れ直したとき、前の予定も効いてしまわないように
+      await tx.delete(priceChanges).where(and(eq(priceChanges.courseId, courseId), isNull(priceChanges.appliedAt)));
       await tx.insert(priceChanges).values({
         courseId,
         toPriceId: price!.id,
@@ -216,14 +218,30 @@ export async function revisePrice(ctx: Ctx, actor: Actor, courseId: string, raw:
   });
 }
 
+/** 今の生徒への改定の予定を取りやめる（PY-14）。これから入会する生徒の料金は、改定したまま変わらない */
+export async function cancelPriceChange(ctx: Ctx, actor: Actor, courseId: string): Promise<void> {
+  assertAdmin(actor);
+  await ctx.db.transaction(async (tx) => {
+    const gone = await tx
+      .delete(priceChanges)
+      .where(and(eq(priceChanges.courseId, courseId), isNull(priceChanges.appliedAt)))
+      .returning({ effectiveMonth: priceChanges.effectiveMonth });
+    if (gone.length === 0) throw conflict('改定の予定はありません。すでに新しい料金に切り替わったか、取りやめられています');
+    await audit(tx, actor, 'course.price.cancel', 'course', courseId, { effectiveMonth: gone[0]!.effectiveMonth });
+  });
+}
+
 /** 適用月の前日になった料金改定を、既存の生徒に反映する（定期処理） */
 export async function applyPriceChanges(ctx: Ctx): Promise<number> {
   const now = ctx.now();
-  const due = await ctx.db.select().from(priceChanges).where(sql`${priceChanges.appliedAt} is null`);
+  const due = await ctx.db.select().from(priceChanges).where(isNull(priceChanges.appliedAt)).orderBy(asc(priceChanges.effectiveMonth), asc(priceChanges.createdAt));
   let n = 0;
   for (const change of due) {
     if (now.getTime() < startOfMonth(change.effectiveMonth).getTime() - DAY_MS) continue;
     await ctx.db.transaction(async (tx) => {
+      // 読んだあとに、管理者が予定を取りやめているかもしれない
+      const claimed = await tx.update(priceChanges).set({ appliedAt: now }).where(and(eq(priceChanges.id, change.id), isNull(priceChanges.appliedAt))).returning({ id: priceChanges.id });
+      if (claimed.length === 0) return;
       const [price] = await tx.select().from(coursePrices).where(eq(coursePrices.id, change.toPriceId));
       const affected = await tx.select().from(students).where(eq(students.courseId, change.courseId));
       for (const s of affected) {
@@ -232,7 +250,6 @@ export async function applyPriceChanges(ctx: Ctx): Promise<number> {
           await ctx.payments.changeSubscriptionPrice(s.stripeSubscriptionId, await stripePriceId(ctx, tx, price!));
         }
       }
-      await tx.update(priceChanges).set({ appliedAt: now }).where(eq(priceChanges.id, change.id));
       await audit(tx, SYSTEM, 'course.price.apply', 'course', change.courseId, { students: affected.length });
       n++;
     });
@@ -323,7 +340,7 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     // 設定で止めている支払い方法は出さない（PY-04）
     methods: (
       [
-        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple\u00a0Pay・Google\u00a0Payも使えます。', recommended: true },
+        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple\u00a0PayとGoogle\u00a0Payも使えます。', recommended: true },
         { method: 'konbini', label: 'コンビニ払い', note: '毎月1日に、お支払い用のリンクをメールでお送りします。', recommended: false },
         { method: 'paypay', label: 'PayPay', note: '毎月1日に、お支払い用のリンクをメールでお送りします。', recommended: false },
       ] as const

@@ -139,15 +139,15 @@ async function findSlot(db: Db, input: { teacherId: string; lessonTypeId: string
 async function confirmationMail(db: Db, slot: { teacherId: string; startsAt: Date }, name: string): Promise<Message> {
   const [t] = await db.select({ name: teachers.name }).from(teachers).where(eq(teachers.id, slot.teacherId));
   return {
-    subject: '【はなまる音楽教室】体験レッスンのご予約が確定しました',
-    body: `${name} 様\n\n体験レッスンのご予約が確定しました。\n\n日時: ${formatJa(slot.startsAt)}\n講師: ${t?.name ?? ''}\n\n体験レッスンの料金は当日、教室で現金でお支払いください。\n当日お待ちしています。` + SIGNATURE,
+    subject: '【はなまる音楽教室】体験レッスンの予約が確定しました',
+    body: `${name} 様\n\n体験レッスンの予約が確定しました。\n\n日時: ${formatJa(slot.startsAt)}\n講師: ${t?.name ?? ''}\n\n体験レッスンの料金は当日、教室で現金でお支払いください。\n当日お待ちしています。` + SIGNATURE,
   };
 }
 
 /** 日時を変えたときのお知らせ。取り消しと確定の2通に分けず、1通で伝える */
 const movedMail = (confirmed: Message, from: Date): Message => ({
   subject: '【はなまる音楽教室】体験レッスンの日時を変更しました',
-  body: confirmed.body.replace('体験レッスンのご予約が確定しました。\n\n日時:', `体験レッスンの日時を変更しました。\n\n変更前: ${formatJa(from)}\n変更後:`),
+  body: confirmed.body.replace('体験レッスンの予約が確定しました。\n\n日時:', `体験レッスンの日時を変更しました。\n\n変更前: ${formatJa(from)}\n変更後:`),
 });
 
 /**

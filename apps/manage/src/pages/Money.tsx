@@ -58,18 +58,32 @@ const failureNote = (m: PaymentRow['failureMail']) => (m?.status === 'sent' && m
 function PaymentTotals({ rows }: { rows: PaymentRow[] }) {
   const open = rows.filter((r) => r.status !== 'succeeded');
   const paid = rows.length - open.length;
-  if (open.length === 0) return <span className="num">月謝は全員（{paid}件）入金済みです。合計 {fmtYen(rows.reduce((n, r) => n + r.amount, 0))}</span>;
+  const yen = (list: PaymentRow[]) => fmtYen(list.reduce((n, r) => n + r.amount, 0));
   return (
-    <>
-      <strong className="total num">
-        月謝の未払い・決済失敗 <span className="nowrap">{open.length}件・{fmtYen(open.reduce((n, r) => n + r.amount, 0))}</span>
-      </strong>
-      {paid > 0 && (
-        <span className="total num">
-          月謝の入金済み <span className="nowrap">{paid}件・{fmtYen(rows.filter((r) => r.status === 'succeeded').reduce((n, r) => n + r.amount, 0))}</span>
-        </span>
+    <dl className="sums">
+      {open.length > 0 && (
+        <div>
+          <dt>月謝の未払い・決済失敗</dt>
+          <dd className="num">
+            <span>
+              <strong>{open.length}</strong>件
+            </span>
+            <span>{yen(open)}</span>
+          </dd>
+        </div>
       )}
-    </>
+      {paid > 0 && (
+        <div>
+          <dt>月謝の入金済み</dt>
+          <dd className="num">
+            <span>
+              <strong>{paid}</strong>件{open.length === 0 && '（全員）'}
+            </span>
+            <span>{yen(rows.filter((r) => r.status === 'succeeded'))}</span>
+          </dd>
+        </div>
+      )}
+    </dl>
   );
 }
 
@@ -112,6 +126,28 @@ export function Payments() {
   const same = target ? (data ?? []).filter((r) => r.status !== 'succeeded' && r.amount === target.amount && r.studentId !== target.studentId).map((r) => `${r.studentName}さん`) : [];
   const [from, setFrom] = useState(`${thisMonth}-01`);
   const [to, setTo] = useState(dateKey(new Date()));
+  // ほかの月と、単発の請求の未払い。数字のすぐ下に小さく添える
+  const links = (others.length > 0 || due.n > 0) && (
+    <div>
+      {others.length > 0 && (
+        <p className="other-months">
+          ほかの月の未払い:
+          {others.map((m) => (
+            <Link key={m} to={`/payments?month=${m}&unpaid=1`}>
+              {fmtMonth(m)} {open.data!.filter((u) => u.month === m).length}件
+            </Link>
+          ))}
+        </p>
+      )}
+      {due.n > 0 && (
+        <p className="other-months">
+          <Link to="/charges">
+            単発の請求の未払い{'\u00a0'}<span className="nowrap">{due.n}件・{fmtYen(due.yen)}</span>
+          </Link>
+        </p>
+      )}
+    </div>
+  );
   return (
     <div>
       <PageHeader title="入金" />
@@ -123,26 +159,16 @@ export function Payments() {
         <p className="visually-hidden" role="status">
           {data && state.kind === 'ready' && !state.stale ? `${fmtMonth(month)} ${unpaid ? '未払い・決済失敗だけ ' : ''}${data.length}件` : ''}
         </p>
-        {others.length > 0 && (
-          <p className="other-months">
-            ほかの月の未払い:
-            {others.map((m) => (
-              <Link key={m} to={`/payments?month=${m}&unpaid=1`}>
-                {fmtMonth(m)} {open.data!.filter((u) => u.month === m).length}件
-              </Link>
-            ))}
-          </p>
-        )}
-        {due.n > 0 && (
-          <p className="other-months">
-            <Link to="/charges">
-              単発の請求の未払い{'\u00a0'}<span className="nowrap">{due.n}件・{fmtYen(due.yen)}</span>
-            </Link>
-          </p>
-        )}
         <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={6} />}>
-          {(rows) =>
-            rows.length === 0 ? (
+          {(rows) => (
+            <div className="stack-lg">
+            {(rows.length > 0 || links) && (
+              <div className="stack-sm">
+                {rows.length > 0 && <PaymentTotals rows={rows} />}
+                {links}
+              </div>
+            )}
+            {rows.length === 0 ? (
               unpaid ? (
                 <Empty message="未払いの生徒はいません" />
               ) : (
@@ -150,9 +176,6 @@ export function Payments() {
               )
             ) : (
               <table role="table" className="table rows-sm" aria-label="入金状況">
-                <caption className="table-caption">
-                  <PaymentTotals rows={rows} />
-                </caption>
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">生徒</th>
@@ -209,8 +232,9 @@ export function Payments() {
                   ))}
                 </tbody>
               </table>
-            )
-          }
+            )}
+            </div>
+          )}
         </Loadable>
         <p className="small muted">入会と単発の入金は、ここには出ません。生徒の画面とCSVで確かめられます。</p>
         <details>
@@ -439,7 +463,11 @@ export function Pricing() {
   const { state, reload } = useLoad(() => Promise.all([api.get<Package[]>('/packages'), api.get<Course[]>('/courses')]), []);
   const [pkg, setPkg] = useState({ name: '', admissionFee: '', lessonCount: '', lessonsPrice: '' });
   const [course, setCourse] = useState({ name: '', lessonsPerMonth: '', amount: '' });
-  const [revise, setRevise] = useState<{ courseId: string; name: string; current: number | null; amount: string; applyToExisting: boolean; effectiveMonth: string } | null>(null);
+  const [revise, setRevise] = useState<{ courseId: string; name: string; current: number | null; planned: Course['plannedChange']; amount: string; applyToExisting: boolean; effectiveMonth: string } | null>(null);
+  // コースの名前を直す・新しい生徒に出さないようにする
+  const [edit, setEdit] = useState<{ id: string; was: Course; name: string; active: boolean } | null>(null);
+  // 今の生徒への改定の予定を取りやめる（PY-14）
+  const [unplan, setUnplan] = useState<Course | null>(null);
   // 料金の改定は、数字を入れたあとに、だれの月謝がいくらに変わるかをもう一度見せる
   const [revising, setRevising] = useState(false);
   // 改定は、休会中の生徒にも当てはまる（再開したときの月謝になる）
@@ -561,29 +589,40 @@ export function Pricing() {
                   </thead>
                   <tbody role="rowgroup">
                     {[...courses]
-                      .sort((a, b) => a.lessonsPerMonth - b.lessonsPerMonth)
+                      .sort((a, b) => Number(b.active) - Number(a.active) || a.lessonsPerMonth - b.lessonsPerMonth)
                       .map((c) => (
-                        <tr key={c.id} role="row">
+                        <tr key={c.id} role="row" className={c.active ? undefined : 'off'}>
                           <td role="cell" data-m="title">
                             {c.name}
+                            {!c.active && '（非表示）'}
+                            {c.plannedChange && (
+                              <span className="planned">
+                                <span>
+                                  今の生徒は{fmtMonthShort(c.plannedChange.effectiveMonth)}分から{fmtYen(c.plannedChange.amount)}
+                                </span>
+                                <button type="button" className="link-btn quiet" aria-label={`${c.name}の改定の予定を取りやめる`} onClick={() => setUnplan(c)}>
+                                  予定を取りやめる
+                                </button>
+                              </span>
+                            )}
                           </td>
                           <td role="cell" data-m="hide" className="num">
                             {c.lessonsPerMonth}回
                           </td>
                           <td role="cell" data-m="end" className="num strong">
                             {c.amount !== null ? fmtYen(c.amount) : '未設定'}
-                            {c.plannedChange && (
-                              <span className="planned">今の生徒は{fmtMonthShort(c.plannedChange.effectiveMonth)}分から{c.plannedChange.amount !== c.amount && fmtYen(c.plannedChange.amount)}</span>
-                            )}
                           </td>
                           <td role="cell" data-m="action" className="fit right">
                             <button
                               type="button"
                               className="link-btn"
                               aria-label={`${c.name}の料金を改定する`}
-                              onClick={() => setRevise({ courseId: c.id, name: c.name, current: c.amount, amount: '', applyToExisting: false, effectiveMonth: '' })}
+                              onClick={() => setRevise({ courseId: c.id, name: c.name, current: c.amount, planned: c.plannedChange, amount: '', applyToExisting: false, effectiveMonth: '' })}
                             >
                               料金を改定する
+                            </button>
+                            <button type="button" className="link-btn quiet" aria-label={`${c.name}を編集する`} onClick={() => setEdit({ id: c.id, was: c, name: c.name, active: c.active })}>
+                              編集する
                             </button>
                           </td>
                         </tr>
@@ -639,6 +678,52 @@ export function Pricing() {
         </div>
       </ConfirmDialog>
       <ConfirmDialog
+        open={!!unplan}
+        title={`${unplan?.name ?? ''}の改定の予定を取りやめますか`}
+        confirmLabel="予定を取りやめる"
+        pending={run.pending}
+        onCancel={() => setUnplan(null)}
+        onConfirm={() =>
+          unplan &&
+          void run.run(async () => {
+            await api.del(`/courses/${unplan.id}/price-change`);
+            setUnplan(null);
+          }, '改定の予定を取りやめました')
+        }
+      >
+        {unplan?.plannedChange && (
+          <div className="stack-sm">
+            <p>
+              今の生徒の月謝は、{fmtMonthShort(unplan.plannedChange.effectiveMonth)}分からも今の金額のままです（予定は{fmtYen(unplan.plannedChange.amount)}でした）。
+            </p>
+            {unplan.amount !== null && <p>これから入会する生徒の月額は、{fmtYen(unplan.amount)}のままです。直すときは「料金を改定する」を使ってください。</p>}
+          </div>
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={!!edit}
+        title="月額コースを編集する"
+        confirmLabel="保存する"
+        pending={run.pending}
+        confirmDisabled={!edit?.name.trim() || (edit.name === edit.was.name && edit.active === edit.was.active)}
+        onCancel={() => setEdit(null)}
+        onConfirm={() =>
+          edit &&
+          void run.run(async () => {
+            await api.patch(`/courses/${edit.id}`, { name: edit.name, active: edit.active });
+            setEdit(null);
+          }, '月額コースを保存しました')
+        }
+      >
+        {edit && (
+          <div className="stack">
+            <TextField label="名前" hint="生徒の画面とメールにも、この名前が出ます" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            <Checkbox label="新しい生徒に選べるようにする" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />
+            {!edit.active && <p>生徒の登録とコースの変更で、選べなくなります。{students.data?.some((s) => s.courseId === edit.id) && `今このコースの${peopleOf(edit.id)}は、そのまま続きます。`}</p>}
+          </div>
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
         open={!!revise}
         title={`${revise?.name ?? ''}の料金を改定する`}
         confirmLabel={revising ? '改定する' : '内容を確かめる'}
@@ -680,6 +765,13 @@ export function Pricing() {
                 <dd>{revise.applyToExisting ? `${peopleOf(revise.courseId)}が${fmtMonth(revise.effectiveMonth)}分から新しい料金` : '変わりません'}</dd>
               </div>
             </dl>
+            {revise.planned && (
+              <p>
+                {revise.applyToExisting
+                  ? `前に入れた「${fmtMonthShort(revise.planned.effectiveMonth)}分から${fmtYen(revise.planned.amount)}」の予定は取りやめ、この内容に置き換えます。`
+                  : `前に入れた、今の生徒への「${fmtMonthShort(revise.planned.effectiveMonth)}分から${fmtYen(revise.planned.amount)}」の予定は、そのまま残ります。`}
+              </p>
+            )}
             {revise.applyToExisting && <p>生徒へのお知らせは送りません。別にお伝えください。</p>}
           </div>
         )}

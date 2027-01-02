@@ -45,7 +45,7 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
   const teacherId = form.teacherId || (teachers.length === 1 ? teachers[0]!.id : '');
   // 最初の日から4週間の空き。レッスンの種類をこの講師が受け付けるものに絞り、最初の日の空いている時刻を並べる
   const free = useLoad(
-    () => (teacherId && first ? api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${first}&to=${addDaysKey(first, 27)}`).catch(() => [] as Slot[]) : Promise.resolve([] as Slot[])),
+    () => (teacherId && first ? api.get<Slot[]>(`/slots?teacherId=${teacherId}&from=${first}&to=${addDaysKey(first, 27)}`) : Promise.resolve([] as Slot[])),
     [teacherId, first],
     { hold: true },
   );
@@ -158,7 +158,16 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
             <div className="field-date">
               <TextField label="開始時刻" type="time" step={900} value={form.startTime} onChange={set('startTime')} />
             </div>
-            {teacherId && form.lessonTypeId && first && free.data && (
+            {/* 読み込めなかったことを「空きなし」と取り違えないように、失敗は失敗と書く */}
+            {free.state.kind === 'error' && (
+              <p className="list-meta">
+                空きを読み込めませんでした。
+                <button type="button" className="link-btn" onClick={free.reload}>
+                  もう一度読み込む
+                </button>
+              </p>
+            )}
+            {teacherId && form.lessonTypeId && first && free.data && free.state.kind !== 'error' && (
               times.length > 0 ? (
                 <div role="group" aria-label={`${fmtDateKey(first)}の空いている時刻`}>
                   <p className="list-meta">{fmtDateKey(first)}の空き</p>

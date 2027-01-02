@@ -5,6 +5,16 @@ import { api, whoOf, type LessonType, type ReservationRow, type Slot } from './a
 
 // 管理の画面だけで使う小さな部品
 
+/**
+ * 「メールでお知らせします」と書くとき。設定（NT-02）でその種類のお知らせを止めていたら、伝わったと思い込まないように、止めていることを書く
+ */
+export function useMailNote() {
+  const { data } = useLoad(() => api.get<{ notifications: Record<string, boolean> }>('/settings'), []);
+  type Kind = 'reservation_confirmed' | 'reservation_changed' | 'reservation_cancelled';
+  const on = (type: Kind) => data?.notifications[type] !== false;
+  return Object.assign((type: Kind, text: string) => (on(type) ? text : 'このお知らせのメールは、設定で止めています。直接お伝えください。'), { on });
+}
+
 /** 教室の1日（受付時間と休講）。予約のない日に、休みなのか空いているのかを書き分ける */
 export interface SchoolDay {
   date: string;
@@ -49,6 +59,7 @@ export function CancelledPanel({ affected, lead, onClose }: { affected: { reserv
   const ids = affected.map((a) => a.reservationId);
   const days = affected.map((a) => dateKey(a.startsAt)).sort();
   const { state, reload } = useLoad(() => api.get<ReservationRow[]>(`/reservations?from=${days[0]}&to=${days.at(-1)}&cancelled=1`).then((rs) => rs.filter((r) => ids.includes(r.id))), [ids.join()]);
+  const mail = useMailNote();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current?.scrollIntoView({ block: 'center' });
@@ -57,7 +68,7 @@ export function CancelledPanel({ affected, lead, onClose }: { affected: { reserv
   return (
     <div ref={box} tabIndex={-1}>
       <Panel title={`取り消した予約（${affected.length}件）`} flush onClose={onClose}>
-        <p className="none-yet">{lead}メールでお知らせしました。急ぐときは電話でもお伝えください。</p>
+        <p className="none-yet">{mail('reservation_cancelled', `${lead}メールでお知らせしました。急ぐときは電話でもお伝えください。`)}</p>
         <Loadable state={state} reload={reload} skeleton={<Skeleton lines={2} />}>
           {(rs) => (
             <ul className="list">
@@ -280,7 +291,7 @@ export function CashDialog({
                 </div>
                 <div>
                   <dt>入金日</dt>
-                  <dd className="regular num">{fmtDateKey(dateKey(new Date()))}（今日）</dd>
+                  <dd className="regular num">今日 {fmtDateKey(dateKey(new Date()))}</dd>
                 </div>
               </dl>
               {note && <p>{note}</p>}
@@ -359,7 +370,11 @@ export function SlotPicker({
   const [all, setAll] = useState(!trial);
   const pickMonth = pick ? monthKey(pick.startsAt) : '';
   const credit = pick && credits ? (credits.find((c) => c.month === pickMonth) ?? { month: pickMonth, remaining: 0, advance: 0 }) : null;
-  const left = credit?.remaining ?? null;
+  // 日時の変更で、同じ月の中で移すだけなら、回数は変わらない
+  const sameMonth = !!before && monthKey(before.startsAt) === pickMonth;
+  const left = sameMonth ? null : (credit?.remaining ?? null);
+  const oldMonth = before && credits && !sameMonth ? monthKey(before.startsAt) : null;
+  const oldLeft = oldMonth ? (credits!.find((c) => c.month === oldMonth)?.remaining ?? 0) : 0;
   return (
     <div className="stack-sm">
       <div className="field-date">
@@ -427,7 +442,7 @@ export function SlotPicker({
                               {list
                                 .filter((s) => s.lessonTypeId === id)
                                 .map((s) => (
-                                  <button key={s.startsAt} type="button" className="slot" aria-current={wanted(s) || undefined} aria-label={`${fmtDate(s.startsAt)}${fmtTime(s.startsAt)} ${typeName(id)}`} onClick={() => setPick(s)}>
+                                  <button key={s.startsAt} type="button" className={wanted(s) ? 'slot asked' : 'slot'} aria-label={`${fmtDate(s.startsAt)}${fmtTime(s.startsAt)} ${typeName(id)}${wanted(s) ? '（表で押した時刻）' : ''}`} onClick={() => setPick(s)}>
                                     {fmtTime(s.startsAt)}
                                   </button>
                                 ))}
@@ -458,7 +473,6 @@ export function SlotPicker({
             {left !== null && left <= 0 && (
               <Warning title={`${fmtMonthShort(monthKey(pick.startsAt))}の回数が足りません`}>
                 <p>予約はできますが、残りが−{1 - left}回になります。あとで生徒の画面から回数を足してください。</p>
-                <p>日時の変更なら、回数は足さないでください。元の予約を「回数を戻す」で取り消すと、{left}回に戻ります。</p>
               </Warning>
             )}
             <dl className="summary">
@@ -490,6 +504,20 @@ export function SlotPicker({
                 <dt>レッスン</dt>
                 <dd>{typeName(pick.lessonTypeId)}</dd>
               </div>
+              {credits && sameMonth && (
+                <div>
+                  <dt>回数</dt>
+                  <dd className="regular">変わりません</dd>
+                </div>
+              )}
+              {oldMonth && (
+                <div>
+                  <dt>{fmtMonthShort(oldMonth)}の残り</dt>
+                  <dd className="num">
+                    {signed(oldLeft)}回 → {signed(oldLeft + 1)}回
+                  </dd>
+                </div>
+              )}
               {left !== null && (
                 <div>
                   <dt>{fmtMonthShort(monthKey(pick.startsAt))}の残り</dt>
@@ -497,7 +525,7 @@ export function SlotPicker({
                     {signed(left)}回 → {signed(left - 1)}回
                     {left > 0 && credit!.advance > 0 && (
                       <span className="summary-note">
-                        {fmtMonthShort(pickMonth)}1日に付く{credit!.advance}回のうち、1回を先に使います
+                        {fmtMonthShort(pickMonth)}1日に付く{credit!.advance}回のうち、1回を先に使います。
                       </span>
                     )}
                   </dd>

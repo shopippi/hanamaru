@@ -31,7 +31,8 @@
 .accordion {
   border-bottom: 1px solid var(--rule);
 }
-.accordion:first-child {
+.accordion:first-child,
+.section-title + .accordion {
   border-top: 1px solid var(--rule);
 }
 .accordion-heading {

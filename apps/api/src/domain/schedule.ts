@@ -18,7 +18,7 @@ import { audit } from './audit.js';
 import { availabilityChecker, schoolWindowsOf, teacherWindowsOf } from './availability.js';
 import { cancelForCause, sendNotices, type Reservation } from './booking.js';
 import type { Actor, Ctx } from './context.js';
-import { invalid } from './errors.js';
+import { invalid, notFound } from './errors.js';
 
 // 講師の空き時間の変更（AV-01〜03）と休講（AV-04）、講師都合キャンセルの集計（AV-05）
 
@@ -484,11 +484,14 @@ export async function createClosure(ctx: Ctx, actor: Actor, raw: unknown) {
   return { closure: result.closure, cancelled: result.cancelled };
 }
 
-export async function deleteClosure(ctx: Ctx, actor: Actor, closureId: string): Promise<void> {
+/** 続けて何日も休講にしたときは、まとめて取り消せる */
+export async function deleteClosures(ctx: Ctx, actor: Actor, closureIds: string[]): Promise<void> {
   assertAdmin(actor);
   await ctx.db.transaction(async (tx) => {
-    await tx.delete(closures).where(eq(closures.id, closureId));
-    await audit(tx, actor, 'closure.delete', 'closure', closureId);
+    // ほかの人が先に取り消した日があっても、残りを取り消す
+    const gone = await tx.delete(closures).where(inArray(closures.id, closureIds)).returning();
+    if (gone.length === 0) throw notFound('この休講は、すでに取り消されています');
+    for (const c of gone) await audit(tx, actor, 'closure.delete', 'closure', c.id, { date: c.date });
   });
 }
 

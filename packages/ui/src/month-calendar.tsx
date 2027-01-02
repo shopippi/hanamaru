@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { BigDigits } from './components.js';
 import { IconChevronLeft, IconChevronRight } from './icons.js';
 import { fmtDateKey, fmtMonth, WEEKDAY_LABELS, weekdayOfKey } from './format.js';
 import { useTight } from './hooks.js';
@@ -126,7 +127,7 @@ export function MonthCalendar({
           <IconChevronLeft />
         </button>
         <h2 className="cal-title" aria-live="polite">
-          {fmtMonth(month)}
+          <BigDigits>{fmtMonth(month)}</BigDigits>
         </h2>
         <button type="button" className="btn btn-icon" aria-label="次の月" onClick={() => onMonth(shiftMonthKey(month, 1))}>
           <IconChevronRight />

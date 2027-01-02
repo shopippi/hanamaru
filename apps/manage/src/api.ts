@@ -16,6 +16,8 @@ export interface StudentRow {
   courseName: string | null;
   /** 月謝の未払いが猶予を過ぎて、予約が止まっている */
   overdue: boolean;
+  /** その未払いが、カードの決済の失敗か */
+  overdueFailed: boolean;
   guardianName: string | null;
   status: StudentStatus;
   approved: boolean;
@@ -73,6 +75,8 @@ export interface ReservationRow {
   status: 'pending' | 'confirmed' | 'cancelled';
   /** 取り消した予約（?cancelled=1 で返る）の、取り消しの種類 */
   cancelKind?: string | null;
+  /** 教室が取り消した（本人の締切後のキャンセルと見分ける） */
+  cancelledByAdmin?: boolean;
   phone?: string | null;
   attendance: 'scheduled' | 'attended' | 'no_show';
   teacherId: string;
@@ -101,6 +105,19 @@ export interface Slot {
 
 /** 予約の相手の名前。体験は申し込んだ方の名前を出す */
 export const whoOf = (r: ReservationRow) => r.studentName ?? `体験: ${r.trialName ?? ''}`;
+
+/** 取り消した予約の理由。誰が・いつ（締切の前か後か）・回数が戻ったかまで、1行で分かるように書く */
+const CANCELLED: Record<string, string> = {
+  student: '本人・締切前',
+  student_late: '本人・締切後',
+  teacher: '講師の都合',
+  school: '休講',
+  admin: '教室',
+  rejected: '仮予約を却下',
+  unpaid: '未払いのため',
+};
+export const cancelReason = (r: { cancelKind?: string | null; cancelledByAdmin?: boolean }) =>
+  r.cancelKind === 'student_late' && r.cancelledByAdmin ? '教室・回数は戻さない' : (CANCELLED[r.cancelKind ?? ''] ?? '教室');
 
 /** いま選べる支払い方法（設定で止めているものは出さない: PY-04）。選んでいる値が止めた方法でも、表示は残す */
 const BILLING_LABELS = { card: 'カード（自動引き落とし）', konbini: 'コンビニ', paypay: 'PayPay', cash: '現金' } as const;

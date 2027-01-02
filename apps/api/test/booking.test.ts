@@ -11,6 +11,7 @@ import {
   createSeries,
   decidePending,
   markAttendance,
+  moveAsAdmin,
   reservationsOfStudent,
   slotsForStudent,
   studentBlocker,
@@ -32,6 +33,29 @@ async function expectError(p: Promise<unknown>, code: DomainError['code'], messa
   expect((e as DomainError).code).toBe(code);
   if (message) expect((e as DomainError).message).toMatch(message);
 }
+
+describe('RS-04 / RS-07 管理者の日時の変更', () => {
+  test('RS-04 1回で移り、回数は変わらず、メールは1通。新しい枠が取れなければ元の予約が残る', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 1 });
+    const at = (time: string) => ({ teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-22', time) });
+    const r = await bookAsStudent(f.ctx, actor, { studentId: student.id, ...at('15:00') });
+    const live = async () => (await f.db.select().from(reservations)).filter((x) => x.status !== 'cancelled').map((x) => x.startsAt);
+    const sent = f.mail.sent.length;
+    await expect(moveAsAdmin(f.ctx, f.admin, r.id, at('03:00'))).rejects.toThrow('この時間は予約できません');
+    expect(await live()).toEqual([jst('2026-10-22', '15:00')]);
+    expect(f.mail.sent).toHaveLength(sent);
+    // 残りが0回でも、移すだけなら足りないことにならない
+    const moved = await moveAsAdmin(f.ctx, f.admin, r.id, at('16:00'));
+    expect(moved.warning).toBeNull();
+    expect(await live()).toEqual([jst('2026-10-22', '16:00')]);
+    expect(await balance(f.db, student.id, '2026-10')).toBe(0);
+    expect(f.mail.sent.slice(sent)).toHaveLength(1);
+    expect(f.mail.sent.at(-1)!.subject).toContain('日時を変更しました');
+    // 生徒・講師にはできない
+    await expect(moveAsAdmin(f.ctx, actor, moved.reservation.id, at('15:00'))).rejects.toThrow();
+  });
+});
 
 describe('RS-01 予約すると、その月の残り回数が1減る', () => {
   test('担当講師の空き枠を予約できる', async () => {

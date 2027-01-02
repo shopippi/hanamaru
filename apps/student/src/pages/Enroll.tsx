@@ -97,7 +97,6 @@ export function Enroll() {
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
                   {month}末（今日を入れてあと{daysLeft}日）までに通う回数を選んでください。
-                  <span className="block-note">空いている日時は、お支払いのあとに選べます。先に知りたいときは、教室にご連絡ください。</span>
                   {carry !== null && <span className="block-note">余った回数は、{carry}{nextMonth}末まで使えます。</span>}
                 </p>
                 <div className="choices">
@@ -120,6 +119,10 @@ export function Enroll() {
                   ))}
                 </div>
                 {errors.package && <FieldError id="package-error">{errors.package}</FieldError>}
+                <div className="legend-note">
+                  <p>レッスンの日時は、お支払いのあとに、空いている時間から選べます。先に空きを知りたい方は、教室にご連絡ください。</p>
+                  <Contact />
+                </div>
               </fieldset>
               <fieldset className="stack-sm">
                 <legend className="section-legend">支払い方法</legend>
@@ -187,7 +190,7 @@ export function Enroll() {
                     <dt>キャンセル</dt>
                     <dd>
                       <p>{o.terms.cancelDeadline}のキャンセルは、回数をお戻しします。</p>
-                      <p>それより後のキャンセルと欠席は、<span className="nowrap">1回使った</span>ことになります。</p>
+                      <p>それより後のキャンセルと欠席では、回数は戻りません。</p>
                     </dd>
                   </div>
                   <div>

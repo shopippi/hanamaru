@@ -43,6 +43,16 @@
 .todo-rows > li {
   padding: 0;
 }
+@container place (min-width: 50rem) {
+  .todo-rows:has(> li:nth-child(2)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+  .todo-rows > li:nth-child(2) {
+    border-top: 0;
+  }
+}
 .todo-row {
   display: flex;
   align-items: center;
@@ -164,11 +174,43 @@
   align-items: center;
   gap: 0 var(--s4);
 }
+.other-months {
+  font-size: var(--t-sm);
+}
 .other-months a {
   display: inline-block;
   min-height: var(--tap);
   padding-block: 10px;
-  font-weight: 700;
+}
+/* 入金のまとめ。まだの件数を、いちばん大きく */
+.sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3) 48px;
+  margin: 0;
+}
+.sums dt {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.sums dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s4);
+  margin: 0;
+  font-size: var(--t-lg);
+}
+.sums strong {
+  margin-right: 2px;
+  font-size: 2.5rem;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+}
+.sums > div + div :is(dd, strong) {
+  color: var(--text-muted);
 }
 .count-row {
   display: flex;
@@ -197,6 +239,10 @@
   }
 }
 /* 取り消した予約。なぜ空いたのかだけが分かればよいので、細く1行にする */
+/* ホームの今日の一覧では、ほかの予約と列をそろえる */
+.res-row.cancelled {
+  color: var(--text-muted);
+}
 .list > li.gone-row {
   display: flex;
   flex-wrap: wrap;
@@ -260,8 +306,12 @@
   overflow-wrap: anywhere;
 }
 .overview dd > strong {
-  font-size: var(--t-xl);
-  line-height: 1.2;
+  margin-right: 2px;
+  font-size: 2.5rem;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--accent);
 }
 /* 確認の窓で「何が起きるか」を並べる */
 .dialog .summary + p {
@@ -290,7 +340,11 @@
   border-bottom: 1px solid var(--rule);
 }
 .planned {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s4);
+  font-weight: 400;
   font-size: var(--t-sm);
   color: var(--text-muted);
 }
@@ -541,13 +595,25 @@
   border-top: 1px solid var(--ink);
   background: var(--paper);
   font-weight: 700;
+  /* 元の場所には空きを残さない。下の「選んだ日」が、この帯の上に重なる */
+  height: 62px;
+  margin-bottom: calc(-62px - var(--s6));
+}
+.pick-target {
+  position: relative;
+  z-index: 6;
+  background: var(--paper);
 }
 html.large-text .pick-bar {
   position: static;
+  height: auto;
+  margin-bottom: 0;
 }
 @media (max-height: 480px) {
   .pick-bar {
     position: static;
+    height: auto;
+    margin-bottom: 0;
   }
 }
 .pick-target {

@@ -552,7 +552,7 @@ export function ConfirmDialog({
     <dialog ref={ref} className="dialog" aria-labelledby={titleId} aria-describedby={readAll ? `${titleId}-body` : undefined} onCancel={(e) => (e.preventDefault(), !pending && close())} onClose={reopen}>
       <div className={more ? 'dialog-body more' : 'dialog-body'}>
         {/* 中身が長いときは、ここだけを送る。下のボタンはいつも見える */}
-        <div className="dialog-scroll" ref={scroll} tabIndex={long ? 0 : undefined}>
+        <div className="dialog-scroll" ref={scroll} {...(long ? { tabIndex: 0, role: 'region', 'aria-label': '確認の内容' } : {})}>
           <h2 id={titleId}>{title}</h2>
           <div id={`${titleId}-body`} ref={content}>
             {children}
@@ -850,6 +850,21 @@ export function Segmented<T extends string>({
  * 前後に送る見出し（週・月）。どの画面でも同じ形で、スマホでは左右の矢印と真ん中の名前、幅があれば名前のすぐ右に矢印。
  * words: 矢印に「前の週」「次の週」の文字も出す
  */
+/** 年・月・日の数字を、「年」「月」より大きく見せる（「2027年1月」） */
+export const BigDigits = ({ children }: { children: string }) => (
+  <>
+    {children.split(/(\d+)/).map((part, i) =>
+      i % 2 ? (
+        <span key={i} className="fig">
+          {part}
+        </span>
+      ) : (
+        part
+      ),
+    )}
+  </>
+);
+
 export function Stepper({ words, label, prev, next, onPrev, onNext, canPrev = true, canNext = true, as: As = 'h2' }: { words?: boolean; label: ReactNode; prev: string; next: string; onPrev: () => void; onNext: () => void; canPrev?: boolean; canNext?: boolean; as?: 'h2' | 'h3' | 'p' }) {
   return (
     <div className={words ? 'week-nav words' : 'week-nav'}>
@@ -858,7 +873,7 @@ export function Stepper({ words, label, prev, next, onPrev, onNext, canPrev = tr
         {words && <span>{prev}</span>}
       </button>
       <As className="week-nav-label" aria-live="polite">
-        {label}
+        {typeof label === 'string' ? <BigDigits>{label}</BigDigits> : label}
       </As>
       <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : next} aria-disabled={!canNext || undefined} onClick={() => canNext && onNext()}>
         {words && <span>{next}</span>}
@@ -900,6 +915,18 @@ export function LessonName({ children }: { children: string }) {
       <wbr />
       <span className="lesson-sub">{children.slice(at)}</span>
     </>
+  );
+}
+
+/** 「松田 悠義・ポピュラーピアノ（対面）60分」。狭くて2段になるときは、「・」を出さずに講師とレッスンを分ける */
+export function LessonLine({ teacher, lesson }: { teacher: string; lesson: string }) {
+  return (
+    <span className="dot-line">
+      <span>{teacher}</span>{' '}
+      <span>
+        <LessonName>{lesson}</LessonName>
+      </span>
+    </span>
   );
 }
 

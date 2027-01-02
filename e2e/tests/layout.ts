@@ -189,7 +189,7 @@ export async function layoutIssues(page: Page): Promise<string[]> {
       const r = e.getBoundingClientRect();
       if (own && !around && r.height < 43.5) issues.push(`リンクが低い（${Math.round(r.height)}px） ${label(e)}`);
     }
-    // 1〜2文字ずつ縦に並んでしまった文字（幅を取り合って押しつぶされたとき）
+    // 1〜3文字ずつ縦に並んでしまった文字（幅を取り合って押しつぶされたとき）
     for (const e of all) {
       if (e.closest('.cal,.timetable,.tabbar')) continue;
       for (const n of e.childNodes) {
@@ -198,7 +198,7 @@ export async function layoutIssues(page: Page): Promise<string[]> {
         range.selectNodeContents(n);
         const rects = [...range.getClientRects()].filter((r) => r.width > 0);
         const widest = Math.max(0, ...rects.map((r) => r.width));
-        if (new Set(rects.map((r) => Math.round(r.top))).size >= 3 && widest < parseFloat(getComputedStyle(e).fontSize) * 2.2) issues.push(`文字が縦に細長く並んでいる ${label(e)}`);
+        if (new Set(rects.map((r) => Math.round(r.top))).size >= 3 && widest < parseFloat(getComputedStyle(e).fontSize) * 3.5) issues.push(`文字が縦に細長く並んでいる ${label(e)}`);
       }
     }
     // いちばん下まで送ったとき、最後の中身が下のタブに隠れない

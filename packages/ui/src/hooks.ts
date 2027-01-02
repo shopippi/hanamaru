@@ -334,6 +334,8 @@ export function useUnsaved(dirty: boolean): void {
     const leave = (e: BeforeUnloadEvent) => e.preventDefault();
     // 画面の中のリンクは、押したところで止めて確かめる
     const click = (e: MouseEvent) => {
+      // 新しいタブで開く操作は、この画面を離れない
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.('a[href]');
       if (!a || a.getAttribute('target') === '_blank' || /^(tel|mailto):|^#/.test(a.getAttribute('href') ?? '')) return;
       e.preventDefault();

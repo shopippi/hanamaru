@@ -38,6 +38,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'settings.update': '設定の変更',
   'reservation.create': '代理予約',
   'reservation.cancel': '予約の取り消し',
+  'reservation.move': '予約の日時の変更',
   'reservation.approve': '仮予約の承認',
   'reservation.reject': '仮予約の却下',
   'reservation.attendance': '出欠の記録',
@@ -50,6 +51,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'course.update': 'コースの変更',
   'course.price': '料金の改定',
   'course.price.apply': '料金の改定の反映',
+  'course.price.cancel': '料金の改定の予定の取りやめ',
   'package.create': '入会セットの登録',
   'package.update': '入会セットの変更',
   'lesson_type.create': 'レッスンの種類の登録',
@@ -147,6 +149,12 @@ export function summarize(action: string, d: Record<string, unknown>): string {
       add(yen(d.amount));
       add(monthLabel(d.effectiveMonth) ? `${monthLabel(d.effectiveMonth)}から` : '');
       break;
+    case 'course.price.cancel':
+      add(monthLabel(d.effectiveMonth) ? `${monthLabel(d.effectiveMonth)}からの予定` : '');
+      break;
+    case 'reservation.move':
+      add(typeof d.from === 'string' && typeof d.to === 'string' ? `${dateLabel(d.from)} → ${dateLabel(d.to)}` : '');
+      break;
     case 'course.price.apply':
       add(typeof d.students === 'number' ? `${d.students}人に反映` : '');
       break;
@@ -175,6 +183,9 @@ export function summarize(action: string, d: Record<string, unknown>): string {
       break;
     case 'availability.change':
       add(cancelled(d));
+      break;
+    case 'closure.delete':
+      add(dateLabel(d.date));
       break;
     case 'closure.create':
       add(dateLabel(d.date));

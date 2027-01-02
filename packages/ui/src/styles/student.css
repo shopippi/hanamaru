@@ -83,6 +83,9 @@
   border-top: 1px solid var(--accent-rule);
   font-size: var(--t-sm);
 }
+.credit-next a {
+  color: inherit;
+}
 /*
  * 回数券。今月の回数の分だけマスを並べ、使った回に日付を入れる。残りは空のマス。
  * --n（マスの数、4〜5）が1段に並ぶ。文字を大きくしたときは、入る数だけ並べて折り返す
@@ -98,10 +101,7 @@
 .ticket > li {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
   min-height: 4.5rem;
-  padding: 6px 2px;
   border: 1px solid var(--accent-rule);
   border-radius: var(--radius-sm);
   font-size: max(12px, 0.75rem);
@@ -110,8 +110,26 @@
   color: var(--on-accent);
   word-break: keep-all;
 }
+/* マスのどこを押しても開けるように、中身をマスいっぱいに広げる */
+.ticket > li > * {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 2px;
+  color: inherit;
+  text-decoration: none;
+}
+.ticket > li:has(:focus-visible) {
+  outline: 3px solid var(--paper);
+  outline-offset: 2px;
+}
+.ticket a:focus-visible {
+  outline: none;
+}
 /* 文字を大きくしてマスに入らないときは、日付と曜日の間などで折り返す（MB-09） */
-.ticket > li > span {
+.ticket > li span {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -131,7 +149,7 @@
   margin-left: 2px;
 }
 /* 「キャンセル」。狭いマスでも1行に入れる */
-.ticket > li:has(> .mark) {
+.ticket > li:has(.mark) > * {
   padding-inline: 0;
 }
 .ticket .mark {
@@ -191,6 +209,18 @@
 }
 .summary dd {
   font-weight: 700;
+}
+/* 上下に並んだときに間のびしないよう、余白は行に持たせる */
+.summary > div {
+  align-items: baseline;
+  gap: 2px 0;
+  padding: 11px 0;
+}
+.summary dt {
+  padding: 0 12px 0 0;
+}
+.summary dd {
+  padding: 0;
 }
 /* 文章で説明する一覧（契約の内容など）は、ふつうの太さにする */
 .summary dt {

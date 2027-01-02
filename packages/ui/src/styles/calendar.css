@@ -14,7 +14,8 @@
 }
 .cal-title {
   min-width: 0;
-  font-size: var(--t-md);
+  font-size: var(--t-base);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .cal-grid {
@@ -105,7 +106,7 @@
 }
 /* それも入らないときは、「空き」とだけ書く */
 .cal.tighter .cal-day {
-  padding-inline: 1px;
+  padding-inline: 3px;
 }
 .cal.tighter .cal-line {
   letter-spacing: -0.06em;
@@ -122,10 +123,13 @@
 .cal.tight:not(.tighter) + .cal-legend .key-from {
   display: inline;
 }
+/* 灰色の地は「休み」だけに使う。過ぎた日は、白い地のまま字を薄くする */
 .cal-day.muted,
 .cal-day:disabled {
-  background: var(--wash);
   color: var(--text-muted);
+}
+.cal-day.muted {
+  background: var(--wash);
 }
 .cal-day:disabled {
   cursor: default;
@@ -228,7 +232,7 @@
     gap: 0 var(--s3);
   }
   .week-rules dt {
-    padding: 11px 0 0;
+    padding: 9px 0 0;
   }
 }
 /* 読むだけの行。時間とレッスンを並べ、右に「編集する」 */

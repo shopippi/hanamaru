@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, gte, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { auditLogs, closures, lessonTypes, reservations, students, teachers, trialRequests } from '../db/schema.js';
+import { accounts, auditLogs, closures, lessonTypes, reservations, students, teachers, trialRequests } from '../db/schema.js';
 import { listSlots } from '../domain/availability.js';
 import {
   bookAsAdmin,
   cancelAsAdmin,
+  moveAsAdmin,
   createSeries,
   previewSeries,
   creditShortages,
@@ -25,6 +26,7 @@ import {
   recordCashEnrollment,
   recordCashPayment,
   resendCardRequest,
+  cancelPriceChange,
   revisePrice,
   savePackage,
   updateCourse,
@@ -55,7 +57,7 @@ import {
   availabilityOf,
   changeAvailability,
   createClosure,
-  deleteClosure,
+  deleteClosures,
   schoolCalendar,
   setSchoolHours,
   setTeacherDay,
@@ -188,6 +190,8 @@ export function manageRoutes(deps: AppDeps) {
         status: reservations.status,
         attendance: reservations.attendance,
         cancelKind: reservations.cancelKind,
+        /** 教室が取り消した（回数を戻さないときも、本人の締切後のキャンセルと見分ける） */
+        cancelledByAdmin: sql<boolean>`coalesce(${accounts.role} = 'admin', false)`,
         /** 体験や、電話をかけるときのための連絡先 */
         phone: sql<string | null>`coalesce(${students.phone}, ${trialRequests.phone})`,
         roomId: reservations.roomId,
@@ -205,6 +209,7 @@ export function manageRoutes(deps: AppDeps) {
       .innerJoin(teachers, eq(teachers.id, reservations.teacherId))
       .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
       .leftJoin(students, eq(students.id, reservations.studentId))
+      .leftJoin(accounts, eq(accounts.id, reservations.cancelledBy))
       .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
       .where(and(...conds))
       .orderBy(asc(reservations.startsAt));
@@ -221,6 +226,10 @@ export function manageRoutes(deps: AppDeps) {
   priv.post('/reservations', async (c) => {
     const input = await body(c, bookInput);
     const r = await bookAsAdmin(ctx, c.get('actor'), input);
+    return c.json({ id: r.reservation.id, warning: r.warning }, 201);
+  });
+  priv.post('/reservations/:id/move', async (c) => {
+    const r = await moveAsAdmin(ctx, c.get('actor'), c.req.param('id'), await body(c, bookInput.omit({ studentId: true })));
     return c.json({ id: r.reservation.id, warning: r.warning }, 201);
   });
   priv.post('/reservations/:id/cancel', async (c) => {
@@ -253,8 +262,9 @@ export function manageRoutes(deps: AppDeps) {
   // --- 休講（AV-04） ---
   priv.get('/closures', async (c) => c.json(await ctx.db.select().from(closures).orderBy(desc(closures.date))));
   priv.post('/closures', async (c) => c.json(await createClosure(ctx, c.get('actor'), await rawBody(c)), 201));
-  priv.delete('/closures/:id', async (c) => {
-    await deleteClosure(ctx, c.get('actor'), c.req.param('id'));
+  priv.post('/closures/remove', async (c) => {
+    const { ids } = await body(c, z.object({ ids: z.array(z.string().uuid()).min(1).max(366) }));
+    await deleteClosures(ctx, c.get('actor'), ids);
     return c.json({ ok: true });
   });
 
@@ -288,6 +298,10 @@ export function manageRoutes(deps: AppDeps) {
   priv.get('/courses', async (c) => c.json(await listCourses(ctx.db)));
   priv.post('/courses', async (c) => c.json(await createCourse(ctx, c.get('actor'), await rawBody(c)), 201));
   priv.patch('/courses/:id', async (c) => c.json(await updateCourse(ctx, c.get('actor'), c.req.param('id'), await rawBody(c))));
+  priv.delete('/courses/:id/price-change', async (c) => {
+    await cancelPriceChange(ctx, c.get('actor'), c.req.param('id'));
+    return c.json({ ok: true });
+  });
   priv.post('/courses/:id/price', async (c) => c.json(await revisePrice(ctx, c.get('actor'), c.req.param('id'), await rawBody(c)), 201));
 
   // --- 入金（PY-06、PY-09、PY-15、PY-17） ---

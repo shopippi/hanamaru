@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { IconCalendar, IconClock, IconInbox, IconUser, IconUsers, Brand, LogoutButton, OfflineBanner, PageBoundary, SkipLink, useLoad } from '@hanamaru/ui';
 import { api } from './api.js';
@@ -23,6 +23,17 @@ export function Layout() {
     window.addEventListener(REVIEWS_CHANGED, onChange);
     return () => window.removeEventListener(REVIEWS_CHANGED, onChange);
   }, [unread.reload]);
+  const me = useLoad(() => api.get<{ name: string }>('/profile').catch(() => null), []);
+  // 名前が帯に入りきらないときは、途中で切らずに人の絵に替える（場所は残して、幅を測り続ける）
+  const text = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = text.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => setFits(el.scrollWidth <= el.clientWidth));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [me.data]);
   const unreadCount = unread.data?.unread ?? 0;
   const logout = async () => {
     await api.post('/auth/logout');
@@ -39,25 +50,26 @@ export function Layout() {
               {TABS.map(({ to, label, icon: Icon, end }) => (
                 <li key={to}>
                   <NavLink to={to} end={end}>
-                    <Icon size={22} />
+                    <span className="tab-icon">
+                      <Icon size={22} />
+                      {to === '/reviews' && unreadCount > 0 && <span className="tab-dot" aria-hidden="true" />}
+                    </span>
                     <span className="tab-label">
                       {label[0]}
                       {label[1] && <wbr />}
                       {label[1]}
                     </span>
-                      {to === '/reviews' && unreadCount > 0 && (
-                        <>
-                          <span className="tab-dot" aria-hidden="true" />
-                          <span className="visually-hidden">（未確認 {unreadCount}件）</span>
-                        </>
-                      )}
+                    {to === '/reviews' && unreadCount > 0 && <span className="visually-hidden">（未確認 {unreadCount}件）</span>}
                   </NavLink>
                 </li>
               ))}
             </ul>
           </nav>
-          <Link className="btn btn-icon appbar-end" to="/profile" aria-label="プロフィール" title="プロフィール" aria-current={pathname === '/profile' ? 'page' : undefined}>
-            <IconUser />
+          <Link className="appbar-me" to="/profile" aria-label={`${me.data?.name ?? ''} プロフィール`.trim()} aria-current={pathname === '/profile' ? 'page' : undefined}>
+            <span ref={text} className="appbar-name" style={fits ? undefined : { visibility: 'hidden' }}>
+              {me.data?.name ?? ''}
+            </span>
+            {(!fits || (me.state.kind !== 'loading' && !me.data)) && <IconUser />}
           </Link>
           <LogoutButton onLogout={logout} />
         </div>

@@ -56,7 +56,7 @@ export function Overview({ d, courses }: { d: Detail; courses: Course[] }) {
       </div>
       <div>
         <dt>{fmtMonthShort(month)}の月謝</dt>
-        <dd>{paid ? paid.status === 'failed' || paid.status === 'pending' ? <Flag>{PAY_STATUS[paid.status]}</Flag> : PAY_STATUS[paid.status] : '請求なし'}</dd>
+        <dd>{paid ? paid.status === 'failed' || paid.status === 'pending' ? <Flag>{PAY_STATUS[paid.status]}</Flag> : PAY_STATUS[paid.status] : d.enrollmentMonths.includes(month) ? '入会のお支払いに含む' : '請求なし'}</dd>
       </div>
       <div>
         <dt>次の予約</dt>

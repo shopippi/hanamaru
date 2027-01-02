@@ -469,7 +469,7 @@ export async function cancelAsStudent(ctx: Ctx, actor: Actor, reservationId: str
 }
 
 /** 変更の締切（RS-04） */
-const changeDeadlineOf = (settings: Settings, startsAt: Date) => new Date(startsAt.getTime() - settings.changeDeadlineHours * HOUR_MS);
+export const changeDeadlineOf = (settings: Settings, startsAt: Date) => new Date(startsAt.getTime() - settings.changeDeadlineHours * HOUR_MS);
 
 /** 生徒の日時変更。変更の締切より前だけ受け付け、回数は新しい予約へ移す（RS-04） */
 export async function changeAsStudent(
@@ -614,6 +614,19 @@ async function shortageWarning(db: Db, student: Student, month: Month, now: Date
   return available < 0 ? `${monthLabel(month)}の回数が${-available}回足りません` : null;
 }
 
+/** 代理予約と、管理者の日時の変更に共通の部分。空きと、月謝・ほかの予約との重なりを確かめて入れる */
+async function bookAdminInTx(tx: Db, ctx: Ctx, student: Student, input: BookInput, actor: Actor): Promise<Reservation> {
+  await lockStudent(tx, student.id);
+  const slot = await findOpenSlot(tx, input);
+  if (!slot) throw ruleViolation('この時間は予約できません（講師の空き時間外か、埋まっています）');
+  await assertMonthPaid(tx, student.id, slot.startsAt, ctx.now());
+  await assertNoOverlap(tx, student.id, slot.startsAt, slot.endsAt);
+  await lockTeacher(tx, slot.teacherId, slot.roomId);
+  const again = await findOpenSlot(tx, input);
+  if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました');
+  return insertReservation(tx, student, again, 'confirmed', actor);
+}
+
 /**
  * 管理者の代理予約。公開期間より先や締切後でも入れられる（RS-07）。
  * 回数が足りなくても予約し、警告を返す。
@@ -630,15 +643,7 @@ export async function bookAsAdmin(
     throw ruleViolation('担当講師ではありません。先に担当講師に設定してください');
   }
   const reservation = await ctx.db.transaction(async (tx) => {
-    await lockStudent(tx, student.id);
-    const slot = await findOpenSlot(tx, input);
-    if (!slot) throw ruleViolation('この時間は予約できません（講師の空き時間外か、埋まっています）');
-    await assertMonthPaid(tx, student.id, slot.startsAt, ctx.now());
-    await assertNoOverlap(tx, student.id, slot.startsAt, slot.endsAt);
-    await lockTeacher(tx, slot.teacherId, slot.roomId);
-    const again = await findOpenSlot(tx, input);
-    if (!again) throw ruleViolation('この時間は、先にほかの予約が入りました');
-    const r = await insertReservation(tx, student, again, 'confirmed', actor);
+    const r = await bookAdminInTx(tx, ctx, student, input, actor);
     await audit(tx, actor, 'reservation.create', 'reservation', r.id, { studentId: student.id, startsAt: r.startsAt });
     return r;
   });
@@ -647,6 +652,36 @@ export async function bookAsAdmin(
     { type: 'reservation_confirmed', to: await recipientOfStudent(ctx.db, student), message: messages.reservationConfirmed(d, false) },
   ]);
   return { reservation, warning: await shortageWarning(ctx.db, student, reservation.lessonMonth, ctx.now()) };
+}
+
+/**
+ * 管理者が、これからの予約の日時（講師・レッスン）を変える（RS-04、RS-07）。
+ * 元の取り消しと新しい予約を1つにまとめるので、新しい枠が取れなければ元の予約はそのまま残る。回数は新しい予約へ移し、メールは1通だけ送る
+ */
+export async function moveAsAdmin(
+  ctx: Ctx,
+  actor: Actor,
+  reservationId: string,
+  next: { teacherId: string; lessonTypeId: string; startsAt: Date },
+): Promise<{ reservation: Reservation; warning: string | null }> {
+  assertAdmin(actor);
+  const r = await loadReservation(ctx.db, reservationId);
+  if (!r.studentId) throw invalid('体験の日時は、体験の画面で変更してください');
+  if (r.status === 'cancelled') throw conflict('この予約は、すでに取り消されています');
+  const now = ctx.now();
+  if (r.startsAt <= now) throw ruleViolation('開始時刻を過ぎた予約の日時は変更できません');
+  const student = await loadStudent(ctx.db, r.studentId);
+  if (!(await isAssigned(ctx.db, student.id, next.teacherId))) throw ruleViolation('担当講師ではありません。先に担当講師に設定してください');
+  const reservation = await ctx.db.transaction(async (tx) => {
+    await lockStudent(tx, student.id);
+    await cancelInTx(tx, r, 'rescheduled', true, actor, now);
+    const created = await bookAdminInTx(tx, ctx, student, { studentId: student.id, ...next }, actor);
+    await audit(tx, actor, 'reservation.move', 'reservation', created.id, { studentId: student.id, from: r.startsAt, to: created.startsAt });
+    return created;
+  });
+  const d = await describe(ctx.db, reservation);
+  await flush(ctx, [{ type: 'reservation_changed', to: await recipientOfStudent(ctx.db, student), message: messages.reservationChanged(d, r.startsAt, false) }]);
+  return { reservation, warning: await shortageWarning(ctx.db, student, reservation.lessonMonth, now) };
 }
 
 /** 管理者の取消。refund=false は「締切後の連絡」として回数を戻さない */

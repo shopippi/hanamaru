@@ -154,7 +154,7 @@
 }
 .panel-header .link-btn,
 .section-title .link-btn {
-  margin: -10px 0;
+  margin: -12px 0;
 }
 .panel-header .btn:not(.btn-icon) {
   margin: -6px 0;
@@ -171,9 +171,21 @@
 .list-row .link-btn {
   margin: -10px 0;
 }
+/* 同じ操作が何行も並ぶところでは、下線を薄くする。触れたときに濃くする */
+:is(.list-row, .table, .rule-read, .gone-row) .link-btn {
+  text-decoration-color: var(--field);
+}
+@media (hover: hover) {
+  :is(.list-row, .table, .rule-read, .gone-row) .link-btn:hover {
+    text-decoration-color: currentColor;
+  }
+}
 .table .link-btn {
   margin: -8px 0;
   font-weight: 400;
+}
+.table .link-btn + .link-btn {
+  margin-left: var(--s4);
 }
 
 /* --- まとまり（枠で囲まず、見出しと罫線で分ける） --------------------------------------- */
@@ -189,7 +201,7 @@
   justify-content: space-between;
   gap: var(--s1) var(--s3);
   /* 右に操作があってもなくても、見出しの線の高さをそろえる */
-  min-height: var(--tap);
+  min-height: 50px;
   padding: 0 0 var(--s3);
   border-bottom: 1px solid var(--rule);
 }

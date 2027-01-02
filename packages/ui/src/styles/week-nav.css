@@ -11,11 +11,18 @@
   flex: 1;
   min-width: min-content;
   white-space: nowrap;
-  font-size: var(--t-md);
-  font-weight: 700;
+  font-size: var(--t-base);
+  font-weight: 400;
   line-height: 1.4;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+/* 月や日の数字。生徒のホームの「2回」と同じ、大きく細い数字 */
+.fig {
+  font-size: 1.5em;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
 }
 .week-nav .btn[aria-disabled='true'] {
   background: none;
@@ -28,8 +35,8 @@
   font-size: var(--t-sm);
   font-weight: 400;
 }
-/* スマホでは矢印だけにして、1段に収める。言葉は読み上げに残す */
-@container place (max-width: 30rem) {
+/* ごく狭いときや文字を大きくしたときは、矢印だけにして1段に収める。言葉は読み上げに残す */
+@container place (max-width: 20rem) {
   .week-nav.words .btn {
     justify-content: center;
     min-width: var(--tap);
