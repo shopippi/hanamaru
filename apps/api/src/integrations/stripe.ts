@@ -178,6 +178,11 @@ export class StripeGateway implements PaymentGateway {
     await this.stripe.invoices.voidInvoice(invoiceId);
   }
 
+  async invoiceUrl(invoiceId: string): Promise<string | null> {
+    const inv = await this.stripe.invoices.retrieve(invoiceId);
+    return inv.status === 'open' ? (inv.hosted_invoice_url ?? null) : null;
+  }
+
   async billingPortalUrl(customerId: string, returnUrl: string): Promise<string> {
     // 既定のカード管理画面は解約ができてしまうため、専用の設定がなければ開かない（PY-13）
     if (!this.portalConfigurationId) throw new Error('STRIPE_PORTAL_CONFIGURATION_ID is not set (run scripts/stripe-setup.ts)');

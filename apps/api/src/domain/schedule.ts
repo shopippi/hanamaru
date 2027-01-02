@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
@@ -10,14 +10,15 @@ import {
   schoolHours,
   students,
   teachers,
+  trialRequests,
 } from '../db/schema.js';
-import { addDays, addMonths, dateOf, jst, minutesOf, startOfMonth, timeFromMinutes, type DateStr, type Month } from '../lib/time.js';
+import { addDays, addMonths, dateOf, DAY_MS, jst, minutesOf, monthOf, startOfMonth, timeFromMinutes, type DateStr, type Month } from '../lib/time.js';
 import { assertAdmin, assertTeacherSelfOrAdmin } from './access.js';
 import { audit } from './audit.js';
 import { availabilityChecker, schoolWindowsOf, teacherWindowsOf } from './availability.js';
 import { cancelForCause, sendNotices, type Reservation } from './booking.js';
 import type { Actor, Ctx } from './context.js';
-import { invalid } from './errors.js';
+import { invalid, notFound } from './errors.js';
 
 // 講師の空き時間の変更（AV-01〜03）と休講（AV-04）、講師都合キャンセルの集計（AV-05）
 
@@ -50,7 +51,7 @@ export const exceptionInput = z
     message: '終了は開始より後にしてください',
   })
   .refine((e) => e.kind !== 'extra' || (e.startTime && e.lessonTypeId), {
-    message: '追加の空き時間には時刻とレッスン種別が必要です',
+    message: '追加の空き時間には、時刻とレッスンの種類が必要です',
   })
   .refine((e) => e.kind !== 'override' || e.startTime === null, { message: '日ごとの設定の目印に時刻は入れません' });
 
@@ -124,7 +125,7 @@ export async function changeAvailability(
   ];
   if (typeIds.length) {
     const found = await ctx.db.select({ id: lessonTypes.id }).from(lessonTypes).where(inArray(lessonTypes.id, typeIds));
-    if (found.length !== new Set(typeIds).size) throw invalid('レッスン種別が見つかりません');
+    if (found.length !== new Set(typeIds).size) throw invalid('レッスンの種類が見つかりません');
   }
   const now = ctx.now();
   try {
@@ -199,7 +200,7 @@ export async function setSchoolHours(
   actor: Actor,
   raw: unknown,
   confirm: boolean,
-): Promise<{ applied: boolean; affected: AffectedReservation[] }> {
+): Promise<{ applied: boolean; affected: AffectedReservation[]; /** 受付時間の外になっても残る、オンラインの予約の数 */ onlineLeft: number }> {
   assertAdmin(actor);
   const parsed = schoolHoursInput.safeParse(raw);
   if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? '入力に誤りがあります', parsed.error.issues);
@@ -208,6 +209,7 @@ export async function setSchoolHours(
   const now = ctx.now();
   if (dates[0]! < dateOf(now)) throw invalid('過ぎた日の受付時間は変えられません');
   const intervals = windows.map((w) => ({ start: minutesOf(w.startTime), end: minutesOf(w.endTime) }));
+  let onlineLeft = 0;
   try {
     const result = await ctx.db.transaction(async (tx) => {
       // 予約と同時に変えても食い違わないよう、講師の行をすべてロックする（予約は講師の行をロックしてから空きを確かめる）
@@ -218,6 +220,8 @@ export async function setSchoolHours(
           dates.flatMap((d) => windows.map((w) => ({ date: d, ...w, updatedBy: actor.kind === 'account' ? actor.accountId : null }))),
         );
       }
+      // オンラインのレッスンは教室を使わないので、受付時間に関係なく続ける（RS-09）
+      const online = new Set((await tx.select({ id: lessonTypes.id }).from(lessonTypes).where(eq(lessonTypes.online, true))).map((t) => t.id));
       const hit = await tx
         .select()
         .from(reservations)
@@ -231,26 +235,49 @@ export async function setSchoolHours(
           ),
         )
         .orderBy(asc(reservations.startsAt));
-      const affected = hit.filter((r) => dates.includes(dateOf(r.startsAt)) && !fitsIn(r, intervals));
+      const outside = hit.filter((r) => dates.includes(dateOf(r.startsAt)) && !fitsIn(r, intervals));
+      const affected = outside.filter((r) => !online.has(r.lessonTypeId));
+      onlineLeft = outside.length - affected.length;
       if (affected.length && !confirm) throw new NeedsConfirmation(await toAffected(tx, affected));
       const notices = await cancelForCause(tx, affected, 'school', actor, now);
       await audit(tx, actor, 'school_hours.set', 'school_hours', null, { dates, windows, cancelled: affected.map((r) => r.id) });
       return { affected: await toAffected(tx, affected), notices };
     });
     await sendNotices(ctx, result.notices);
-    return { applied: true, affected: result.affected };
+    return { applied: true, affected: result.affected, onlineLeft };
   } catch (e) {
-    if (e instanceof NeedsConfirmation) return { applied: false, affected: e.affected };
+    if (e instanceof NeedsConfirmation) return { applied: false, affected: e.affected, onlineLeft };
     throw e;
   }
 }
 
 const hhmm = (w: { start: number; end: number }) => ({ startTime: timeFromMinutes(w.start), endTime: timeFromMinutes(w.end) });
 
+/**
+ * 教室の休みの日（from〜to）。inPerson は対面の休み（受付日でない日と終日の休講）、all は対面もオンラインも休み（終日の休講）。
+ * 受付日をまだ決めていない月の日は、休みとは言い切れないので含めない
+ */
+export async function closedDays(db: Db, from: DateStr, to: DateStr): Promise<{ inPerson: DateStr[]; all: DateStr[] }> {
+  const open = await db.selectDistinct({ date: schoolHours.date }).from(schoolHours).where(and(gte(schoolHours.date, `${monthOf(jst(from))}-01`), lt(schoolHours.date, `${addMonths(monthOf(jst(to)), 1)}-01`)));
+  const all = (await db.select().from(closures).where(and(gte(closures.date, from), lte(closures.date, to)))).filter((c) => c.startTime === null).map((c) => c.date);
+  const openDays = new Set(open.map((o) => o.date));
+  const decided = new Set(open.map((o) => o.date.slice(0, 7)));
+  const inPerson: DateStr[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) if (all.includes(d) || (decided.has(d.slice(0, 7)) && !openDays.has(d))) inPerson.push(d);
+  return { inPerson, all: [...new Set(all)] };
+}
+
 function* monthDates(month: Month): Generator<DateStr> {
   const first = `${month}-01` as DateStr;
   for (let d = first; d.startsWith(month); d = addDays(d, 1)) yield d;
 }
+
+/** その日に入っている予約の時刻と名前。空き時間や受付時間を変える前に、だれに関わるかが分かるように */
+const bookedOn = (rows: { startsAt: Date; studentName: string | null; trialName: string | null }[], day: DateStr) =>
+  rows
+    .filter((r) => dateOf(r.startsAt) === day)
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+    .map((r) => ({ startsAt: r.startsAt, name: r.studentName ?? `体験: ${r.trialName ?? ''}` }));
 
 /** 教室の受付時間のカレンダー（管理者）。日ごとの時間帯・休講・入っている予約の件数 */
 export async function schoolCalendar(ctx: Ctx, actor: Actor, month: Month) {
@@ -261,8 +288,10 @@ export async function schoolCalendar(ctx: Ctx, actor: Actor, month: Month) {
     ctx.db.select().from(schoolHours).where(and(gte(schoolHours.date, from), lt(schoolHours.date, to))),
     ctx.db.select().from(closures).where(and(gte(closures.date, from), lt(closures.date, to))),
     ctx.db
-      .select({ startsAt: reservations.startsAt })
+      .select({ startsAt: reservations.startsAt, studentName: students.name, trialName: trialRequests.name })
       .from(reservations)
+      .leftJoin(students, eq(students.id, reservations.studentId))
+      .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
       .where(
         and(
           inArray(reservations.status, ['pending', 'confirmed']),
@@ -279,6 +308,7 @@ export async function schoolCalendar(ctx: Ctx, actor: Actor, month: Month) {
       windows: schoolWindowsOf(rows, d).map(hhmm),
       closures: closureRows.filter((c) => c.date === d).map((c) => ({ startTime: c.startTime, endTime: c.endTime, reason: c.reason })),
       reservations: resv.filter((r) => dateOf(r.startsAt) === d).length,
+      booked: bookedOn(resv, d),
     })),
   };
 }
@@ -300,8 +330,10 @@ export async function teacherCalendar(ctx: Ctx, actor: Actor, teacherId: string,
     ctx.db.select().from(schoolHours).where(and(gte(schoolHours.date, from), lt(schoolHours.date, to))),
     ctx.db.select().from(closures).where(and(gte(closures.date, from), lt(closures.date, to))),
     ctx.db
-      .select({ startsAt: reservations.startsAt })
+      .select({ startsAt: reservations.startsAt, studentName: students.name, trialName: trialRequests.name })
       .from(reservations)
+      .leftJoin(students, eq(students.id, reservations.studentId))
+      .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
       .where(
         and(
           eq(reservations.teacherId, teacherId),
@@ -326,6 +358,7 @@ export async function teacherCalendar(ctx: Ctx, actor: Actor, teacherId: string,
         school: schoolWindowsOf(school, d).map(hhmm),
         closures: closureRows.filter((c) => c.date === d).map((c) => ({ startTime: c.startTime, endTime: c.endTime, reason: c.reason })),
         reservations: resv.filter((r) => dateOf(r.startsAt) === d).length,
+        booked: bookedOn(resv, d),
       };
     }),
   };
@@ -333,6 +366,8 @@ export async function teacherCalendar(ctx: Ctx, actor: Actor, teacherId: string,
 
 export const teacherDayInput = z.object({
   date,
+  /** 同じ内容にする、ほかの日（何日かをまとめて休みにするとき） */
+  alsoDates: z.array(date).max(62).default([]),
   /** null で「毎週の型に戻す」。空の配列なら、その日は空いていない */
   windows: z
     .array(
@@ -358,12 +393,13 @@ export async function setTeacherDay(ctx: Ctx, actor: Actor, teacherId: string, r
   await assertTeacherSelfOrAdmin(ctx.db, actor, teacherId);
   const parsed = teacherDayInput.safeParse(raw);
   if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? '入力に誤りがあります', parsed.error.issues);
-  const { date: d, windows } = parsed.data;
-  if (d < dateOf(ctx.now())) throw invalid('過ぎた日の空き時間は変えられません');
+  const { date: first, windows } = parsed.data;
+  const days = [...new Set([first, ...parsed.data.alsoDates])].sort();
+  if (days[0]! < dateOf(ctx.now())) throw invalid('過ぎた日の空き時間は変えられません');
   const existing = await ctx.db
     .select({ id: availabilityExceptions.id })
     .from(availabilityExceptions)
-    .where(and(eq(availabilityExceptions.teacherId, teacherId), eq(availabilityExceptions.date, d)));
+    .where(and(eq(availabilityExceptions.teacherId, teacherId), inArray(availabilityExceptions.date, days)));
   return changeAvailability(
     ctx,
     actor,
@@ -373,7 +409,7 @@ export async function setTeacherDay(ctx: Ctx, actor: Actor, teacherId: string, r
       addExceptions:
         windows === null
           ? []
-          : [{ date: d, kind: 'override' as const }, ...windows.map((w) => ({ date: d, kind: 'extra' as const, ...w }))],
+          : days.flatMap((d) => [{ date: d, kind: 'override' as const }, ...windows.map((w) => ({ date: d, kind: 'extra' as const, ...w }))]),
     },
     confirm,
   );
@@ -391,13 +427,21 @@ export async function availabilityOf(db: Db, teacherId: string) {
   return { rules, exceptions };
 }
 
+/** 一度に登録できる休講の日数。日付の打ち間違い（年の違いなど）で、予約をまとめて取り消さないための上限 */
+const MAX_CLOSURE_DAYS = 31;
+
 export const closureInput = z
   .object({
     date,
     startTime: time.nullable().default(null),
     endTime: time.nullable().default(null),
+    /** 何日も続けて休むときの、最後の日。その間の日を、1日ずつ休講にする（あとで1日だけ取り消せるように） */
+    until: date.nullable().default(null),
     reason: z.string().max(200).default(''),
   })
+  .refine((c) => !c.until || c.until >= c.date, { message: '最後の日は、最初の日より後にしてください' })
+  .refine((c) => !c.until || c.startTime === null, { message: '何日も続けて休むときは、終日にしてください' })
+  .refine((c) => !c.until || (jst(c.until).getTime() - jst(c.date).getTime()) / DAY_MS < MAX_CLOSURE_DAYS, { message: `一度に休講にできるのは${MAX_CLOSURE_DAYS}日までです` })
   .refine((c) => (c.startTime === null) === (c.endTime === null), { message: '開始と終了の両方を入力してください' });
 
 /** 休講日・臨時休講（AV-04）。既存の予約は「教室都合のキャンセル」として取り消し、回数を戻す */
@@ -405,14 +449,20 @@ export async function createClosure(ctx: Ctx, actor: Actor, raw: unknown) {
   assertAdmin(actor);
   const parsed = closureInput.safeParse(raw);
   if (!parsed.success) throw invalid(parsed.error.issues[0]?.message ?? '入力に誤りがあります');
-  const c = parsed.data;
+  const { until, ...c } = parsed.data;
   const now = ctx.now();
   if (c.date < dateOf(now)) throw invalid('過ぎた日は休講にできません');
+  const last = until ?? c.date;
+  const days: DateStr[] = [];
+  for (let d = c.date; d <= last; d = addDays(d, 1)) days.push(d);
   const from = jst(c.date, c.startTime ?? '00:00');
-  const to = c.endTime ? jst(c.date, c.endTime) : new Date(jst(c.date).getTime() + 24 * 3600 * 1000);
+  const to = c.endTime ? jst(c.date, c.endTime) : jst(addDays(last, 1));
   if (to <= now) throw invalid('過ぎた時間は休講にできません');
   const result = await ctx.db.transaction(async (tx) => {
-    const [row] = await tx.insert(closures).values({ ...c, createdBy: actor.kind === 'account' ? actor.accountId : null }).returning();
+    const rows = await tx
+      .insert(closures)
+      .values(days.map((d) => ({ ...c, date: d, createdBy: actor.kind === 'account' ? actor.accountId : null })))
+      .returning();
     const hit = await tx
       .select()
       .from(reservations)
@@ -427,28 +477,31 @@ export async function createClosure(ctx: Ctx, actor: Actor, raw: unknown) {
       );
     const overlapping = hit.filter((r) => r.startsAt < to && from < r.endsAt);
     const notices = await cancelForCause(tx, overlapping, 'school', actor, now);
-    await audit(tx, actor, 'closure.create', 'closure', row!.id, { ...c, cancelled: overlapping.map((r) => r.id) });
-    return { closure: row!, cancelled: overlapping.length, notices };
+    await audit(tx, actor, 'closure.create', 'closure', rows[0]!.id, { ...c, ...(until ? { until } : {}), cancelled: overlapping.map((r) => r.id) });
+    return { closure: rows[0]!, cancelled: overlapping.length, notices };
   });
   await sendNotices(ctx, result.notices);
   return { closure: result.closure, cancelled: result.cancelled };
 }
 
-export async function deleteClosure(ctx: Ctx, actor: Actor, closureId: string): Promise<void> {
+/** 続けて何日も休講にしたときは、まとめて取り消せる */
+export async function deleteClosures(ctx: Ctx, actor: Actor, closureIds: string[]): Promise<void> {
   assertAdmin(actor);
   await ctx.db.transaction(async (tx) => {
-    await tx.delete(closures).where(eq(closures.id, closureId));
-    await audit(tx, actor, 'closure.delete', 'closure', closureId);
+    // ほかの人が先に取り消した日があっても、残りを取り消す
+    const gone = await tx.delete(closures).where(inArray(closures.id, closureIds)).returning();
+    if (gone.length === 0) throw notFound('この休講は、すでに取り消されています');
+    for (const c of gone) await audit(tx, actor, 'closure.delete', 'closure', c.id, { date: c.date });
   });
 }
 
 /** 講師別の、その月のレッスン数と講師都合キャンセルの件数（AV-05、DB-04） */
-export async function teacherMonthStats(db: Db, month: Month) {
+export async function teacherMonthStats(db: Db, month: Month, now: Date) {
   const from = startOfMonth(month);
   const to = startOfMonth(addMonths(month, 1));
   const ts = await db.select({ id: teachers.id, name: teachers.name }).from(teachers).orderBy(asc(teachers.name));
   const lessons = await db
-    .select({ teacherId: reservations.teacherId, n: count() })
+    .select({ teacherId: reservations.teacherId, n: count(), done: sql<number>`count(*) filter (where ${reservations.endsAt} <= ${now.toISOString()}::timestamptz and ${reservations.attendance} <> 'no_show')`.mapWith(Number) })
     .from(reservations)
     .where(and(inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, from), lt(reservations.startsAt, to)))
     .groupBy(reservations.teacherId);
@@ -457,8 +510,8 @@ export async function teacherMonthStats(db: Db, month: Month) {
     .from(reservations)
     .where(and(eq(reservations.cancelKind, 'teacher'), gte(reservations.startsAt, from), lt(reservations.startsAt, to)))
     .groupBy(reservations.teacherId);
-  const lmap = new Map(lessons.map((l) => [l.teacherId, l.n]));
+  const lmap = new Map(lessons.map((l) => [l.teacherId, l]));
   const cmap = new Map(cancels.map((c) => [c.teacherId, c.n]));
-  return ts.map((t) => ({ teacherId: t.id, name: t.name, lessons: lmap.get(t.id) ?? 0, teacherCancels: cmap.get(t.id) ?? 0 }));
+  return ts.map((t) => ({ teacherId: t.id, name: t.name, lessons: lmap.get(t.id)?.n ?? 0, /** そのうち、もう行ったレッスン（欠席を除く） */ done: lmap.get(t.id)?.done ?? 0, teacherCancels: cmap.get(t.id) ?? 0 }));
 }
 

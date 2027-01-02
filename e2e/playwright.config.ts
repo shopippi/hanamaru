@@ -30,20 +30,22 @@ export default defineConfig({
   // 作業用の環境には WebKit が入っていないので、ふだんは Chromium だけで流す
   projects: process.env.E2E_WEBKIT
     ? [
-        { name: 'webkit', testIgnore: /(scenarios|ui-rules|pwa|visual-mobile|a11y)\.spec/, use: { ...devices['iPhone 13'] } },
+        { name: 'webkit', testIgnore: /(scenarios|ui-rules|pwa|visual-mobile|a11y|stress)\.spec/, use: { ...devices['iPhone 13'] } },
         { name: 'webkit-rules', testMatch: /(ui-rules|a11y)\.spec/, dependencies: ['webkit'], use: { ...devices['iPhone 13'] } },
         { name: 'webkit-visual', testMatch: /visual-mobile\.spec/, dependencies: ['webkit-rules'], use: { ...devices['iPhone 13'] } },
       ]
     : [
         // 生徒・講師・管理の基本操作を、iPhone と Android の大きさで
-        { name: 'iphone', testIgnore: /(scenarios|ui-rules|pwa|visual-mobile|a11y)\.spec/, use: { ...devices['iPhone 13'], browserName: 'chromium' } },
-        { name: 'android', testIgnore: /(scenarios|ui-rules|pwa|visual-mobile|a11y)\.spec/, use: { ...devices['Pixel 7'] } },
+        { name: 'iphone', testIgnore: /(scenarios|ui-rules|pwa|visual-mobile|a11y|stress)\.spec/, use: { ...devices['iPhone 13'], browserName: 'chromium' } },
+        { name: 'android', testIgnore: /(scenarios|ui-rules|pwa|visual-mobile|a11y|stress)\.spec/, use: { ...devices['Pixel 7'] } },
         // 画面の決まり（UI・MB・PW）と、アクセシビリティの自動検査（axe）。データは変えない
         { name: 'rules', testMatch: /(ui-rules|pwa|a11y)\.spec/, use: { ...devices['iPhone 13'], browserName: 'chromium' } },
         // 3章の流れを3つの画面をまたいで通す。データと時計を変えるので最後に流す
         { name: 'scenarios', testMatch: /scenarios\.spec/, dependencies: ['iphone', 'android', 'rules'], use: { ...devices['iPhone 13'], browserName: 'chromium' } },
         // スマホの幅での見た目（重なり・はみ出し・切れ・44px）。長いデータを入れるので、いちばん最後に流す
         { name: 'visual', testMatch: /visual-mobile\.spec/, dependencies: ['scenarios'], use: { ...devices['iPhone 13'], browserName: 'chromium' } },
+        // 文字の拡大・アプリ内ブラウザ・小さい画面（MB-09）。データを入れ直して、全部の画面を測る
+        { name: 'stress', testMatch: /stress\.spec/, dependencies: ['visual'], use: { browserName: 'chromium' } },
       ],
   webServer: [
     {

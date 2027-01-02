@@ -1,0 +1,210 @@
+/* --- 講師のプロフィール ------------------------------------------------------------- */
+
+.profile-photo {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+.photo-empty {
+  display: grid;
+  place-items: center;
+  background: var(--cell);
+  color: var(--accent);
+  font-family: var(--mincho);
+  font-weight: 400;
+  line-height: 1;
+}
+.profile-photo-edit {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  flex-wrap: wrap;
+}
+.profile-quote {
+  margin: 0;
+  font-size: var(--t-md);
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
+.accordion {
+  border-bottom: 1px solid var(--rule);
+}
+.accordion:first-child,
+.section-title + .accordion {
+  border-top: 1px solid var(--rule);
+}
+.accordion-heading {
+  margin: 0;
+  font-size: inherit;
+}
+.accordion-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--s3) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.accordion-title {
+  flex: 1;
+  min-width: 0;
+}
+.accordion-title > * {
+  font-weight: 400;
+}
+.accordion-hint {
+  color: var(--accent);
+}
+.accordion-title > .accordion-name {
+  display: block;
+  font-size: var(--t-lg);
+  font-weight: 700;
+  line-height: 1.45;
+}
+.accordion-chevron {
+  flex: none;
+  color: var(--accent);
+  transition: transform 360ms var(--ease);
+}
+.accordion[data-open] .accordion-chevron {
+  transform: rotate(180deg);
+}
+/* 開いたときの写真。スマホでは幅いっぱい、幅があれば左の列に置く。見出しの小さな写真は、重ねて出さない */
+.teacher-profile {
+  display: grid;
+  gap: var(--s5);
+  align-items: start;
+}
+.teacher-portrait {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  object-position: 50% 25%;
+  border-radius: var(--radius-sm);
+}
+.accordion[data-open][data-photo] .accordion-trigger > .profile-photo {
+  display: none;
+}
+@container place (min-width: 36rem) {
+  /* 右にレビューが並んで狭いときは、写真を文の上に置く */
+  .teacher-profile.with-photo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s5) var(--s6);
+  }
+  .teacher-profile.with-photo > .stack {
+    flex: 1 1 22rem;
+  }
+  .teacher-portrait {
+    flex: none;
+    width: 240px;
+    aspect-ratio: 1;
+  }
+}
+/* 押すと下へ滑らかに伸びる */
+.accordion-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.accordion[data-open] .accordion-body {
+  grid-template-rows: 1fr;
+}
+.accordion-inner {
+  min-height: 0;
+  overflow: hidden;
+  /* 閉じたら中身を見えなくする（読み上げ・検索の対象からも外す）。閉じる動きが終わってから消す */
+  visibility: hidden;
+  transition: visibility 0s linear 420ms;
+}
+.accordion[data-open] .accordion-inner {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.accordion-inner > .panel-body {
+  padding-top: var(--s1);
+  padding-bottom: var(--s5);
+}
+
+/* --- レビュー（RV-01〜05） --------------------------------------------------------- */
+
+.review-item > details > summary {
+  display: block;
+  font-weight: 400;
+  color: var(--text);
+  padding: 2px 0;
+}
+.review-item > details > summary::after {
+  display: none;
+}
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.review-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.6;
+}
+.review-item details[open] .review-preview {
+  display: none;
+}
+.review-full {
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+.review-more {
+  font-size: var(--t-sm);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-item details[open] .review-more .more-open,
+.review-item details:not([open]) .review-more .more-close {
+  display: none;
+}
+.review-actions {
+  display: flex;
+  gap: var(--s5);
+}
+.unread-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.counter {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+  text-align: right;
+}
+
+/* 講師のプロフィールと、その下に出すもの（レビュー）。幅があれば左右に並べる */
+.profile-cols {
+  display: grid;
+  gap: var(--s6);
+  align-items: start;
+}
+@container place (min-width: 52rem) {
+  .profile-cols:has(> section) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 56px;
+  }
+}

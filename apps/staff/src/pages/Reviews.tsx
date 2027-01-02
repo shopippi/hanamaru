@@ -1,8 +1,6 @@
 import {
   Button,
   Empty,
-  IconCheck,
-  IconInbox,
   Loadable,
   PageHeader,
   Skeleton,
@@ -14,7 +12,7 @@ import {
 import { api } from '../api.js';
 import { REVIEWS_CHANGED } from '../layout.js';
 
-// 生徒から届いたレビュー（RV-04、RV-05）。誰からかを確かめ、未確認のものには赤い印を付ける
+// 生徒から届いたレビュー（RV-04、RV-05）。誰からかを確かめ、未確認のものには印を付ける
 
 interface TeacherReview {
   id: string;
@@ -67,25 +65,22 @@ export function Reviews() {
           <>
             <PageHeader
               title="レビュー"
-              description={d.unread > 0 ? `未確認のレビューが ${d.unread}件 あります。` : '生徒から届いたレビューです。'}
+              description={d.unread > 0 ? `未確認が${d.unread}件あります。` : '生徒が書いたレビューが、新しい順に並びます。'}
               actions={
                 d.unread > 0 && (
                   <Button variant="secondary" onClick={() => void checkAll.run()} pending={checkAll.pending}>
-                    <IconCheck size={18} />
                     すべて確認済みにする
                   </Button>
                 )
               }
             />
             {d.reviews.length === 0 ? (
-              <div className="panel">
-                <Empty icon={<IconInbox />} message="まだレビューはありません" text="生徒がレビューを書くと、ここに届きます。" />
-              </div>
+              <Empty message="レビューはまだありません" text="生徒がレビューを書くと、ここに届きます。" />
             ) : (
-              <ul className="review-list">
+              <ul className="list ruled">
                 {d.reviews.map((r) => (
                   <li key={r.id} className={r.checked ? 'review-item' : 'review-item unread'}>
-                    <div className="panel-body stack-sm">
+                    <div className="stack-sm">
                       <p className="review-meta">
                         {!r.checked && (
                           <>
@@ -93,20 +88,17 @@ export function Reviews() {
                             <span className="visually-hidden">未確認</span>
                           </>
                         )}
-                        <strong className="secondary">{r.authorName}</strong>
+                        <strong className="review-author">{r.authorName}</strong>
                         <span className="num">{fmtDateTime(r.createdAt)}</span>
-                        {r.edited && <span className="badge badge-muted">編集済み</span>}
+                        {r.edited && <span>編集済み</span>}
                       </p>
-                      <p style={{ whiteSpace: 'pre-wrap' }}>{r.body}</p>
-                    </div>
-                    {!r.checked && (
-                      <div className="review-actions">
-                        <Button variant="quiet" onClick={() => void check.run(r.id)} disabled={check.pending}>
-                          <IconCheck size={18} />
-                          確認した
+                      <p className="review-full">{r.body}</p>
+                      {!r.checked && (
+                        <Button variant="link" aria-label={`${r.authorName}さんのレビューを確認済みにする`} onClick={() => void check.run(r.id)} pending={check.pending}>
+                          確認済みにする
                         </Button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>

@@ -1,0 +1,91 @@
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after {
+    animation: none;
+    display: none;
+  }
+  .btn .spinner,
+  .toast,
+  .dialog {
+    animation: none;
+  }
+  * {
+    transition: none !important;
+  }
+}
+
+/* 色を強制する表示（ハイコントラスト）でも、面の境目が分かるようにする */
+@media (forced-colors: active) {
+  .slot,
+  .credit,
+  .ticket > li,
+  .cal-day.today .cal-day-num,
+  .timetable thead th.today strong,
+  .day.today > .day-cell strong,
+  .wg-item,
+  .mini-ticket > span {
+    border: 1px solid;
+  }
+  .btn[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+  .select {
+    appearance: auto;
+    background-image: none;
+  }
+  .segmented button[aria-pressed='true'],
+  .tabs button[aria-pressed='true'],
+  .cal-day[aria-pressed='true'],
+  .slot[aria-pressed='true'],
+  .wg-item[aria-pressed='true'],
+  .mini-ticket > .used {
+    border: 2px solid Highlight;
+  }
+  .tabbar a[aria-current='page'],
+  .nav-link[aria-current='page'] {
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+  }
+  .tab-dot,
+  .unread-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
+/* 印刷（入金や予約の一覧）。メニューと操作を除き、内容だけを紙に出す */
+@media print {
+  .appbar,
+  .tabbar,
+  .sidebar,
+  .save-bar,
+  .toasts,
+  .skip-link,
+  .page-header > .row,
+  .week-nav .btn,
+  .res-actions,
+  .panel-footer,
+  .table td[data-m='action'],
+  .table th:has(> .visually-hidden:only-child) {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+  }
+  .app-main,
+  .shell-content {
+    max-width: none;
+    padding: 0;
+  }
+  tr,
+  .list > li,
+  .day {
+    break-inside: avoid;
+  }
+  .wg-item,
+  .badge-strong {
+    border: 1px solid;
+    background: none;
+    color: #000;
+  }
+}

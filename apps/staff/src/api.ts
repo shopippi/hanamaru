@@ -10,6 +10,8 @@ export interface Lesson {
   id: string;
   studentId: string | null;
   studentName: string | null;
+  /** 体験のときの、申し込んだ方の名前 */
+  trialName: string | null;
   lessonTypeName: string;
   /** オンラインのレッスン（RS-09） */
   online?: boolean;
@@ -17,6 +19,9 @@ export interface Lesson {
   endsAt: string;
   status: string;
   hasRecord: boolean;
+  attendance: 'scheduled' | 'attended' | 'no_show';
+  /** 取り消された予約（今日から先の分だけ届く） */
+  cancelKind: string | null;
 }
 
 export interface LessonRecord {

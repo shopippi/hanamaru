@@ -237,6 +237,8 @@ describe('5・6. 二重の入金', () => {
     const s = await f.mkStudent('太郎', { autopay: false });
     await f.db.update(students).set({ status: 'enrolling', courseId: course.id }).where(eq(students.id, s.student.id));
     await startEnrollment(f.ctx, s.actor, s.student.id, { packageId: pkg.id, method: 'card', agreed: true });
+    // 前の画面が期限切れと見えたので作り直した。そのあと、両方の画面で払われた
+    f.gateway.checkoutStatuses.set(f.gateway.checkouts.at(-1)!.id, { status: 'failed', paymentMethodId: null });
     await startEnrollment(f.ctx, s.actor, s.student.id, { packageId: pkg.id, method: 'card', agreed: true });
     const [a, b] = f.gateway.checkouts.slice(-2);
     await handlePaymentEvent(f.ctx, paid(a!.paymentId, a!.id));

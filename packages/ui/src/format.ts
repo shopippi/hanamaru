@@ -9,15 +9,24 @@ function parts(d: Date | string) {
 }
 const pad = (n: number) => String(n).padStart(2, '0');
 
+const thisYear = () => parts(new Date()).y;
+/** 今年でない日付には年を付ける（1年前の記録や、年をまたぐ予約で迷わないように） */
+const yearPrefix = (y: number) => (y === thisYear() ? '' : `${y}年`);
+
 export const fmtDate = (d: Date | string) => {
   const p = parts(d);
-  return `${p.m}月${p.d}日（${WEEKDAYS[p.w]}）`;
+  return `${yearPrefix(p.y)}${p.m}月${p.d}日（${WEEKDAYS[p.w]}）`;
 };
 export const fmtTime = (d: Date | string) => {
   const p = parts(d);
   return `${pad(p.h)}:${pad(p.min)}`;
 };
-export const fmtDateTime = (d: Date | string) => `${fmtDate(d)} ${fmtTime(d)}`;
+/** 「1月18日〜24日」。月をまたぐときは両方に月を付ける */
+export const fmtDayRange = (from: string, to: string) => {
+  const day = (k: string) => fmtDateKey(k).replace(/（.*/, '');
+  return `${day(from)}〜${to.slice(0, 7) === from.slice(0, 7) ? `${Number(to.slice(8))}日` : day(to)}`;
+};
+export const fmtDateTime = (d: Date | string) => `${fmtDate(d)}${fmtTime(d)}`;
 export const fmtTimeRange = (a: Date | string, b: Date | string) => `${fmtTime(a)}〜${fmtTime(b)}`;
 export const fmtMonth = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月`;
 export const fmtMonthShort = (m: string) => `${Number(m.slice(5))}月`;
@@ -40,15 +49,15 @@ export const weekdayOfKey = (key: string) => {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 };
 export const fmtDateKey = (key: string) => {
-  const [, m, d] = key.split('-').map(Number) as [number, number, number];
-  return `${m}月${d}日（${WEEKDAYS[weekdayOfKey(key)]}）`;
+  const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+  return `${yearPrefix(y)}${m}月${d}日（${WEEKDAYS[weekdayOfKey(key)]}）`;
 };
 export const WEEKDAY_LABELS = WEEKDAYS;
 
 /** 日付のタイル用に、日本時間の月・日・曜日を分けて返す */
 export const dateParts = (d: Date | string) => {
   const p = parts(d);
-  return { month: p.m, day: p.d, weekday: WEEKDAYS[p.w]! };
+  return { year: p.y, otherYear: p.y !== thisYear(), month: p.m, day: p.d, weekday: WEEKDAYS[p.w]! };
 };
 
 export const STUDENT_STATUS_LABEL: Record<string, string> = {

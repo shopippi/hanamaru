@@ -24,6 +24,9 @@ export const NOTIFICATION_TYPES = [
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export const settingsSchema = z.object({
+  /** 生徒の画面とメールに出す教室の連絡先。空なら出さない */
+  contactPhone: z.string().trim().max(30).regex(/^[0-9+\-() ]*$/, '電話番号は数字とハイフンで入力してください'),
+  contactEmail: z.union([z.literal(''), z.string().trim().email('メールアドレスの形式が正しくありません').max(200)]),
   /** 生徒に予約を公開する期間（RS-03） */
   publishWeeks: z.number().int().min(1).max(26),
   /** 締切（何時間前まで）。予約・変更・キャンセルごと（RS-04） */
@@ -96,6 +99,8 @@ export const settingsPatchSchema = settingsSchema
   .extend({ notifications: z.partialRecord(z.enum(NOTIFICATION_TYPES), z.boolean()).optional() });
 
 export const DEFAULT_SETTINGS: Settings = {
+  contactPhone: '',
+  contactEmail: '',
   publishWeeks: 4,
   reserveDeadlineHours: 24,
   changeDeadlineHours: 24,
@@ -164,7 +169,7 @@ export async function getSetting<K extends SettingKey>(db: Db, key: K): Promise<
   return settingsSchema.shape[key].parse(row.value) as Settings[K];
 }
 
-/** いま選べる支払い方法（設定で止めているものは除く）。現金は教室で受け取るので、ネットの支払いには使わない */
+/** 今選べる支払い方法（設定で止めているものは除く）。現金は教室で受け取るので、ネットの支払いには使わない */
 export function enabledBillingMethods(settings: Settings): ('card' | 'konbini' | 'paypay' | 'cash')[] {
   return ['card', ...(settings.konbiniEnabled ? (['konbini'] as const) : []), ...(settings.paypayEnabled ? (['paypay'] as const) : []), 'cash'];
 }

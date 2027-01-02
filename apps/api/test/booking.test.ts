@@ -11,6 +11,7 @@ import {
   createSeries,
   decidePending,
   markAttendance,
+  moveAsAdmin,
   reservationsOfStudent,
   slotsForStudent,
   studentBlocker,
@@ -33,6 +34,29 @@ async function expectError(p: Promise<unknown>, code: DomainError['code'], messa
   if (message) expect((e as DomainError).message).toMatch(message);
 }
 
+describe('RS-04 / RS-07 管理者の日時の変更', () => {
+  test('RS-04 1回で移り、回数は変わらず、メールは1通。新しい枠が取れなければ元の予約が残る', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 1 });
+    const at = (time: string) => ({ teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-22', time) });
+    const r = await bookAsStudent(f.ctx, actor, { studentId: student.id, ...at('15:00') });
+    const live = async () => (await f.db.select().from(reservations)).filter((x) => x.status !== 'cancelled').map((x) => x.startsAt);
+    const sent = f.mail.sent.length;
+    await expect(moveAsAdmin(f.ctx, f.admin, r.id, at('03:00'))).rejects.toThrow('この時間は予約できません');
+    expect(await live()).toEqual([jst('2026-10-22', '15:00')]);
+    expect(f.mail.sent).toHaveLength(sent);
+    // 残りが0回でも、移すだけなら足りないことにならない
+    const moved = await moveAsAdmin(f.ctx, f.admin, r.id, at('16:00'));
+    expect(moved.warning).toBeNull();
+    expect(await live()).toEqual([jst('2026-10-22', '16:00')]);
+    expect(await balance(f.db, student.id, '2026-10')).toBe(0);
+    expect(f.mail.sent.slice(sent)).toHaveLength(1);
+    expect(f.mail.sent.at(-1)!.subject).toContain('日時を変更しました');
+    // 生徒・講師にはできない
+    await expect(moveAsAdmin(f.ctx, actor, moved.reservation.id, at('15:00'))).rejects.toThrow();
+  });
+});
+
 describe('RS-01 予約すると、その月の残り回数が1減る', () => {
   test('担当講師の空き枠を予約できる', async () => {
     const f = await setup();
@@ -46,7 +70,7 @@ describe('RS-01 予約すると、その月の残り回数が1減る', () => {
     expect(r.status).toBe('confirmed');
     expect(r.lessonMonth).toBe('2026-10');
     expect(await balance(f.db, student.id, '2026-10')).toBe(3);
-    expect(f.mail.sent.map((m) => m.subject)).toContain('【予約確定】レッスンの予約が確定しました');
+    expect(f.mail.sent.map((m) => m.subject)).toContain('【はなまる音楽教室】レッスンの予約が確定しました');
   });
 
   test('回数は「レッスン日が属する月」から使う', async () => {
@@ -68,6 +92,8 @@ describe('RS-02 予約できない生徒には理由を示す', () => {
   test('残り回数が0なら「今月の回数を使い切りました」', async () => {
     const f = await setup();
     const { student, actor } = await f.mkStudent('太郎', { credits: 1 });
+    // 今月分のお支払いは済んでいる
+    await f.db.insert(payments).values({ studentId: student.id, kind: 'monthly', method: 'card', month: '2026-10', amount: 12000, status: 'succeeded' });
     const input = { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id };
     await bookAsStudent(f.ctx, actor, { ...input, startsAt: THU });
     await expectError(
@@ -146,6 +172,7 @@ describe('3.4 翌月分の先行予約', () => {
   test('自動課金でない生徒は、翌月分の支払い前に予約できない', async () => {
     const f = await setup(jst('2026-10-26', '10:00'));
     const { student, actor } = await f.mkStudent('花子', { credits: 4, autopay: false });
+    // 使い切ったのではなく、まだ回数が付いていない
     await expectError(
       bookAsStudent(f.ctx, actor, {
         studentId: student.id,
@@ -154,7 +181,7 @@ describe('3.4 翌月分の先行予約', () => {
         startsAt: jst('2026-11-02', '15:00'),
       }),
       'rule',
-      /11月の回数を使い切りました/,
+      /11月分のお支払いが確認できると予約できます/,
     );
   });
 });
@@ -210,6 +237,22 @@ describe('RS-04 / RS-05 キャンセル・変更の締切', () => {
     expect(await balance(f.db, student.id, '2026-10')).toBe(3);
     const [row] = await f.db.select().from(reservations).where(eq(reservations.id, r.id));
     expect(row!.cancelKind).toBe('student_late');
+  });
+
+  test('これまでの予約に、回数が戻ったかどうかが付く。時間割の枠には、変更とキャンセルの締切が付く', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    const at = (startsAt: Date) => bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt });
+    const slot = (await slotsForStudent(f.ctx, actor, student.id, f.teacherA.teacher.id, '2026-10-22', '2026-10-22')).find((s) => s.startsAt.getTime() === THU.getTime());
+    expect(slot).toMatchObject({ changeDeadline: jst('2026-10-21', '15:00'), cancelDeadline: jst('2026-10-21', '20:00') });
+    const early = await at(THU);
+    const late = await at(jst('2026-10-22', '16:00'));
+    await cancelAsStudent(f.ctx, actor, early.id);
+    f.clock.now = jst('2026-10-22', '09:00');
+    await cancelAsStudent(f.ctx, actor, late.id);
+    const list = await reservationsOfStudent(f.ctx, actor, student.id);
+    expect(list.find((r) => r.id === early.id)).toMatchObject({ refunded: true });
+    expect(list.find((r) => r.id === late.id)).toMatchObject({ refunded: false });
   });
 
   test('無断欠席でも、予約時に使った回数は戻らない', async () => {
@@ -346,8 +389,8 @@ describe('RS-07 管理者の予約と繰り返し予約', () => {
     const f = await setup();
     const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
     const base = { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, weekday: 4, startTime: '15:00' };
-    await expect(createSeries(f.ctx, f.admin, { ...base, startDate: '2026-11-26', endDate: '2026-11-05' })).rejects.toThrow('終わりの日');
-    await expect(createSeries(f.ctx, f.admin, { ...base, startDate: '2026-10-01', endDate: '2026-11-05' })).rejects.toThrow('今日より前');
+    await expect(createSeries(f.ctx, f.admin, { ...base, startDate: '2026-11-26', endDate: '2026-11-05' })).rejects.toThrow('最後の日は、最初の日以降');
+    await expect(createSeries(f.ctx, f.admin, { ...base, startDate: '2026-10-01', endDate: '2026-11-05' })).rejects.toThrow('最初の日は、今日以降');
     // 初期値は52週まで。100年先までのような入力で、何千件も作らない
     await expect(createSeries(f.ctx, f.admin, { ...base, startDate: '2026-10-22', endDate: '2099-12-31' })).rejects.toThrow('52週');
     expect(await reservationsOfStudent(f.ctx, actor, student.id)).toEqual([]);

@@ -1,0 +1,110 @@
+/* --- 週・月の切り替え（前へ・名前・次へ）。3つの画面で同じ形 --------------------------------- */
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.week-nav-label {
+  flex: 1;
+  min-width: min-content;
+  white-space: nowrap;
+  font-size: var(--t-base);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* 月や日の数字。生徒のホームの「2回」と同じ、大きく細い数字 */
+.fig {
+  font-size: 1.5em;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.week-nav .btn[aria-disabled='true'] {
+  background: none;
+  border-color: transparent;
+}
+/* 文字の付いた矢印 */
+.week-nav.words .btn {
+  gap: 2px;
+  padding: 6px 0;
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+/* 1段に入らないとき（幅が狭い、文字を大きくした）は、矢印だけにする（useTight）。言葉は読み上げに残す */
+.week-nav.words {
+  flex-wrap: nowrap;
+}
+.week-nav.words .btn {
+  flex: none;
+}
+.week-nav.words.tight .btn {
+  justify-content: center;
+  min-width: var(--tap);
+}
+.week-nav.words.tight .btn > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.week-nav.words.tighter .week-nav-label {
+  min-width: 0;
+  white-space: normal;
+}
+/* 幅のある場所では、名前を左端にそろえ、矢印をすぐ右に置く。名前の長さが変わっても、矢印は動かない */
+@container place (min-width: 30rem) {
+  .week-nav,
+  .cal-head {
+    justify-content: flex-start;
+  }
+  .week-nav > .week-nav-label,
+  .cal-head > .cal-title {
+    order: -1;
+    flex: none;
+    min-width: 7.5em;
+    margin-right: var(--s2);
+    text-align: left;
+  }
+  .week-nav.words .week-nav-label {
+    min-width: 10.5em;
+  }
+  .week-nav.words .btn {
+    padding-inline: 6px;
+  }
+}
+/* 絞り込みの帯に置くとき（管理の予約・入金） */
+.filters {
+  gap: var(--s1) var(--s5);
+}
+.filters .week-nav {
+  flex: 0 0 auto;
+}
+/* 狭い場所では、上に週・月の切り替え、下に絞り込みを2つ並べる */
+@container place (max-width: 30rem) {
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
+    gap: var(--s2);
+  }
+  .filters > * {
+    grid-column: 1 / -1;
+  }
+  .filters > .select,
+  .filters > .select + .input {
+    grid-column: auto;
+  }
+  .filters > :is(.select, .input) {
+    width: 100%;
+    min-width: 0;
+  }
+}
+.filters .link-btn {
+  margin: 0;
+}

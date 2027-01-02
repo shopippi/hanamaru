@@ -1,0 +1,380 @@
+/* --- 生徒のホーム: 今月の残り回数。濃紺の面は1画面にこれだけ ------------------------------- */
+
+.credit {
+  padding: 18px 20px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--paper);
+}
+.credit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+}
+.credit-head h2 {
+  font-size: var(--t-md);
+}
+.credit-head > span,
+.credit-note,
+.credit-text {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--on-accent);
+}
+.credit-note > span {
+  display: block;
+}
+.credit > .btn,
+.credit > .credit-text + .btn {
+  margin-top: var(--s4);
+}
+.credit .btn-primary {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--accent);
+}
+.credit .btn:is(:disabled, [aria-disabled='true']) {
+  background: none;
+  border-color: var(--accent-rule);
+  color: var(--on-accent);
+}
+.credit :focus-visible {
+  outline-color: var(--paper);
+}
+.credit-lead {
+  margin: var(--s3) 0 var(--s1);
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.4;
+}
+@media (hover: hover) {
+  .credit .btn-primary:hover {
+    background: var(--cell);
+    border-color: var(--cell);
+  }
+}
+.big-number {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 2px 0 4px;
+  font-size: 4rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.big-number small {
+  font-size: var(--t-md);
+  letter-spacing: 0;
+}
+.big-number span > small {
+  margin-left: 4px;
+}
+.credit-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s3);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--accent-rule);
+  font-size: var(--t-sm);
+}
+.credit-next a {
+  color: inherit;
+}
+/*
+ * 回数券。今月の回数の分だけマスを並べ、使った回に日付を入れる。残りは空のマス。
+ * --n（マスの数、4〜5）が1段に並ぶ。文字を大きくしたときは、入る数だけ並べて折り返す
+ */
+.ticket {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(2.6em, (100% - (var(--n) - 1) * 6px) / var(--n)), 1fr));
+  gap: 6px;
+  margin: var(--s3) 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+.ticket > li {
+  display: flex;
+  flex-direction: column;
+  min-height: 4.5rem;
+  border: 1px solid var(--accent-rule);
+  border-radius: var(--radius-sm);
+  font-size: max(12px, 0.75rem);
+  line-height: 1.4;
+  text-align: center;
+  color: var(--on-accent);
+  word-break: keep-all;
+}
+/* マスのどこを押しても開けるように、中身をマスいっぱいに広げる */
+.ticket > li > * {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 2px;
+  color: inherit;
+  text-decoration: none;
+}
+.ticket > li:has(:focus-visible) {
+  outline: 3px solid var(--paper);
+  outline-offset: 2px;
+}
+.ticket a:focus-visible {
+  outline: none;
+}
+/* 文字を大きくしてマスに入らないときは、日付と曜日の間などで折り返す（MB-09） */
+.ticket > li span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* 小さいスマホでは、日付の下に曜日を置く */
+@container place (max-width: 19rem) {
+  .ticket .wd {
+    display: block;
+    margin: 0;
+  }
+}
+.ticket strong {
+  font-size: 1.375rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.ticket .wd {
+  margin-left: 2px;
+}
+/* 「キャンセル」。狭いマスでも1行に入れる */
+.ticket > li:has(.mark) > * {
+  padding-inline: 0;
+}
+.ticket .mark {
+  font-feature-settings: 'palt';
+  letter-spacing: -0.04em;
+}
+/* 「1回使用」。締切のあとのキャンセルで、回数を使ったこと */
+.ticket .mark small {
+  display: block;
+  font-size: inherit;
+  font-weight: 400;
+}
+.ticket > li.used {
+  border-color: transparent;
+  background: var(--accent-used);
+}
+/* まだ予約していない回。下の「予約する」で埋まる */
+.ticket > li.open {
+  border-style: dashed;
+}
+.ticket > li.booked {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* --- 項目と値（ホーム、確認の画面、契約の内容） ------------------------------------------ */
+
+.rows,
+.summary {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+/* 左に項目、右に中身。文字を大きくして右が狭くなったら、自然に上下に並ぶ（MB-09） */
+.rows > *,
+.summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule);
+}
+.rows > * > :first-child,
+.summary dt {
+  flex: 1 0 7.5em;
+  padding: 13px 12px 12px 0;
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.75;
+  color: var(--text-muted);
+}
+.rows > * > :last-child,
+.summary dd {
+  flex: 999 1 11.5em;
+  margin: 0;
+  padding: 11px 0 12px;
+  min-width: 0;
+}
+/* 太くするのは、確かめてほしい値だけ。ほかの行は .regular にする */
+.summary dd {
+  font-weight: 700;
+}
+/* 払い直すときの2つのボタン。スマホでは上下に、幅があれば横に並べる */
+.pay-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  padding-block: var(--s1);
+}
+.pay-again > .btn {
+  flex: 1 1 12em;
+  max-width: 20em;
+}
+.btn + .credit-text {
+  margin-top: var(--s4);
+}
+.book-choices + * {
+  margin-top: var(--s4);
+}
+.limit-note {
+  margin-bottom: var(--s3);
+}
+/* とても多い未予約は、1つのマスにまとめて横いっぱいに出す */
+.ticket > li.many {
+  grid-column: 1 / -1;
+  min-height: 3rem;
+}
+/* 上下に並んだときに間のびしないよう、余白は行に持たせる */
+.summary > div {
+  align-items: baseline;
+  gap: 2px 0;
+  padding: 11px 0;
+}
+.summary dt {
+  padding: 0 12px 0 0;
+}
+.summary dd {
+  padding: 0;
+}
+/* 文章で説明する一覧（契約の内容など）は、ふつうの太さにする */
+.summary dt {
+  flex-basis: 8.5em;
+}
+.summary.prose dd {
+  font-weight: 400;
+  font-size: var(--t-base);
+}
+/* 狭い場所でも左右に並べて、契約の内容を短い画面に収める。入らなければ上下に並ぶ */
+.summary.prose dt {
+  flex-basis: 6.5em;
+}
+.stack-sm > h2 + .summary,
+.stack-sm > h2 + .rows {
+  margin-top: var(--s3);
+}
+.summary dd.regular {
+  font-weight: 400;
+}
+.book-choices {
+  display: grid;
+  gap: var(--s2) var(--s5);
+}
+/* 幅があれば、見出しを上に置いて横に並べる */
+@container place (min-width: 56rem) {
+  .book-choices {
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    align-items: start;
+  }
+  .book-choices .segmented-row {
+    display: grid;
+    gap: var(--s1);
+  }
+}
+/* 日付と時刻は、ひとまとまりで折り返す。それでも入らないときだけ中で折り返す */
+.rows-value .nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rows-value {
+  font-size: var(--t-lg);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.rows-sub {
+  font-size: var(--t-sm);
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+/* 値の下に置くボタンは、少し離す */
+.rows-value + .btn,
+.rows-sub + .btn {
+  margin-top: var(--s2);
+}
+.link-btn + .rows-sub {
+  margin-top: 10px;
+}
+
+/* 生徒のホーム: パソコンでは左に残り回数と次の予約、右に記録・お支払い・講師 */
+.home-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s6);
+  align-items: start;
+}
+.home-cols > * {
+  min-width: 0;
+}
+@container place (min-width: 52rem) {
+  .home-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 56px;
+  }
+}
+
+/* 予約の画面の上。パソコンでは、左にレッスン、右に残り回数を1行に置く */
+.book-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2) var(--s5);
+}
+.book-top > .book-choices {
+  flex: 1 0 100%;
+}
+/* いつものレッスン（講師・受け方・種類）を1行で示す */
+.book-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+}
+.book-line .link-btn {
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+  text-align: left;
+}
+/* 月ごとの残り回数。時間割のすぐ上に置く */
+.month-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
+}
+.month-left > span {
+  white-space: nowrap;
+}
+.month-left strong {
+  margin: 0 2px;
+  font-size: 1.75rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--accent);
+}
+/* 時間割の下の、ほかにできること */
+.link-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+}
+.link-stack .link-btn {
+  margin: 0;
+}
+.stack > .month-left + section {
+  margin-top: var(--s2);
+}

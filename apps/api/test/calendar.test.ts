@@ -101,7 +101,7 @@ describe('AV-06 教室の受付時間（日付ごと）', () => {
     const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
     const r = await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, '16:00') });
     const res = await setSchoolHours(f.ctx, f.admin, { dates: [WED], windows: [{ startTime: '16:00', endTime: '17:00' }] }, false);
-    expect(res).toEqual({ applied: true, affected: [] });
+    expect(res).toEqual({ applied: true, affected: [], onlineLeft: 0 });
     const [after] = await f.db.select().from(reservations).where(eq(reservations.id, r.id));
     expect(after!.status).toBe('confirmed');
   });
@@ -149,6 +149,24 @@ describe('AV-07 講師の日ごとの空き時間', () => {
     await setTeacherDay(f.ctx, t.actor, t.teacher.id, { date: WED, windows: null }, false);
     expect(await times(f, t.teacher.id, WED)).toEqual(['15:00', '16:00', '17:00']);
     expect((await teacherCalendar(f.ctx, t.actor, t.teacher.id, '2026-10')).days.find((d) => d.date === WED)!.overridden).toBe(false);
+  });
+
+  test('AV-07 何日かをまとめて休みにできる。1日でも予約があれば、確かめるまでどの日も変えない', async () => {
+    const f = await setup();
+    const t = f.teacherA;
+    const { student, actor } = await f.mkStudent('太郎', { credits: 4 });
+    const days = { date: WED, alsoDates: ['2026-11-04', '2026-11-11'], windows: [] };
+    await bookAsStudent(f.ctx, actor, { studentId: student.id, teacherId: t.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(WED, '15:00') });
+    const asked = await setTeacherDay(f.ctx, t.actor, t.teacher.id, days, false);
+    expect(asked.applied).toBe(false);
+    expect(asked.affected).toHaveLength(1);
+    expect(await times(f, t.teacher.id, '2026-11-04')).toEqual(['15:00', '16:00', '17:00']);
+    expect((await setTeacherDay(f.ctx, t.actor, t.teacher.id, days, true)).applied).toBe(true);
+    for (const d of [WED, '2026-11-04', '2026-11-11']) expect(await times(f, t.teacher.id, d)).toEqual([]);
+    expect(await balance(f.db, student.id, '2026-10')).toBe(4);
+    // 選んでいない日は、毎週の基本のまま
+    expect(await times(f, t.teacher.id, '2026-11-18')).toEqual(['15:00', '16:00', '17:00']);
+    await expectError(setTeacherDay(f.ctx, t.actor, t.teacher.id, { date: '2026-11-04', alsoDates: ['2020-01-01'], windows: [] }, false), 'validation', /過ぎた日/);
   });
 
   test('AV-07 / AV-08 講師が教室の受付時間の外に空き時間を入れても、受付時間の中だけが枠になる', async () => {

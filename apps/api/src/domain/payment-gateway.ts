@@ -82,6 +82,8 @@ export interface PaymentGateway {
   findLiveSubscription(customerId: string, studentId: string): Promise<string | null>;
   /** 未払いの請求を取り消す（現金で受け取った月のカードの請求など） */
   voidInvoice(invoiceId: string): Promise<void>;
+  /** 未払いの請求を払う Stripe の画面。もう払えない請求なら null */
+  invoiceUrl(invoiceId: string): Promise<string | null>;
   /** カード管理画面（MB-04）。解約の操作は出さない設定で作る（PY-13） */
   billingPortalUrl(customerId: string, returnUrl: string): Promise<string>;
   /** 通知が届かなかった場合の照合用（OP-02） */

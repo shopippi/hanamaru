@@ -108,5 +108,5 @@ const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
 export function formatJa(d: Date, withTime = true): string {
   const p = jstParts(d);
   const date = `${p.month}月${p.day}日（${WEEKDAYS_JA[p.weekday]}）`;
-  return withTime ? `${date} ${pad(p.hour)}:${pad(p.minute)}` : date;
+  return withTime ? `${date}${pad(p.hour)}:${pad(p.minute)}` : date;
 }

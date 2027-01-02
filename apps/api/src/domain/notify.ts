@@ -25,6 +25,12 @@ export interface Message {
   body: string;
 }
 
+/** 保存期間を過ぎて消した本文の代わりに書くことば（OP-07） */
+export const PURGED_BODY = '（保存期間を過ぎたため、本文は消しました）';
+
+/** メールの最後に付ける署名。送るときに、教室の連絡先（設定）を続けて書く */
+export const SIGNATURE = '\n\n--\nはなまる音楽教室';
+
 export interface Channel {
   readonly name: string;
   /** この手段での宛先。届け先がなければ null（その手段では送らない） */
@@ -82,6 +88,8 @@ export class NotificationService implements Notifier {
   async send(type: NotificationType, recipient: Recipient, message: Message): Promise<void> {
     const settings = await getSettings(this.db);
     const enabled = ALWAYS_SENT.includes(type) || settings.notifications[type] !== false; // NT-02
+    const contact = [settings.contactPhone && `電話: ${settings.contactPhone}`, settings.contactEmail && `メール: ${settings.contactEmail}`].filter(Boolean);
+    if (contact.length && message.body.endsWith(SIGNATURE)) message = { ...message, body: `${message.body}\n${contact.join('\n')}` };
     for (const channel of this.channels) {
       const address = channel.address(recipient);
       if (!address) continue;

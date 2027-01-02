@@ -3,23 +3,24 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AvailabilityEditor,
   Button,
+  ConfirmDialog,
   Empty,
-  IconClock,
-  IconPlus,
-  IconTeacher,
   Loadable,
+  MailText,
   IconChevronRight,
-  IconUser,
-  Notice,
   PageHeader,
   Panel,
   ProfileEditor,
   type PhotoUpload,
   type TeacherProfileData,
   Skeleton,
+  RowsSkeleton,
+  CalendarSkeleton,
+  discard,
   TextField,
   Warning,
   fieldErrors,
+  focusFirstError,
   useAction,
   useLoad,
   useToast,
@@ -31,6 +32,7 @@ import {
   type AvRule,
 } from '@hanamaru/ui';
 import { api, type LessonType, type Teacher } from '../api.js';
+import { CancelledPanel, Flag, backTo } from '../parts.js';
 
 // 講師の管理と、講師の空き時間（AV-01: 講師本人と管理者が設定する）
 
@@ -50,97 +52,92 @@ export function Teachers() {
       // 続けてプロフィール・空き時間・担当生徒を入れてもらう
       navigate(`/teachers/${t.id}?new=1`);
     } catch (e) {
-      setErrors(fieldErrors(e));
-      setError(e instanceof Error ? e.message : '登録できませんでした');
+      const fields = fieldErrors(e);
+      setErrors(fields);
+      focusFirstError();
+      if (Object.keys(fields).length === 0) setError(e instanceof Error ? e.message : '登録できませんでした');
     }
   });
+  const [target, setTarget] = useState<Teacher | null>(null);
   const toggle = useAction(async (t: Teacher) => {
-    await api.post(`/teachers/${t.id}/active`, { active: !t.active });
-    toast(t.active ? 'ログインと予約を止めました' : '再開しました');
-    reload();
+    try {
+      await api.post(`/teachers/${t.id}/active`, { active: !t.active });
+      toast(`${t.name}さんを${t.active ? '停止' : '再開'}しました`);
+      setTarget(null);
+      reload();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '変更できませんでした', 'error');
+    }
   });
   return (
     <div>
       <PageHeader
         title="講師"
-        description="講師のアカウント、プロフィール（写真・担当の楽器・経歴）、空き時間を管理します。"
         actions={
-          <Button onClick={() => setAdding(!adding)} aria-expanded={adding}>
-            <IconPlus size={18} />
-            講師を登録
+          <Button variant={adding ? 'secondary' : 'primary'} onClick={() => setAdding(!adding)} aria-expanded={adding}>
+            講師を登録する
           </Button>
         }
       />
       <div className="stack-lg">
         {adding && (
           <Panel
-            title="講師を登録"
+            title="講師を登録する"
             footer={
-              <>
-                <Button variant="secondary" onClick={() => setAdding(false)}>
-                  やめる
-                </Button>
-                <Button onClick={() => void add.run()} pending={add.pending}>
-                  登録して招待メールを送る
-                </Button>
-              </>
+              <Button onClick={() => void add.run()} pending={add.pending}>
+                登録して招待メールを送る
+              </Button>
             }
+            onClose={() => discard(!!(form.name || form.email), () => setAdding(false))}
           >
             <div className="stack">
-              {error && <Warning title={error} />}
-              <div className="grid-2">
-                <TextField label="名前" value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-                <TextField label="メールアドレス" type="email" inputMode="email" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <div className="grid-form">
+                <TextField label="名前" required value={form.name} error={errors.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <TextField label="メールアドレス" required type="email" inputMode="email" value={form.email} error={errors.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
-              <p className="small secondary">登録すると、講師に招待メールが届きます。続けてプロフィールと空き時間を入れます。</p>
+              <p className="muted">続けて、プロフィールと空き時間を入れます。</p>
+              {error && <Warning live title={error} />}
             </div>
           </Panel>
         )}
-        <Loadable state={state} reload={reload} skeleton={<Skeleton lines={5} />}>
+        <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={4} />}>
           {(list) =>
             list.length === 0 ? (
-              <div className="panel">
-                <Empty icon={<IconTeacher />} message="講師が登録されていません" action={<Button onClick={() => setAdding(true)}>講師を登録</Button>} />
-              </div>
+              <Empty message="講師はまだいません" text="「講師を登録する」から追加すると、招待メールが届きます。" />
             ) : (
-              <div className="panel">
-                <ul className="list">
-                  {list.map((t) => (
-                    <li key={t.id} className="list-row" style={{ flexWrap: 'wrap' }}>
-                      <span className="avatar" aria-hidden="true">
-                        {(t.name.trim().split(/\s+/).pop() ?? t.name).slice(0, 1)}
-                      </span>
-                      <span className="list-row-main">
-                        <Link className="list-title" to={`/teachers/${t.id}`}>
-                          {t.name}
-                        </Link>{' '}
-                        {!t.active && <span className="badge badge-strong">停止中</span>}
-                        <span className="list-meta">
-                          {t.instruments.length > 0 ? `${t.instruments.join('・')}　` : ''}
-                          {t.email}
+              <ul className="list ruled">
+                {list.map((t) => (
+                  <li key={t.id} className="list-row">
+                    <span className="list-row-main">
+                      <Link className="list-title" to={`/teachers/${t.id}`}>
+                        {t.name}
+                      </Link>
+                      {!t.active && <Flag>停止中</Flag>}
+                      <span className="list-meta parts">
+                        {t.instruments.length > 0 && <span className="unit">{t.instruments.join('、')}</span>}
+                        <span className="unit">
+                          <MailText>{t.email}</MailText>
                         </span>
                       </span>
-                      <span className="row">
-                        <Link className="btn btn-secondary" to={`/teachers/${t.id}`}>
-                          <IconUser size={18} />
-                          プロフィール
-                        </Link>
-                        <Link className="btn btn-secondary" to={`/teachers/${t.id}/availability`}>
-                          <IconClock size={18} />
-                          空き時間
-                        </Link>
-                        <Button variant="quiet" onClick={() => void toggle.run(t)}>
-                          {t.active ? '停止する' : '再開する'}
-                        </Button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                    </span>
+                    <span className="res-actions">
+                      <Link className="link-btn" aria-label={`${t.name}の空き時間`} to={`/teachers/${t.id}/availability`}>
+                        空き時間
+                      </Link>
+                      <Button variant="link" className={t.active ? 'quiet' : undefined} aria-label={`${t.name}さんを${t.active ? '停止する' : '再開する'}`} pending={toggle.pending} onClick={() => (t.active ? setTarget(t) : void toggle.run(t))}>
+                        {t.active ? '停止する' : '再開する'}
+                      </Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )
           }
         </Loadable>
       </div>
+      <ConfirmDialog open={!!target} title={`${target?.name ?? ''}さんを停止しますか`} confirmLabel="停止する" pending={toggle.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void toggle.run(target)}>
+        <p>ログインと、新しい予約ができなくなります。入っている予約は残ります。あとで再開できます。</p>
+      </ConfirmDialog>
     </div>
   );
 }
@@ -148,36 +145,34 @@ export function Teachers() {
 export function TeacherAvailability() {
   const { id } = useParams();
   const { state, reload } = useLoad(() => Promise.all([api.get<LessonType[]>('/lesson-types'), api.get<Teacher[]>('/teachers')]), []);
+  // 取り消した予約の一覧。電話でも伝えられるよう、閉じるまで残す
+  const [gone, setGone] = useState<AvResult['affected'] | null>(null);
+  const keep = (result: Promise<AvResult>) => result.then((r) => (r.applied && r.affected.length > 0 && setGone(r.affected), r));
   return (
-    <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
+    <Loadable state={state} reload={reload} skeleton={<CalendarSkeleton />}>
       {([types, teachers]) => (
         <div>
           <PageHeader
-            title={`${teachers.find((t) => t.id === id)?.name}の空き時間`}
-            back={{
-              to: '/teachers',
-              label: '講師の一覧',
-              as: ({ to, className, children }) => (
-                <Link to={to} className={className}>
-                  {children}
-                </Link>
-              ),
-            }}
+            title={`${teachers.find((t) => t.id === id)?.name ?? '講師'}の空き時間`}
+            description="講師本人も、講師の画面から変更できます。"
+            back={backTo('/teachers', '講師の一覧')}
           />
           <div className="stack-lg">
-            <Notice>講師本人も講師の画面から設定できます。「体験専用」の枠は、設定で一般公開を ON にすると誰でも予約できます。</Notice>
+            {gone && <CancelledPanel affected={gone} lead="講師の都合でお休みになったことを、" onClose={() => setGone(null)} />}
             <AvailabilityEditor
               allowTrial
               lessonTypes={types}
               load={() => api.get<{ rules: AvRule[]; exceptions: AvException[] }>(`/teachers/${id}/availability`)}
               save={(change: AvChange, confirm: boolean) =>
-                api.post<AvResult>(`/teachers/${id}/availability`, {
-                  change,
-                  confirm,
-                })
+                keep(
+                  api.post<AvResult>(`/teachers/${id}/availability`, {
+                    change,
+                    confirm,
+                  }),
+                )
               }
               loadCalendar={(month) => api.get<AvCalendar>(`/teachers/${id}/availability/calendar?month=${month}`)}
-              saveDay={(input: AvDayInput, confirm: boolean) => api.put<AvResult>(`/teachers/${id}/availability/days`, { ...input, confirm })}
+              saveDay={(input: AvDayInput, confirm: boolean) => keep(api.put<AvResult>(`/teachers/${id}/availability/days`, { ...input, confirm }))}
             />
           </div>
         </div>
@@ -196,24 +191,15 @@ export function TeacherDetail() {
     <Loadable state={state} reload={reload} skeleton={<Skeleton lines={8} />}>
       {(teachers) => {
         const t = teachers.find((x) => x.id === id);
-        if (!t) return <Empty icon={<IconTeacher />} message="講師が見つかりません" />;
+        if (!t) return <Empty message="講師が見つかりません" action={<Link className="btn btn-secondary" to="/teachers">講師の一覧へ</Link>} />;
         return (
           <div>
             <PageHeader
               title={t.name}
-              description={t.email}
-              back={{
-                to: '/teachers',
-                label: '講師の一覧',
-                as: ({ to, className, children }) => (
-                  <Link to={to} className={className}>
-                    {children}
-                  </Link>
-                ),
-              }}
+              description={<MailText>{t.email}</MailText>}
+              back={backTo('/teachers', '講師の一覧')}
               actions={
                 <Link className="btn btn-secondary" to={`/teachers/${t.id}/availability`}>
-                  <IconClock size={18} />
                   空き時間
                 </Link>
               }
@@ -221,7 +207,7 @@ export function TeacherDetail() {
             <div className="stack-lg">
               {isNew && (
                 <Panel title="次にすること">
-                  <p className="small secondary">招待メールを送りました。講師がメールのリンクからパスワードを決めると、講師の画面にログインできます。</p>
+                  <p>招待メールを送りました。講師がメールのリンクからパスワードを決めると、講師の画面にログインできます。</p>
                   <ol className="checklist">
                     <li>
                       <span className="grow">プロフィール（写真・担当の楽器・ひとこと・経歴）を入れる</span>
@@ -245,7 +231,7 @@ export function TeacherDetail() {
                 </Panel>
               )}
               <ProfileEditor
-                description="生徒の画面の「講師」とホームに表示します。講師本人も講師の画面から編集できます。"
+                description="生徒のアプリの「講師」とホームに表示します。講師本人も編集できます。"
                 load={() => api.get<TeacherProfileData>(`/teachers/${t.id}/profile`)}
                 save={(input) => api.put<TeacherProfileData>(`/teachers/${t.id}/profile`, input)}
                 savePhoto={(upload: PhotoUpload) => api.put<TeacherProfileData>(`/teachers/${t.id}/photo`, upload)}

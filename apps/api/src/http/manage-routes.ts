@@ -1,12 +1,14 @@
-import { and, asc, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { auditLogs, closures, lessonTypes, reservations, students, teachers } from '../db/schema.js';
+import { accounts, auditLogs, closures, lessonTypes, reservations, students, teachers, trialRequests } from '../db/schema.js';
 import { listSlots } from '../domain/availability.js';
 import {
   bookAsAdmin,
   cancelAsAdmin,
+  moveAsAdmin,
   createSeries,
+  previewSeries,
   creditShortages,
   decidePending,
   markAttendance,
@@ -24,12 +26,13 @@ import {
   recordCashEnrollment,
   recordCashPayment,
   resendCardRequest,
+  cancelPriceChange,
   revisePrice,
   savePackage,
   updateCourse,
 } from '../domain/billing.js';
 import { listLessonTypes, listRooms, saveLessonType, saveRoom } from '../domain/catalog.js';
-import { dashboard } from '../domain/dashboard.js';
+import { dashboard, pendingReservations, unmarkedReservations, unpaidPayments } from '../domain/dashboard.js';
 import { dismissNotification, resendNotification, systemStatus } from '../domain/system.js';
 import { bookTrialAsAdmin, listTrialRequests, setTrialStatus } from '../domain/trial.js';
 import { adjustCredits } from '../domain/credits.js';
@@ -45,6 +48,7 @@ import {
   setStudentTeachers,
   setTeacherActive,
   studentDetailForAdmin,
+  updateLoginEmail,
   updateStudent,
 } from '../domain/people.js';
 import { createInviteCode, deactivateInviteCode, listInviteCodes } from '../domain/registration.js';
@@ -53,14 +57,14 @@ import {
   availabilityOf,
   changeAvailability,
   createClosure,
-  deleteClosure,
+  deleteClosures,
   schoolCalendar,
   setSchoolHours,
   setTeacherDay,
   teacherCalendar,
   teacherMonthStats,
 } from '../domain/schedule.js';
-import { getSettings, settingsPatchSchema, updateSettings } from '../domain/settings.js';
+import { cancelDeadlineOf, getSettings, settingsPatchSchema, updateSettings } from '../domain/settings.js';
 import { audit, auditLogsForAdmin } from '../domain/audit.js';
 import { jst, monthOf } from '../lib/time.js';
 import { body, rawBody, dateParam, isoDateTime, monthParam, photoResponse, query, requireAuth, type AppDeps, type Env } from './app.js';
@@ -98,6 +102,8 @@ export function manageRoutes(deps: AppDeps) {
   });
   priv.get('/students/:id', async (c) => c.json(await studentDetailForAdmin(ctx, c.get('actor'), c.req.param('id'))));
   priv.patch('/students/:id', async (c) => c.json(await updateStudent(ctx, c.get('actor'), c.req.param('id'), await rawBody(c))));
+  // ログインメールの訂正と、招待の送り直し（ST-01）
+  priv.post('/students/:id/login-email', async (c) => c.json(await updateLoginEmail(ctx, c.get('actor'), c.req.param('id'), await rawBody(c))));
   priv.post('/students/:id/status', async (c) => {
     const input = await body(c, z.object({ status: studentStatus, immediately: z.boolean().default(false) }));
     return c.json(await changeStudentStatus(ctx, c.get('actor'), c.req.param('id'), input.status, input));
@@ -117,7 +123,7 @@ export function manageRoutes(deps: AppDeps) {
     return c.json({ ok: true });
   });
   priv.post('/students/:id/credits', async (c) => {
-    const input = await body(c, z.object({ month: monthParam, delta: z.number().int(), note: z.string().max(500) }));
+    const input = await body(c, z.object({ id: z.string().uuid().optional(), month: monthParam, delta: z.number().int(), note: z.string().max(500) }));
     const balance = await adjustCredits(ctx, c.get('actor'), { studentId: c.req.param('id'), ...input });
     return c.json({ balance });
   });
@@ -166,9 +172,12 @@ export function manageRoutes(deps: AppDeps) {
 
   // --- 予約（RS-06、RS-07） ---
   priv.get('/reservations', async (c) => {
-    const q = query(c, z.object({ from: dateParam, to: dateParam, teacherId: z.string().uuid().optional() }));
+    const q = query(c, z.object({ from: dateParam, to: dateParam, teacherId: z.string().uuid().optional(), cancelled: z.literal('1').optional() }));
     const conds = [
-      inArray(reservations.status, ['pending', 'confirmed'] as const),
+      // cancelled=1 なら、取り消した予約も返す。日時を変えたものは、新しい予約のほうに出るので除く
+      q.cancelled
+        ? or(inArray(reservations.status, ['pending', 'confirmed'] as const), ne(reservations.cancelKind, 'rescheduled'))!
+        : inArray(reservations.status, ['pending', 'confirmed'] as const),
       gte(reservations.startsAt, jst(q.from)),
       lt(reservations.startsAt, new Date(jst(q.to).getTime() + 86_400_000)),
     ];
@@ -180,6 +189,11 @@ export function manageRoutes(deps: AppDeps) {
         endsAt: reservations.endsAt,
         status: reservations.status,
         attendance: reservations.attendance,
+        cancelKind: reservations.cancelKind,
+        /** 教室が取り消した（回数を戻さないときも、本人の締切後のキャンセルと見分ける） */
+        cancelledByAdmin: sql<boolean>`coalesce(${accounts.role} = 'admin', false)`,
+        /** 体験や、電話をかけるときのための連絡先 */
+        phone: sql<string | null>`coalesce(${students.phone}, ${trialRequests.phone})`,
         roomId: reservations.roomId,
         teacherId: reservations.teacherId,
         teacherName: teachers.name,
@@ -188,15 +202,23 @@ export function manageRoutes(deps: AppDeps) {
         lessonTypeName: lessonTypes.name,
         online: lessonTypes.online,
         trialRequestId: reservations.trialRequestId,
+        /** 体験のときの、申し込んだ方の名前 */
+        trialName: trialRequests.name,
       })
       .from(reservations)
       .innerJoin(teachers, eq(teachers.id, reservations.teacherId))
       .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
       .leftJoin(students, eq(students.id, reservations.studentId))
+      .leftJoin(accounts, eq(accounts.id, reservations.cancelledBy))
+      .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
       .where(and(...conds))
       .orderBy(asc(reservations.startsAt));
-    return c.json(rows);
+    const settings = await getSettings(ctx.db);
+    return c.json(rows.map((r) => ({ ...r, cancelDeadline: cancelDeadlineOf(settings, r.startsAt) })));
   });
+  priv.get('/payments/unpaid', async (c) => c.json(await unpaidPayments(ctx, c.get('actor'))));
+  priv.get('/reservations/unmarked', async (c) => c.json(await unmarkedReservations(ctx, c.get('actor'))));
+  priv.get('/reservations/pending', async (c) => c.json(await pendingReservations(ctx, c.get('actor'))));
   priv.get('/slots', async (c) => {
     const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam }));
     return c.json(await listSlots(ctx.db, { teacherIds: [q.teacherId], from: q.from, to: q.to }));
@@ -204,6 +226,10 @@ export function manageRoutes(deps: AppDeps) {
   priv.post('/reservations', async (c) => {
     const input = await body(c, bookInput);
     const r = await bookAsAdmin(ctx, c.get('actor'), input);
+    return c.json({ id: r.reservation.id, warning: r.warning }, 201);
+  });
+  priv.post('/reservations/:id/move', async (c) => {
+    const r = await moveAsAdmin(ctx, c.get('actor'), c.req.param('id'), await body(c, bookInput.omit({ studentId: true })));
     return c.json({ id: r.reservation.id, warning: r.warning }, 201);
   });
   priv.post('/reservations/:id/cancel', async (c) => {
@@ -220,35 +246,32 @@ export function manageRoutes(deps: AppDeps) {
     await markAttendance(ctx, c.get('actor'), c.req.param('id'), input.attendance);
     return c.json({ ok: true });
   });
-  priv.post('/series', async (c) => {
-    const input = await body(
-      c,
-      z.object({
-        studentId: z.string().uuid(),
-        teacherId: z.string().uuid(),
-        lessonTypeId: z.string().uuid(),
-        weekday: z.number().int().min(0).max(6),
-        startTime: z.string().regex(/^\d{2}:\d{2}$/),
-        startDate: dateParam,
-        endDate: dateParam,
-      }),
-    );
-    return c.json(await createSeries(ctx, c.get('actor'), input), 201);
+  const seriesInput = z.object({
+    studentId: z.string().uuid(),
+    teacherId: z.string().uuid(),
+    lessonTypeId: z.string().uuid(),
+    weekday: z.number().int().min(0).max(6),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/),
+    startDate: dateParam,
+    endDate: dateParam,
   });
+  priv.post('/series/preview', async (c) => c.json(await previewSeries(ctx, c.get('actor'), await body(c, seriesInput))));
+  priv.post('/series', async (c) => c.json(await createSeries(ctx, c.get('actor'), await body(c, seriesInput)), 201));
   priv.get('/credit-shortages', async (c) => c.json(await creditShortages(ctx.db, ctx.now())));
 
   // --- 休講（AV-04） ---
   priv.get('/closures', async (c) => c.json(await ctx.db.select().from(closures).orderBy(desc(closures.date))));
   priv.post('/closures', async (c) => c.json(await createClosure(ctx, c.get('actor'), await rawBody(c)), 201));
-  priv.delete('/closures/:id', async (c) => {
-    await deleteClosure(ctx, c.get('actor'), c.req.param('id'));
+  priv.post('/closures/remove', async (c) => {
+    const { ids } = await body(c, z.object({ ids: z.array(z.string().uuid()).min(1).max(366) }));
+    await deleteClosures(ctx, c.get('actor'), ids);
     return c.json({ ok: true });
   });
 
   // --- 集計（AV-05、DB-04） ---
   priv.get('/stats/teachers', async (c) => {
     const q = query(c, z.object({ month: monthParam.optional() }));
-    return c.json(await teacherMonthStats(ctx.db, q.month ?? monthOf(ctx.now())));
+    return c.json(await teacherMonthStats(ctx.db, q.month ?? monthOf(ctx.now()), ctx.now()));
   });
 
   // --- 設定（3.8） ---
@@ -275,6 +298,10 @@ export function manageRoutes(deps: AppDeps) {
   priv.get('/courses', async (c) => c.json(await listCourses(ctx.db)));
   priv.post('/courses', async (c) => c.json(await createCourse(ctx, c.get('actor'), await rawBody(c)), 201));
   priv.patch('/courses/:id', async (c) => c.json(await updateCourse(ctx, c.get('actor'), c.req.param('id'), await rawBody(c))));
+  priv.delete('/courses/:id/price-change', async (c) => {
+    await cancelPriceChange(ctx, c.get('actor'), c.req.param('id'));
+    return c.json({ ok: true });
+  });
   priv.post('/courses/:id/price', async (c) => c.json(await revisePrice(ctx, c.get('actor'), c.req.param('id'), await rawBody(c)), 201));
 
   // --- 入金（PY-06、PY-09、PY-15、PY-17） ---

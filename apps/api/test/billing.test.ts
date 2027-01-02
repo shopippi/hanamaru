@@ -8,14 +8,19 @@ import {
   createCourse,
   enrollmentOptions,
   expireUnpaid,
+  failedInvoiceUrl,
   handlePaymentEvent,
   markChargePaid,
   paymentsCsv,
+  cancelPriceChange,
+  listCourses,
+  monthlyAmountOf,
   paymentsOfMonth,
   prepareMonth,
   reconcilePayments,
   recordCashPayment,
   revisePrice,
+  updateCourse,
   savePackage,
   startEnrollment,
   applyPriceChanges,
@@ -78,7 +83,7 @@ describe('PY-03 / PY-05 入会の支払い', () => {
     const { url } = await startEnrollment(f.ctx, actor, student.id, { packageId: pkg.id, method: 'card', agreed: true });
     expect(url).toMatch(/^https:\/\/checkout\.stripe\.test\//);
     const checkout = f.gateway.checkouts.at(-1)!;
-    expect(checkout).toMatchObject({ amount: 19800, method: 'card', saveCard: true, successUrl: 'https://student.example.test/?checkout=done' });
+    expect(checkout).toMatchObject({ amount: 19800, method: 'card', saveCard: true, successUrl: `https://student.example.test/?checkout=done&student=${student.id}` });
 
     // 決済画面から戻っただけでは回数は付かない
     const before = await studentHome(f.ctx, actor, student.id);
@@ -98,6 +103,8 @@ describe('PY-03 / PY-05 入会の支払い', () => {
     const logs = await f.db.select().from(auditLogs).where(eq(auditLogs.targetId, student.id));
     expect(logs.find((l) => l.action === 'student.status')?.details).toMatchObject({ from: 'enrolling', to: 'active' });
     expect(f.mail.sent.at(-1)!.subject).toContain('お支払いを確認しました');
+    // 何の支払いかと、付いた回数が分かる
+    expect(f.mail.sent.at(-1)!.text).toMatch(/入会のお支払い [\d,]+円（税込）を確認しました。\n2026年10月分の回数が4回付きました/);
 
     // 翌月1日に課金されると月額コースの回数が付く
     await handlePaymentEvent(f.ctx, {
@@ -148,6 +155,20 @@ describe('PY-06 現金の入金', () => {
     expect(p!.paidAt).toEqual(f.clock.now);
     expect(await balance(f.db, student.id, '2026-10')).toBe(4);
     await expect(recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-10' })).rejects.toThrow('入金済み');
+  });
+});
+
+describe('PY-06 カードの自動引き落としとの二重払いを防ぐ', () => {
+  test('これからカードで引き落とす月は、現金で入金済みにできない。今月分と、支払い方法を変えたあとは記録できる', async () => {
+    const { f, course } = await billingWorld();
+    const { student } = await f.mkStudent('太郎'); // 自動課金あり
+    await f.db.update(students).set({ courseId: course.id, billingMethod: 'card' }).where(eq(students.id, student.id));
+    await expect(recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' })).rejects.toThrow('カードから自動で引き落とします');
+    expect(await f.db.select().from(payments).where(eq(payments.studentId, student.id))).toHaveLength(0);
+    await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-10' });
+    await f.db.update(students).set({ billingMethod: 'cash' }).where(eq(students.id, student.id));
+    await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' });
+    expect(await balance(f.db, student.id, '2026-11')).toBe(4);
   });
 });
 
@@ -231,6 +252,18 @@ describe('PY-10 / PY-11 / 3.4 決済の失敗と猶予期間', () => {
     expect(mail.text).toContain('https://invoice.stripe.test/in_f');
     expect(mail.text).toContain('https://student.example.test/?billing=update');
     expect(mail.text).toContain('11月7日（土）までに');
+    expect(mail.text).toContain('11月分の回数は付きません');
+    // アプリのホームからも、同じ請求をすぐに払える（PY-11）。払える請求がなければ開かない
+    expect((await studentHome(f.ctx, actor, student.id)).invoicePayable).toBe(true);
+    expect(await failedInvoiceUrl(f.ctx, actor, student.id)).toEqual({ url: 'https://invoice.stripe.test/in_f' });
+    const stranger = await f.mkStudent('よその生徒');
+    await expect(failedInvoiceUrl(f.ctx, stranger.actor, student.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(failedInvoiceUrl(f.ctx, stranger.actor, stranger.student.id)).rejects.toThrow('お支払いが必要な請求はありません');
+    // 入金の一覧には、実際に送れたかどうかを返す（PY-09）。送れていないときは電話で伝えてもらう
+    const row0 = async () => (await paymentsOfMonth(f.ctx, f.admin, '2026-11')).find((p) => p.studentId === student.id)!.failureMail;
+    expect(await row0()).toMatchObject({ status: 'sent' });
+    await f.db.update(notifications).set({ status: 'failed', sentAt: null }).where(eq(notifications.type, 'payment_failed'));
+    expect(await row0()).toEqual({ status: 'failed', sentAt: null });
 
     f.clock.now = jst('2026-11-07', '10:00');
     expect(await expireUnpaid(f.ctx)).toBe(0);
@@ -320,6 +353,39 @@ describe('PY-14 月額料金の改定', () => {
     expect(subs(f)[0]!.priceId).toBe(newPrice.id);
     expect(await applyPriceChanges(f.ctx)).toBe(0);
   });
+
+  test('PY-14 今の生徒への改定の予定は1つだけ。入れ直すと前の予定は消え、取りやめると料金は変わらない', async () => {
+    const { f, course } = await billingWorld(jst('2026-10-31', '10:00'));
+    const { student } = await f.mkStudent('太郎', { autopay: false });
+    await f.db.update(students).set({ courseId: course.id, billingMethod: 'cash' }).where(eq(students.id, student.id));
+    const planned = async () => (await listCourses(f.db)).find((c) => c.id === course.id)!.plannedChange;
+    await revisePrice(f.ctx, f.admin, course.id, { amount: 15400, applyToExisting: true, effectiveMonth: '2026-12' });
+    await revisePrice(f.ctx, f.admin, course.id, { amount: 16000, applyToExisting: true, effectiveMonth: '2027-01' });
+    expect(await planned()).toMatchObject({ effectiveMonth: '2027-01', amount: 16000 });
+    // 前に入れた12月からの予定は、もう効かない
+    f.clock.now = jst('2026-11-30', '10:00');
+    expect(await applyPriceChanges(f.ctx)).toBe(0);
+    await cancelPriceChange(f.ctx, f.admin, course.id);
+    expect(await planned()).toBeNull();
+    f.clock.now = jst('2026-12-31', '10:00');
+    expect(await applyPriceChanges(f.ctx)).toBe(0);
+    const [s] = await f.db.select().from(students).where(eq(students.id, student.id));
+    expect(await monthlyAmountOf(f.db, s!)).toBe(14300);
+    await expect(cancelPriceChange(f.ctx, f.admin, course.id)).rejects.toThrow('改定の予定はありません');
+  });
+});
+
+describe('PY-01 月額コースの編集', () => {
+  test('PY-01 名前を直しても、新しい生徒に選べないようにしても、今の生徒の月謝は変わらない', async () => {
+    const { f, course } = await billingWorld();
+    const { student } = await f.mkStudent('太郎', { autopay: false });
+    await f.db.update(students).set({ courseId: course.id }).where(eq(students.id, student.id));
+    await updateCourse(f.ctx, f.admin, course.id, { name: '60分×月4回', active: false });
+    expect((await listCourses(f.db)).find((c) => c.id === course.id)).toMatchObject({ name: '60分×月4回', active: false });
+    const [s] = await f.db.select().from(students).where(eq(students.id, student.id));
+    expect(s!.courseId).toBe(course.id);
+    expect(await monthlyAmountOf(f.db, s!)).toBe(14300);
+  });
 });
 
 describe('PY-15 入金履歴の CSV', () => {
@@ -330,7 +396,7 @@ describe('PY-15 入金履歴の CSV', () => {
     await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-10' });
     const csv = await paymentsCsv(f.ctx, f.admin, jst('2026-10-01'), jst('2026-11-01'));
     expect(csv.startsWith('﻿入金日時,生徒,種類,対象月,方法,金額（税込）\r\n')).toBe(true);
-    expect(csv).toContain('10月20日（火） 10:00,太郎,月謝,2026-10,現金,14300');
+    expect(csv).toContain('10月20日（火）10:00,太郎,月謝,2026-10,現金,14300');
     expect(await paymentsCsv(f.ctx, f.admin, jst('2026-11-01'), jst('2026-12-01'))).not.toContain('太郎');
   });
 });
@@ -346,8 +412,8 @@ describe('PY-17 単発の請求', () => {
     await markChargePaid(f.ctx, f.admin, detail.items.find((i) => i.studentName === '太郎')!.id);
     const after = await chargeDetail(f.ctx, f.admin, charge.id);
     expect(after.items.map((i) => [i.studentName, i.paid])).toEqual([
-      ['太郎', true],
       ['花子', false],
+      ['太郎', true],
     ]);
   });
 });

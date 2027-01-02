@@ -9,7 +9,7 @@ import { adminRecipients, assertAdmin } from './access.js';
 import { audit } from './audit.js';
 import type { Actor, Ctx } from './context.js';
 import { conflict, notFound, ruleViolation } from './errors.js';
-import { isRedacted } from './notify.js';
+import { isRedacted, PURGED_BODY } from './notify.js';
 import { getSettings } from './settings.js';
 
 // 開発者の手を借りずに運用を続けるための仕組み（OP-05〜OP-08）。
@@ -24,10 +24,10 @@ export const JOB_LABELS: Record<string, string> = {
   prepareMonth: '月謝の請求',
   expireUnpaid: '未払いの予約の取り消し',
   reconcilePayments: '決済の照合',
-  sendReminders: '前日のリマインド',
-  retryNotifications: '通知の送り直し',
+  sendReminders: '前日のお知らせ',
+  retryNotifications: 'メールの送り直し',
   cleanup: '古い記録の片付け',
-  stripeWebhook: 'Stripe の通知の受け取り',
+  stripeWebhook: 'Stripeの通知の受け取り',
 };
 
 const label = (name: string) => JOB_LABELS[name] ?? name;
@@ -113,8 +113,8 @@ export async function retryNotifications(ctx: Ctx): Promise<number> {
 
 async function loadFailedNotification(ctx: Ctx, id: string) {
   const [n] = await ctx.db.select().from(notifications).where(eq(notifications.id, id));
-  if (!n) throw notFound('通知が見つかりません');
-  if (n.status !== 'failed') throw conflict('この通知は、送れなかった通知ではありません');
+  if (!n) throw notFound('メールが見つかりません');
+  if (n.status !== 'failed') throw conflict('このメールは、もう送られています');
   return n;
 }
 
@@ -124,7 +124,7 @@ export async function resendNotification(ctx: Ctx, actor: Actor, id: string): Pr
   const n = await loadFailedNotification(ctx, id);
   if (isRedacted(n.body)) {
     throw ruleViolation(
-      '招待・パスワード再設定のメールは、リンクを記録していないため送り直せません。生徒・講師の画面から招待をやり直すか、パスワード再設定をもう一度申し込んでもらってください',
+      '招待・パスワード再設定のメールは、ここからは送り直せません。生徒への招待は、生徒の詳細の「招待を送り直す」で送れます。ほかの方には、ログイン画面の「パスワードを忘れた方」から申し込んでもらってください',
     );
   }
   const ok = await ctx.notifier.retry(id);
@@ -141,8 +141,6 @@ export async function dismissNotification(ctx: Ctx, actor: Actor, id: string): P
 }
 
 // --- 古い記録の片付け（OP-07） ----------------------------------------------------------
-
-export const PURGED_BODY = '（保存期間を過ぎたため、本文は消しました）';
 
 /** 何度実行しても結果は同じ。消した件数を返す */
 export async function cleanup(ctx: Ctx) {
@@ -241,7 +239,7 @@ export async function systemStatus(ctx: Ctx, actor: Actor) {
     lastFailedAt: w?.lastFailedAt ?? null,
     lastError: (w?.consecutiveFailures ?? 0) > 0 ? (w?.lastError ?? null) : null,
     consecutiveFailures: w?.consecutiveFailures ?? 0,
-    state: ((w?.consecutiveFailures ?? 0) > 0 ? 'attention' : 'ok') as State,
+    state: ((w?.consecutiveFailures ?? 0) > 0 ? 'attention' : w?.lastSucceededAt ? 'ok' : 'unset') as State,
   };
 
   const failedRows = await ctx.db
@@ -294,8 +292,8 @@ export async function systemStatus(ctx: Ctx, actor: Actor) {
 
   const attention: string[] = [];
   for (const j of jobs) if (j.state === 'attention') attention.push(j.stale ? `「${j.label}」が動いていません` : `「${j.label}」が失敗しています`);
-  if (stripeWebhook.state === 'attention') attention.push('Stripe の通知の処理が失敗しています');
-  if (gaveUp > 0) attention.push(`届けられなかった通知が${gaveUp}件あります`);
+  if (stripeWebhook.state === 'attention') attention.push('Stripeの通知の処理が失敗しています');
+  if (gaveUp > 0) attention.push(`届けられなかったメールが${gaveUp}件あります`);
   if (ctx.system?.jobsScheduled && !ctx.system?.mailConfigured) attention.push('メール送信（Resend）が設定されていないため、メールが届きません');
   if (backup.state === 'attention') attention.push(backupAt ? 'バックアップが36時間以上成功していません' : 'バックアップの成功の記録がありません');
   if (database.state === 'attention') attention.push('データベースの更新が終わっていません');

@@ -1,0 +1,227 @@
+/* --- 管理の予約: 週の表（パソコン） -------------------------------------------------------- */
+
+/* 1時間の高さは文字の大きさに合わせて伸びる */
+.week-grid {
+  --hour: 3.75rem;
+  display: grid;
+  margin-top: var(--s4);
+  grid-template-columns: 3.25rem repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--rule);
+}
+.wg-day {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wg-day > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 2.5rem;
+  padding: 0 6px;
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.wg-day > h3 > strong {
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+.wg-day.past > h3 > strong {
+  color: var(--text-muted);
+}
+.wg-day.today > h3 {
+  color: var(--accent);
+  font-weight: 700;
+}
+.wg-day.today > h3 > strong {
+  min-width: 1.7em;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--paper);
+  text-align: center;
+}
+.wg-note {
+  height: 1.5rem;
+  padding: 0 6px;
+  overflow: hidden;
+  font-size: var(--t-xs);
+  line-height: 1.5rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* 受付時間の外は地をうすい灰色に、受付時間は白く抜く。1時間ごとに細い線 */
+.wg-body {
+  box-sizing: content-box;
+  position: relative;
+  height: calc(var(--hours) * var(--hour));
+  border-top: 1px solid var(--rule);
+  border-left: 1px solid var(--rule-soft);
+  background: var(--wash);
+}
+.wg-open,
+.wg-item {
+  position: absolute;
+  top: calc(var(--at) * var(--hour));
+  height: calc(var(--len) * var(--hour));
+}
+.wg-open {
+  inset-inline: 0;
+  border: 0;
+  border-block: 1px solid var(--field);
+  background: repeating-linear-gradient(var(--rule-soft) 0 1px, var(--paper) 1px var(--hour));
+}
+.wg-open.free {
+  cursor: pointer;
+}
+.wg-axis {
+  display: flex;
+  flex-direction: column;
+  padding-top: 4rem;
+  font-size: var(--t-xs);
+  color: var(--text-muted);
+}
+.wg-axis > span {
+  height: var(--hour);
+  padding-right: 8px;
+  line-height: 1;
+  text-align: right;
+}
+.wg-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  left: calc(2px + (100% - 4px) * var(--lane) / var(--of));
+  width: calc((100% - 4px) / var(--of) - 1px);
+  min-height: 24px;
+  margin-top: 1px;
+  height: calc(var(--len) * var(--hour) - 2px);
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--cell);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--t-xs);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  scroll-margin-block: 72px 110px;
+}
+/* 名前は2行まで。1時間のマスに、時刻と2行が収まる行の高さにする */
+.wg-item strong {
+  flex: none;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--t-sm);
+  line-height: 1.25;
+  color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.wg-line {
+  flex: none;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wg-line > em {
+  font-style: normal;
+}
+.wg-sub {
+  color: var(--text-muted);
+}
+/* 同じ時間に2人並んで幅が狭いときは、時刻（縦の位置で分かる）を省いて名前を見せる */
+.wg-item.narrow .num {
+  display: none;
+}
+/* この週の取り消し。上の表と間を空ける */
+.gone {
+  margin-top: var(--s8);
+}
+.wg-item.short {
+  flex-direction: row;
+  gap: 4px;
+  padding-block: 1px;
+}
+.wg-item.short {
+  overflow: visible;
+}
+/* 30分の枠は低いので、押せる所だけを上下に広げる（44px） */
+.wg-item.short::after {
+  content: '';
+  position: absolute;
+  inset: calc((100% - 44px) / 2) 0;
+}
+.wg-item.short strong {
+  -webkit-line-clamp: 1;
+}
+/* 出席を付けた予約は引っ込め、出欠がまだのものを目立たせる */
+.wg-item.done {
+  background: var(--wash);
+  color: var(--text-muted);
+}
+.wg-item.done strong {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.wg-item.unmarked {
+  border-color: var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+.wg-item.unmarked em {
+  font-weight: 700;
+}
+.wg-item.absent {
+  border-color: var(--rule);
+  background: var(--paper);
+  color: var(--text-muted);
+}
+.wg-item.pending {
+  border: 1px dashed var(--accent);
+  background: var(--paper);
+}
+@media (hover: hover) {
+  .wg-item:hover {
+    border-color: var(--accent);
+  }
+}
+.wg-item[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+}
+.wg-item[aria-pressed='true'] :is(span, strong, em) {
+  color: var(--paper);
+}
+.wg-item:focus-visible {
+  z-index: 1;
+}
+/* 表で選んだ予約の操作。選んでいるあいだだけ、画面の下に付いてくる */
+.wg-picked {
+  padding: var(--s2) 0;
+  background: var(--paper);
+}
+.wg-picked:has(> .list) {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--field);
+  border-bottom: 1px solid var(--rule);
+}
+.wg-legend {
+  padding-top: var(--s2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.wg-picked > .muted {
+  padding: var(--s1) 0;
+  font-size: var(--t-sm);
+}

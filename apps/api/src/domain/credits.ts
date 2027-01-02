@@ -1,9 +1,9 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { courses, creditLedger, students } from '../db/schema.js';
+import { courses, creditLedger, payments, students } from '../db/schema.js';
 import { actorId, type Actor, type Ctx } from './context.js';
 import { audit } from './audit.js';
-import { addMonths, monthOf, type Month } from '../lib/time.js';
+import { addMonths, monthOf, startOfMonth, type Month } from '../lib/time.js';
 import { getSettings } from './settings.js';
 import { invalid } from './errors.js';
 
@@ -56,6 +56,45 @@ export async function availableCredits(db: Db, student: Student, month: Month, n
   return bal + (course?.lessonsPerMonth ?? 0);
 }
 
+/**
+ * 管理者の画面で「回数が足りない」と知らせるときの、月ごとの見込みの残り（RS-07）。
+ * まだ付いていない月謝の分も、付くものとして数える（数えないと、毎週固定の生徒がずっと先の月まで「不足」に見える）。
+ * - 今月: 月謝の請求があって、入金待ちのとき
+ * - 来月から: 在籍中でコースがあるとき。休会・退会の予定の月からは数えない
+ * 生徒が自分で予約できるか（availableCredits）には使わない。
+ */
+export async function plannedCredits(db: Db, student: Student, months: Month[], now: Date): Promise<Map<Month, number>> {
+  const cur = monthOf(now);
+  const rows = await db
+    .select({
+      month: creditLedger.month,
+      total: sql<number>`sum(${creditLedger.delta})::int`,
+      granted: sql<boolean>`bool_or(${creditLedger.reason} = 'grant_monthly')`,
+    })
+    .from(creditLedger)
+    .where(eq(creditLedger.studentId, student.id))
+    .groupBy(creditLedger.month);
+  const byMonth = new Map(rows.map((r) => [r.month, r]));
+  const lessonsOf = async (courseId: string | null) => (courseId ? ((await db.select().from(courses).where(eq(courses.id, courseId)))[0]?.lessonsPerMonth ?? 0) : 0);
+  const active = student.status === 'active';
+  const perMonth = active ? await lessonsOf(student.courseId) : 0;
+  const [waiting] = active
+    ? await db
+        .select({ courseId: payments.courseId })
+        .from(payments)
+        .where(and(eq(payments.studentId, student.id), eq(payments.kind, 'monthly'), eq(payments.month, cur), inArray(payments.status, ['pending', 'failed'])))
+    : [];
+  const thisMonth = waiting ? await lessonsOf(waiting.courseId ?? student.courseId) : 0;
+  const until = student.scheduledStatusAt;
+  return new Map(
+    months.map((m) => {
+      const r = byMonth.get(m);
+      const grant = r?.granted || m < cur || (until && startOfMonth(m) >= until) ? 0 : m === cur ? thisMonth : perMonth;
+      return [m, (r?.total ?? 0) + grant];
+    }),
+  );
+}
+
 export async function addLedger(
   db: Db,
   entry: {
@@ -85,13 +124,18 @@ export async function addLedger(
 export async function adjustCredits(
   ctx: Ctx,
   actor: Actor,
-  input: { studentId: string; month: Month; delta: number; note: string },
+  input: { studentId: string; month: Month; delta: number; note: string; /** 画面で作った番号。通信が切れて押し直しても、二重に付けない（OP-02） */ id?: string | undefined },
 ): Promise<number> {
   if (!Number.isInteger(input.delta) || input.delta === 0) throw invalid('増減する回数を入力してください');
   if (!input.note.trim()) throw invalid('調整の理由を入力してください');
   return ctx.db.transaction(async (tx) => {
-    await addLedger(tx, { ...input, reason: 'adjust', actor });
-    await audit(tx, actor, 'credits.adjust', 'student', input.studentId, input);
+    const { id, studentId, month, delta, note } = input;
+    const [added] = await tx
+      .insert(creditLedger)
+      .values({ ...(id ? { id } : {}), studentId, month, delta, note, reason: 'adjust', actorAccountId: actorId(actor) })
+      .onConflictDoNothing({ target: creditLedger.id })
+      .returning({ id: creditLedger.id });
+    if (added) await audit(tx, actor, 'credits.adjust', 'student', studentId, { studentId, month, delta, note });
     return balance(tx, input.studentId, input.month);
   });
 }
@@ -145,7 +189,7 @@ export async function closeMonth(ctx: Ctx, month: Month): Promise<void> {
         delta: -r.total,
         reason: 'expire',
         actor: { kind: 'system' },
-        note: `${month}末で失効`,
+        note: `${Number(month.slice(5))}月末で失効`,
       });
       if (carry > 0) {
         await addLedger(tx, {
@@ -154,7 +198,7 @@ export async function closeMonth(ctx: Ctx, month: Month): Promise<void> {
           delta: carry,
           reason: 'carryover',
           actor: { kind: 'system' },
-          note: `${month}から繰越`,
+          note: `${Number(month.slice(5))}月分から繰り越し`,
         });
       }
     });
@@ -174,4 +218,13 @@ export async function carriedRemaining(db: Db, studentId: string, month: Month):
   const total = rows.reduce((a, r) => a + r.total, 0);
   const own = rows.filter((r) => ['grant_monthly', 'grant_enrollment', 'adjust'].includes(r.reason)).reduce((a, r) => a + r.total, 0);
   return Math.max(0, Math.min(total, total - Math.max(0, own)));
+}
+
+/** 前の月からこの月へ繰り越した回数（PY-07）。使ったあとも変わらない */
+export async function carriedInto(db: Db, studentId: string, month: Month): Promise<number> {
+  const [r] = await db
+    .select({ total: sql<number>`coalesce(sum(${creditLedger.delta}), 0)::int` })
+    .from(creditLedger)
+    .where(and(eq(creditLedger.studentId, studentId), eq(creditLedger.month, month), eq(creditLedger.reason, 'carryover')));
+  return r!.total;
 }

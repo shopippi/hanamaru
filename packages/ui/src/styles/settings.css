@@ -1,0 +1,102 @@
+/* --- 設定と、保存の帯 ------------------------------------------------------------------- */
+
+.settings {
+  max-width: 720px;
+}
+/* 左に項目、右に入力。画面の幅ではなく、置いた場所の幅と文字の大きさで決める */
+@container place (min-width: 44rem) {
+  .settings .stack > .field {
+    display: grid;
+    grid-template-columns: 17em minmax(0, 1fr);
+    column-gap: var(--s4);
+    align-items: center;
+  }
+  .settings .stack > .field > .field-label {
+    margin: 0;
+    font-weight: 400;
+  }
+  .settings .stack > .field > :not(.field-label) {
+    grid-column: 2;
+  }
+  /* 補足も、入力の左端にそろえる */
+  .settings .stack > p.small {
+    margin-left: calc(17rem + var(--s4));
+  }
+  .settings .stack > .field.checks {
+    align-items: start;
+  }
+  .settings .stack > .field.checks > .field-label {
+    padding-top: 10px;
+  }
+  .settings .stack > .field > .select {
+    width: auto;
+    max-width: 100%;
+    justify-self: start;
+  }
+  .notify > fieldset {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .notify > fieldset > legend {
+    grid-column: 1 / -1;
+  }
+}
+.save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s3) 0;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+/* 文が1段に入らず折り返しても、ボタンは右にそろえる */
+.save-bar > .row {
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+.save-bar > [role='status'] {
+  font-size: var(--t-sm);
+}
+/* 変えたところがあるときだけ、画面の下に付いてくる */
+.save-bar.changed {
+  position: sticky;
+  z-index: 5;
+  bottom: var(--tabbar-h, 58px);
+  margin-inline: calc(-1 * var(--s4));
+  padding-inline: var(--s4);
+  border-top: 1px solid var(--ink);
+  font-weight: 700;
+}
+@media (min-width: 900px) {
+  .save-bar.changed {
+    bottom: 0;
+    margin-inline: -4px;
+    padding-inline: 4px;
+  }
+}
+/* 縦の低い画面（アプリ内ブラウザなど）では、ボタンだけを残して1段にする。文は読み上げには残る */
+@media (max-width: 899px) and (max-height: 640px) {
+  .save-bar.changed {
+    justify-content: flex-end;
+    padding-block: var(--s2);
+  }
+  .save-bar.changed > [role='status'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* キーボードが出ているときと、文字をとても大きくしたときは、入力欄を隠さないように貼り付けない */
+html.large-text .save-bar.changed {
+  position: static;
+}
+@media (max-height: 480px) {
+  .save-bar.changed {
+    position: static;
+  }
+}

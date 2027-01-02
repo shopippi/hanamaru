@@ -7,7 +7,8 @@ import { authTokens, jobRuns, notifications, sessions, stripeEvents } from '../s
 import type { Db } from '../src/db/client.js';
 import { runJobs } from '../src/domain/jobs.js';
 import { updateSettings } from '../src/domain/settings.js';
-import { cleanup, dismissNotification, PURGED_BODY, resendNotification, retryNotifications, systemStatus, trackedRun } from '../src/domain/system.js';
+import { cleanup, dismissNotification, resendNotification, retryNotifications, systemStatus, trackedRun } from '../src/domain/system.js';
+import { PURGED_BODY } from '../src/domain/notify.js';
 import { dashboard } from '../src/domain/dashboard.js';
 import { createBaseApp } from '../src/http/app.js';
 import { setup } from './fixtures.js';
@@ -95,7 +96,7 @@ describe('OP-06 送れなかった通知の送り直し', () => {
     // あきらめた通知は「システムの状態」で要確認になる
     const st = await systemStatus(f.ctx, f.admin);
     expect(st.notifications).toMatchObject({ failedCount: 1, gaveUpCount: 1, state: 'attention' });
-    expect(st.attention).toContain('届けられなかった通知が1件あります');
+    expect(st.attention).toContain('届けられなかったメールが1件あります');
 
     // 管理者がすぐに送り直せる
     f.mail.failing = false;
@@ -124,7 +125,7 @@ describe('OP-06 送れなかった通知の送り直し', () => {
     expect(n).toMatchObject({ status: 'failed', nextRetryAt: null });
     expect(n!.body).not.toContain('abc123');
     f.mail.failing = false;
-    await expect(resendNotification(f.ctx, f.admin, n!.id)).rejects.toThrow('招待をやり直す');
+    await expect(resendNotification(f.ctx, f.admin, n!.id)).rejects.toThrow('招待を送り直す');
     expect((await systemStatus(f.ctx, f.admin)).notifications.failed[0]).toMatchObject({ id: n!.id, canResend: false });
     // 「送らない」にすると一覧から外れる
     await dismissNotification(f.ctx, f.admin, n!.id);
@@ -215,7 +216,7 @@ describe('OP-08 システムの状態', () => {
     writeFileSync(file, new Date(f.clock.now.getTime() - 40 * 60 * MINUTE).toISOString());
     st = await systemStatus(f.ctx, f.admin);
     expect(st.stripeWebhook).toMatchObject({ state: 'attention', lastError: '署名は正しいが処理に失敗' });
-    expect(st.attention).toEqual(['Stripe の通知の処理が失敗しています', 'バックアップが36時間以上成功していません']);
+    expect(st.attention).toEqual(['Stripeの通知の処理が失敗しています', 'バックアップが36時間以上成功していません']);
     expect((await dashboard(f.ctx, f.admin)).todo.systemAttention).toBe(2);
 
     await expect(systemStatus(f.ctx, f.teacherA.actor)).rejects.toMatchObject({ code: 'forbidden' });
@@ -230,6 +231,11 @@ describe('OP-08 システムの状態', () => {
     expect(st.version).toBeNull();
     // 開発環境・テストでは定期処理を自動で動かしていないので、「動いていません」にしない
     expect(st.attention).toEqual([]);
+  });
+
+  test('OP-08 Stripe の通知をまだ一度も受け取っていなければ、正常とは書かない', async () => {
+    const f = await setup();
+    expect((await systemStatus(f.ctx, f.admin)).stripeWebhook).toMatchObject({ lastReceivedAt: null, state: 'unset' });
   });
 
   test('OP-08 ヘルスチェックはデータベースに問い合わせ、できなければ 503', async () => {

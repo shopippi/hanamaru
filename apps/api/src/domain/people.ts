@@ -1,8 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
   accounts,
+  authTokens,
+  chargeItems,
+  charges,
   courses,
   creditLedger,
   lessonRecords,
@@ -12,23 +15,25 @@ import {
   students,
   studentTeachers,
   teachers,
+  trialRequests,
 } from '../db/schema.js';
-import { addMonths, monthOf, startOfMonth } from '../lib/time.js';
+import { addMonths, dateOf, DAY_MS, jst, monthOf, startOfMonth } from '../lib/time.js';
 import { assertAdmin, loadStudent, studentForActor, teacherOfActor } from './access.js';
 import { audit } from './audit.js';
 import { issueInvite, normalizeEmail, type Account } from './auth.js';
 import type { Actor, Ctx } from './context.js';
-import { conflict, forbidden, invalid, notFound } from './errors.js';
+import { conflict, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { parseCsv } from '../lib/csv.js';
-import { applyBillingChange, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
-import { cancelForCause, sendNotices } from './booking.js';
+import { applyBillingChange, monthlyAmountOf, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
+import { availableCredits, hasAutopay, plannedCredits } from './credits.js';
+import { cancelForCause, lessonMark, sendNotices, unpaidMonths } from './booking.js';
 import { DomainError } from './errors.js';
 import { enabledBillingMethods, getSettings } from './settings.js';
 
-/** 設定で止めている支払い方法にはできない（PY-04: いまはカードと現金だけ） */
+/** 設定で止めている支払い方法にはできない（PY-04: 今はカードと現金だけ） */
 async function assertBillingMethodEnabled(db: Db, method: string): Promise<void> {
   if (!enabledBillingMethods(await getSettings(db)).includes(method as never)) {
-    throw invalid('この支払い方法は、いまは使えません。設定で有効にしてから選んでください', [{ path: ['billingMethod'], message: 'この支払い方法は、いまは使えません' }]);
+    throw invalid('この支払い方法は、今は使えません。設定で有効にしてから選んでください', [{ path: ['billingMethod'], message: 'この支払い方法は、今は使えません' }]);
   }
 }
 
@@ -128,19 +133,21 @@ class CsvRejected extends Error {
   }
 }
 
-const CSV_COLUMNS = ['ログインメール', '保護者名', '生徒名', '電話番号', '生徒のメール', '住所'] as const;
+const CSV_COLUMNS = ['ログイン用のメールアドレス', '保護者名', '生徒名', '電話番号', '生徒のメール', '住所'] as const;
+/** 前の見本での、1列目の名前。前の見本で作った表も、そのまま読み込めるようにする */
+const OLD_EMAIL_COLUMN = 'ログインメール';
 /** 続けて置いてもよい列（ST-01）。コースと担当講師は名前で書く。担当講師が複数なら「、」で区切る */
 const CSV_OPTIONAL = ['月額コース', '担当講師'] as const;
 
 /**
  * CSVで一括登録する（ST-01）。1行でも誤りがあれば何も登録せず、行番号と理由を返す。
- * 1行目は見出し: ログインメール,保護者名,生徒名,電話番号,生徒のメール,住所
+ * 1行目は見出し: ログイン用のメールアドレス,保護者名,生徒名,電話番号,生徒のメール,住所
  */
 export async function importStudentsCsv(ctx: Ctx, actor: Actor, csv: string) {
   assertAdmin(actor);
   const rows = parseCsv(csv);
   const header = rows.shift() ?? [];
-  if (CSV_COLUMNS.some((c, i) => header[i]?.trim() !== c)) {
+  if (CSV_COLUMNS.some((c, i) => header[i]?.trim() !== c && !(i === 0 && header[0]?.trim() === OLD_EMAIL_COLUMN))) {
     throw invalid(`1行目の見出しは「${CSV_COLUMNS.join(',')}」にしてください`);
   }
   const errors: { line: number; message: string }[] = [];
@@ -227,6 +234,9 @@ export async function updateStudent(ctx: Ctx, actor: Actor, studentId: string, r
   const patch = parse(studentPatch, raw);
   const before = await loadStudent(ctx.db, studentId);
   if (patch.billingMethod && patch.billingMethod !== before.billingMethod) await assertBillingMethodEnabled(ctx.db, patch.billingMethod);
+  if (patch.courseId === null && before.courseId && before.status === 'active') {
+    throw ruleViolation('在籍中の生徒のコースは、未設定にできません。月謝を止めるときは、休会か退会にしてください');
+  }
   const updated = await ctx.db.transaction(async (tx) => {
     const [s] = await tx.update(students).set(patch).where(eq(students.id, studentId)).returning();
     await audit(tx, actor, 'student.update', 'student', studentId, patch);
@@ -234,6 +244,34 @@ export async function updateStudent(ctx: Ctx, actor: Actor, studentId: string, r
   });
   await applyBillingChange(ctx, before, updated);
   return loadStudent(ctx.db, studentId);
+}
+
+/**
+ * ログインメールの訂正と、招待の送り直し（ST-01、OP-06）。
+ * まだパスワードを決めていなければ、前のリンクを使えなくして、新しい招待を送る
+ */
+export async function updateLoginEmail(ctx: Ctx, actor: Actor, studentId: string, raw: unknown): Promise<{ invited: boolean }> {
+  assertAdmin(actor);
+  const { email } = parse(z.object({ email: studentInput.shape.accountEmail }), raw);
+  const s = await loadStudent(ctx.db, studentId);
+  const { account, changed } = await ctx.db.transaction(async (tx) => {
+    const [before] = await tx.select().from(accounts).where(eq(accounts.id, s.accountId)).for('update');
+    if (!before) throw notFound('生徒が見つかりません');
+    const changed = before.email !== email;
+    if (changed) {
+      const [used] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.email, email));
+      if (used) throw conflict('このメールアドレスは、ほかのログインで使われています');
+    }
+    // 打ち間違えた宛先に届いたリンクで、ほかの人がパスワードを決められないようにする
+    if (changed || !before.passwordHash) await tx.delete(authTokens).where(and(eq(authTokens.accountId, before.id), isNull(authTokens.usedAt)));
+    const [account] = await tx.update(accounts).set({ email }).where(eq(accounts.id, before.id)).returning();
+    if (changed) await audit(tx, actor, 'student.login_email', 'student', studentId);
+    return { account: account!, changed };
+  });
+  if (account.passwordHash) return { invited: false };
+  await issueInvite(ctx, account);
+  if (!changed) await audit(ctx.db, actor, 'student.invite', 'student', studentId);
+  return { invited: true };
 }
 
 /**
@@ -249,14 +287,20 @@ export async function changeStudentStatus(
 ) {
   assertAdmin(actor);
   const s = await loadStudent(ctx.db, studentId);
-  const leaving = status === 'withdrawn' || status === 'suspended';
+  // 今と同じ状態を選ぶのは、予定していた休会・退会の取りやめ。今の状態のまま、予定だけを消す
+  const undo = !!s.scheduledStatus && status === s.status;
+  const leaving = !undo && (status === 'withdrawn' || status === 'suspended');
+  if (!leaving && status !== 'active' && !undo && s.stripeSubscriptionId) {
+    throw ruleViolation('カードの自動引き落としが続いています。先に支払い方法を変えるか、休会・退会にしてください');
+  }
   const deferred = leaving && !opts.immediately;
   const at = startOfMonth(addMonths(monthOf(ctx.now()), 1));
   // 課金は翌月1日から止める（今月分は返金しない）。休会から戻ると翌月1日から再開する。
   // 予定していた退会・休会を取りやめたときは、止める設定にした課金を元に戻す
+  const resuming = status === 'active' && s.status === 'suspended';
   if (leaving) await stopBilling(ctx, s);
-  else if (status === 'active' && s.status === 'suspended') await resumeBilling(ctx, s);
-  else if (status === 'active' && s.status === 'active' && s.scheduledStatus) await undoStopBilling(ctx, s);
+  else if (resuming) await resumeBilling(ctx, s);
+  else if (undo && status === 'active') await undoStopBilling(ctx, s);
   const effectiveAt = deferred ? at : ctx.now();
   const result = await ctx.db.transaction(async (tx) => {
     const [updated] = await tx
@@ -264,7 +308,7 @@ export async function changeStudentStatus(
       .set(
         deferred
           ? { scheduledStatus: status, scheduledStatusAt: at }
-          : { status, scheduledStatus: null, scheduledStatusAt: null },
+          : { status, scheduledStatus: null, scheduledStatusAt: null, ...(resuming ? { billingFrom: monthOf(at) } : {}) },
       )
       .where(eq(students.id, studentId))
       .returning();
@@ -281,7 +325,7 @@ export async function changeStudentStatus(
             ),
           )
       : [];
-    const notices = await cancelForCause(tx, later, 'admin', actor, ctx.now());
+    const notices = await cancelForCause(tx, later, 'admin', actor, ctx.now(), status === 'withdrawn' ? '退会' : '休会');
     await audit(tx, actor, 'student.status', 'student', studentId, {
       from: s.status,
       to: status,
@@ -363,15 +407,26 @@ export async function setNote(ctx: Ctx, actor: Actor, studentId: string, kind: '
 
 // --- 一覧・詳細 ---------------------------------------------------------------------
 
+const STATUS_ORDER: StudentStatus[] = ['active', 'enrolling', 'trial', 'suspended', 'withdrawn'];
+
 export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: StudentStatus; pendingApproval?: boolean } = {}) {
   assertAdmin(actor);
   const conds = [];
   if (filter.status) conds.push(eq(students.status, filter.status));
   if (filter.pendingApproval) conds.push(eq(students.approved, false));
-  return ctx.db
+  const { graceDays } = await getSettings(ctx.db);
+  const unpaid = await ctx.db
+    .select({ studentId: payments.studentId, month: payments.month, status: payments.status })
+    .from(payments)
+    .where(and(eq(payments.kind, 'monthly'), inArray(payments.status, ['pending', 'failed'])));
+  const late = unpaid.filter((p) => p.month && startOfMonth(p.month).getTime() + graceDays * DAY_MS < ctx.now().getTime());
+  const overdue = new Set(late.map((p) => p.studentId));
+  const failed = new Set(late.filter((p) => p.status === 'failed').map((p) => p.studentId));
+  const rows = await ctx.db
     .select({
       id: students.id,
       name: students.name,
+      courseId: students.courseId,
       guardianName: students.guardianName,
       status: students.status,
       approved: students.approved,
@@ -379,39 +434,98 @@ export async function listStudents(ctx: Ctx, actor: Actor, filter: { status?: St
       scheduledStatusAt: students.scheduledStatusAt,
       accountEmail: accounts.email,
       phone: students.phone,
+      courseName: courses.name,
     })
     .from(students)
     .innerJoin(accounts, eq(accounts.id, students.accountId))
-    .where(conds.length ? and(...conds) : undefined)
-    .orderBy(asc(students.name));
+    .leftJoin(courses, eq(courses.id, students.courseId))
+    .where(conds.length ? and(...conds) : undefined);
+  // 通っている人を先に、その中は五十音に近い順に並べる（DB の文字コード順では、名前を探しにくい）
+  return rows
+    .map((r) => ({ ...r, /** 月謝の未払いが猶予を過ぎて、予約が止まっている（PY-10） */ overdue: overdue.has(r.id), /** カードの決済に失敗している（カードを直してもらう） */ overdueFailed: failed.has(r.id) }))
+    .sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.name.localeCompare(b.name, 'ja'));
 }
 
 /** 管理者の生徒詳細（4.1）: 基本情報、状態、備考、担当、レッスン記録、回数の履歴、入金記録 */
 export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: string) {
   assertAdmin(actor);
   const s = await loadStudent(ctx.db, studentId);
-  const [account] = await ctx.db.select({ email: accounts.email }).from(accounts).where(eq(accounts.id, s.accountId));
+  const [account] = await ctx.db.select({ email: accounts.email, passwordHash: accounts.passwordHash }).from(accounts).where(eq(accounts.id, s.accountId));
+  const siblings = await ctx.db.select({ name: students.name }).from(students).where(and(eq(students.accountId, s.accountId), ne(students.id, s.id))).orderBy(asc(students.createdAt));
+  const chargeRows = await ctx.db
+    .select({ id: chargeItems.id, title: charges.title, amount: chargeItems.amount, dueDate: charges.dueDate, paid: chargeItems.paid })
+    .from(chargeItems)
+    .innerJoin(charges, eq(charges.id, chargeItems.chargeId))
+    .where(eq(chargeItems.studentId, s.id))
+    .orderBy(desc(charges.createdAt));
   const [teacherRows, records, ledger, paymentRows, course] = await Promise.all([
     ctx.db
       .select({ id: teachers.id, name: teachers.name })
       .from(studentTeachers)
       .innerJoin(teachers, eq(teachers.id, studentTeachers.teacherId))
-      .where(eq(studentTeachers.studentId, studentId)),
+      .where(eq(studentTeachers.studentId, studentId))
+      .orderBy(asc(teachers.name)),
     recordsOf(ctx.db, studentId),
-    ctx.db.select().from(creditLedger).where(eq(creditLedger.studentId, studentId)).orderBy(desc(creditLedger.createdAt)),
+    ctx.db
+      .select({ ...getTableColumns(creditLedger), /** どのレッスンの分か（予約と、その取り消し） */ lessonAt: reservations.startsAt, reservation: reservations })
+      .from(creditLedger)
+      .leftJoin(reservations, eq(reservations.id, creditLedger.reservationId))
+      .where(eq(creditLedger.studentId, studentId))
+      .orderBy(desc(creditLedger.createdAt)),
     ctx.db.select().from(payments).where(eq(payments.studentId, studentId)).orderBy(desc(payments.createdAt)),
     s.courseId ? ctx.db.select().from(courses).where(eq(courses.id, s.courseId)) : Promise.resolve([]),
   ]);
+  const thisMonth = monthOf(ctx.now());
+  const nextMonth = startOfMonth(addMonths(thisMonth, 1));
+  const { graceDays } = await getSettings(ctx.db);
+  const upcoming = await ctx.db
+    .select({ startsAt: reservations.startsAt })
+    .from(reservations)
+    .where(and(eq(reservations.studentId, studentId), inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, ctx.now())))
+    .orderBy(asc(reservations.startsAt));
   return {
     ...s,
+    /** 休会・退会にすると取り消される、翌月以降の予約の数（ST-05） */
+    laterReservations: upcoming.filter((r) => r.startsAt >= nextMonth).length,
+    /**
+     * 今月から先の、月ごとの残り回数。先に使える翌月分も含む（3.4）。
+     * 画面では履歴を足し合わせず、この値を使う
+     */
+    credits: await Promise.all(
+      [...new Set([thisMonth, addMonths(thisMonth, 1), ...ledger.map((l) => l.month).filter((m) => m > thisMonth)])].sort().map(async (month) => {
+        const remaining = await availableCredits(ctx.db, s, month, ctx.now());
+        const granted = ledger.filter((l) => l.month === month).reduce((n, l) => n + l.delta, 0);
+        return { month, remaining, /** まだ付いていないが、先に使える回数 */ advance: remaining - granted };
+      }),
+    ),
+    /** 予約を入れるときに見る、月ごとの見込みの残り（これから月謝で付く回数も数える）。1年先まで */
+    planned: Object.fromEntries(await plannedCredits(ctx.db, s, Array.from({ length: 13 }, (_, i) => addMonths(thisMonth, i)), ctx.now())),
+    /** これからの予約の日時。代理予約のときに、入っている予約が分かるように */
+    upcoming: upcoming.map((r) => r.startsAt),
+    /** 月謝が未払いのまま猶予を過ぎている月。この月には予約を入れられない（PY-10） */
+    unpaidMonths: await unpaidMonths(ctx.db, s.id, ctx.now(), graceDays),
+    /** 今月分の月謝の猶予の最後の日。過ぎてから在籍中にすると、入金の記録まで今月の予約を入れられない（PY-10） */
+    graceUntil: dateOf(new Date(startOfMonth(thisMonth).getTime() + graceDays * DAY_MS - 1)),
+    /** この生徒の月謝（PY-14）。コースが未設定なら null */
+    monthlyAmount: await monthlyAmountOf(ctx.db, s),
     accountEmail: account?.email ?? null,
+    /** まだパスワードを決めていない（招待を送り直せる） */
+    invitePending: !account?.passwordHash,
+    /** 同じログインのきょうだい（ST-04）。ログインメールを変えると、みんな変わる */
+    siblings: siblings.map((x) => x.name),
+    /** 単発の請求（PY-17） */
+    charges: chargeRows,
     course: course[0] ?? null,
     teachers: teacherRows,
     lessonRecords: records,
-    creditLedger: ledger,
+    /** outcome: 予約した回数が、そのあとどうなったか（欠席・締切後のキャンセルでも、回数は戻らない。RS-05） */
+    creditLedger: ledger.map(({ reservation: r, ...l }) => ({ ...l, outcome: r ? lessonMark(r, ctx.now()) : null })),
     payments: paymentRows,
+    /** 月謝が、入会のお支払いに含まれている月（入会した月） */
+    enrollmentMonths: paymentRows.filter((p) => p.kind === 'enrollment' && p.status === 'succeeded' && p.paidAt).map((p) => monthOf(p.paidAt!)),
     /** カード払いなのにカードが未登録（PY-03） */
     needsCard: needsCard(s),
+    autopay: hasAutopay(s),
   };
 }
 
@@ -435,12 +549,12 @@ export async function studentDetailForTeacher(ctx: Ctx, actor: Actor, studentId:
 export async function studentsOfTeacher(ctx: Ctx, actor: Actor) {
   const teacher = await teacherOfActor(ctx.db, actor);
   if (!teacher) throw forbidden();
-  return ctx.db
+  const rows = await ctx.db
     .select({ id: students.id, name: students.name, status: students.status })
     .from(studentTeachers)
     .innerJoin(students, eq(students.id, studentTeachers.studentId))
-    .where(and(eq(studentTeachers.teacherId, teacher.id), inArray(students.status, ['trial', 'enrolling', 'active', 'suspended'])))
-    .orderBy(asc(students.name));
+    .where(and(eq(studentTeachers.teacherId, teacher.id), inArray(students.status, ['trial', 'enrolling', 'active', 'suspended'])));
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 }
 
 // --- レッスン記録（SR-04、SR-05） ------------------------------------------------
@@ -494,20 +608,26 @@ export async function lessonsOfTeacher(ctx: Ctx, actor: Actor, from: Date, to: D
       id: reservations.id,
       studentId: reservations.studentId,
       studentName: students.name,
+      /** 体験のときの、申し込んだ方の名前 */
+      trialName: trialRequests.name,
       lessonTypeName: lessonTypes.name,
       online: lessonTypes.online,
       startsAt: reservations.startsAt,
       endsAt: reservations.endsAt,
       status: reservations.status,
+      attendance: reservations.attendance,
+      cancelKind: reservations.cancelKind,
       hasRecord: sql<boolean>`exists (select 1 from ${lessonRecords} where ${lessonRecords.reservationId} = ${reservations.id})`,
     })
     .from(reservations)
     .leftJoin(students, eq(students.id, reservations.studentId))
+    .leftJoin(trialRequests, eq(trialRequests.id, reservations.trialRequestId))
     .innerJoin(lessonTypes, eq(lessonTypes.id, reservations.lessonTypeId))
     .where(
       and(
         eq(reservations.teacherId, teacher.id),
-        inArray(reservations.status, ['pending', 'confirmed']),
+        // 今日から先は、取り消された予約も返す。朝に見た予定と違うときに、見まちがいではないと分かるように
+        or(inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, jst(dateOf(ctx.now())))),
         sql`${reservations.startsAt} >= ${from} and ${reservations.startsAt} < ${to}`,
       ),
     )

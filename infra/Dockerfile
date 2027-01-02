@@ -14,6 +14,8 @@ ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
 # 利用規約のページ（公開トップに置く）。入会画面からリンクする
 ARG VITE_TERMS_URL=""
 ENV VITE_TERMS_URL=$VITE_TERMS_URL
+ARG VITE_SITE_URL=""
+ENV VITE_SITE_URL=$VITE_SITE_URL
 RUN pnpm --filter @hanamaru/student --filter @hanamaru/staff --filter @hanamaru/manage build
 RUN pnpm --filter @hanamaru/api deploy --prod --legacy /out/api
 

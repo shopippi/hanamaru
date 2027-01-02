@@ -5,9 +5,11 @@
 
 const VERSION = '__BUILD_VERSION__';
 const CACHE = `hanamaru-student-${VERSION}`;
+/** 画面の JS・CSS。公開のときに入れる（vite.config.ts）。はじめて開いた次からは、電波がなくても枠と案内を出せる */
+const ASSETS = [/* __BUILD_ASSETS__ */];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png'])));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icons/icon-192.png', ...ASSETS])));
   self.skipWaiting();
 });
 
@@ -20,21 +22,33 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/** 電波が弱いとき、保存した画面を出すまで待つ時間 */
+const WAIT_MS = 4000;
+
+/** 画面。ネットワークを優先し、つながらない・サーバーの調子が悪い・返事が遅いときは、保存した画面を出す */
+async function page(req) {
+  const fresh = fetch(req).then((res) => {
+    // サーバーのエラーの画面は保存しない（次に電波がないとき、それが出てしまう）
+    if (res.ok) {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put('/', copy));
+    }
+    return res;
+  });
+  // 保存した画面を先に出したあとで失敗しても、何もしない
+  fresh.catch(() => {});
+  const slow = new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+  const res = await Promise.race([fresh, slow]).catch(() => undefined);
+  if (res && res.status < 500) return res;
+  return (await caches.match('/')) || res || fresh;
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (req.mode === 'navigate') {
-    // 画面はネットワークを優先し、つながらなければ保存した画面を出す
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('/', copy));
-          return res;
-        })
-        .catch(() => caches.match('/')),
-    );
+    event.respondWith(page(req));
     return;
   }
   // ファイル名にハッシュが付いた JS・CSS は、一度取れば変わらない

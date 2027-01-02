@@ -1,0 +1,233 @@
+/* --- ボタン（UI-01、UI-13） ---------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  min-height: var(--tap);
+  min-width: var(--tap);
+  max-width: 100%;
+  padding: 6px var(--s4);
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: var(--t-base);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--accent);
+  text-decoration: none;
+  /* 入りきらないときは、言葉の切れ目で折り返す */
+  word-break: keep-all;
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms var(--ease);
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+.btn-secondary {
+  background: var(--paper);
+  border-color: var(--field);
+}
+.btn-quiet {
+  font-weight: 400;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+.btn-block {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  font-size: var(--t-md);
+}
+.btn-icon {
+  padding: 0;
+  width: var(--tap);
+}
+.btn.wide {
+  display: flex;
+  width: 100%;
+}
+/* 左端の文字をほかの文とそろえる */
+.btn-flush {
+  padding-left: 0;
+  padding-right: 0;
+}
+@media (hover: hover) {
+  .btn-primary:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  .btn-secondary:hover,
+  .btn-ghost:hover,
+  .btn-icon:hover {
+    background: var(--cell);
+  }
+  .btn-quiet:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+}
+.btn:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  cursor: not-allowed;
+  background: var(--disabled);
+  border-color: var(--disabled);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.btn-ghost:is(:disabled, [aria-disabled='true']),
+.btn-quiet:is(:disabled, [aria-disabled='true']),
+.btn-icon:disabled {
+  background: none;
+  border-color: transparent;
+}
+.btn-icon:disabled svg {
+  opacity: 0.35;
+}
+.btn .spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- 文字だけの操作（カードを変更する など） ------------------------------------------------ */
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  margin-bottom: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-btn:disabled,
+.link-btn[aria-disabled='true'] {
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+/* 止める・消す・取り消す操作。移動や「足す・直す」と見分けられるように、どの画面でも薄くする */
+.link-btn.quiet {
+  color: var(--text-muted);
+  text-decoration-color: var(--field);
+}
+.link-btn.quiet:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+/* 行を足す操作。どの画面でも、印の付いた文字にする */
+.link-btn.add {
+  gap: 6px;
+}
+.panel-header .link-btn,
+.section-title .link-btn {
+  margin: -12px 0;
+}
+.panel-header .btn:not(.btn-icon) {
+  margin: -6px 0;
+}
+.spread > .link-btn,
+.row > .link-btn {
+  margin: 0;
+}
+/* ボタンの隣に置くときは、くっついて見えないように離す */
+.row:has(> .btn + .link-btn) {
+  column-gap: var(--s4);
+}
+/* 一覧や表の行の中では、行の高さを押せる高さに引っぱられないようにする（押せる高さは保つ） */
+.list-row .link-btn {
+  margin: -10px 0;
+}
+/* 同じ操作が何行も並ぶところでは、下線を薄くする。触れたときに濃くする */
+:is(.list-row, .table, .rule-read, .gone-row) .link-btn {
+  text-decoration-color: var(--field);
+}
+@media (hover: hover) {
+  :is(.list-row, .table, .rule-read, .gone-row) .link-btn:hover {
+    text-decoration-color: currentColor;
+  }
+}
+.table .link-btn {
+  margin: -8px 0;
+  font-weight: 400;
+}
+.table .link-btn + .link-btn {
+  margin-left: var(--s4);
+}
+
+/* --- まとまり（枠で囲まず、見出しと罫線で分ける） --------------------------------------- */
+
+.panel,
+.card {
+  min-width: 0;
+}
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  /* 右に操作があってもなくても、見出しの線の高さをそろえる */
+  min-height: 50px;
+  padding: 0 0 var(--s3);
+  border-bottom: 1px solid var(--rule);
+}
+.panel-body {
+  padding: var(--s4) 0;
+}
+.panel-body.flush {
+  padding: 0;
+}
+/* 読み直しに失敗したとき。出ている内容は古いかもしれない */
+.outdated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s4);
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+.outdated .link-btn {
+  margin: 0;
+}
+.panel-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding-bottom: var(--s4);
+}

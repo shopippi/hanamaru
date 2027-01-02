@@ -1,0 +1,599 @@
+/* 画面の部品が届くまで出しておく、教室の名前（index.html） */
+.boot {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--accent);
+  font-family: var(--mincho);
+  font-size: 1.25rem;
+  letter-spacing: 0.06em;
+}
+
+/* --- アプリの枠: 生徒・講師 ----------------------------------------------------- */
+
+.app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.appbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+/* 1行に収める。文字が大きくて入りきらないときは、右の補足（名前）から順に縮む */
+.appbar-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  min-height: 56px;
+  padding: 0 var(--s4);
+  display: flex;
+  align-items: center;
+  column-gap: var(--s3);
+}
+.appbar-inner.wide {
+  max-width: none;
+  padding-right: var(--s1);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: var(--tap);
+  text-decoration: none;
+  color: var(--accent);
+  font-size: clamp(16px, var(--t-md), 20px);
+}
+/* 教室名のロゴ。文字の大きさに合わせて伸び縮みする */
+.wordmark {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 1.2em;
+  width: auto;
+  max-width: 100%;
+  fill: currentColor;
+}
+/* 帯の教室名は、読める幅より縮めない。入らなくなる前に「講師」の札を引っ込める */
+.appbar .wordmark {
+  min-width: 132px;
+}
+.tight > .portal-tag {
+  display: none;
+}
+@media (max-width: 359px) {
+  .appbar .portal-tag {
+    display: none;
+  }
+}
+.brand .portal-tag {
+  flex: none;
+}
+/* 講師・管理の小さな札 */
+.portal-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: max(0.75em, 11px);
+  line-height: 1.6;
+}
+.appbar-end {
+  flex: none;
+  order: 2;
+  margin-left: auto;
+}
+/* ログアウト。絵だけでは分かりにくいので、言葉で出す */
+.appbar-logout {
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: clamp(13px, var(--t-sm), 28px);
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .appbar-logout:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.appbar-end + .appbar-end {
+  margin-left: 0;
+}
+.appbar-student {
+  flex: 1 1 0;
+  order: 1;
+  min-width: 0;
+  font-size: clamp(13px, var(--t-sm), 28px);
+  color: var(--text-muted);
+  text-align: right;
+}
+.appbar-student ~ .appbar-end {
+  margin-left: 0;
+}
+/* 講師の名前。押すとプロフィールが開く */
+.appbar-me {
+  display: flex;
+  flex: 1 1 0;
+  order: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  font-size: clamp(13px, var(--t-sm), 28px);
+  color: var(--accent);
+  text-decoration: none;
+}
+/* 絵に替えたときも、名前の幅を測るために場所を残す */
+.appbar-me > svg {
+  flex: none;
+  margin-left: calc(-1 * var(--s3));
+}
+@media (max-width: 429px) {
+  .appbar-inner:has(.appbar-me) .portal-tag {
+    display: none;
+  }
+}
+.appbar-me[aria-current='page'] {
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .appbar-me:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.appbar-me ~ .appbar-end {
+  margin-left: 0;
+}
+.appbar-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--s5) calc(var(--s4) + env(safe-area-inset-right)) calc(112px + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
+}
+/* 文章や1列の画面。左端は上の帯の教室名にそろえる */
+.page-narrow {
+  max-width: 720px;
+}
+
+/* 下のタブ（片手の親指で届く位置: MB-02）。パソコンでは上の帯の中に並ぶ */
+.tabbar ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tabbar a,
+.tabbar button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: clamp(12px, var(--t-xs), 24px);
+  line-height: 1.4;
+  text-align: center;
+  text-decoration: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tabbar a[aria-current='page'],
+.tabbar button.current {
+  color: var(--accent);
+  font-weight: 700;
+}
+/* 文字を大きくして入りきらないときだけ、言葉の切れ目（<wbr>）で折り返す */
+.tab-label {
+  position: relative;
+  max-width: 100%;
+  line-height: 1.25;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+/* 未確認の印。アイコンの右上に付ける。アイコンを出さないパソコンでは、言葉の右に付ける */
+.tab-icon {
+  position: relative;
+  display: flex;
+}
+.tab-dot {
+  position: absolute;
+  top: -1px;
+  right: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@media (max-width: 899px) {
+  .tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    background: var(--paper);
+    border-top: 1px solid var(--rule);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .tabbar ul {
+    max-width: 640px;
+    margin: 0 auto;
+  }
+  /* 文字を大きくしたときは折り返し、隣の言葉とつながって見えないように間を空ける */
+  .tabbar li {
+    flex: 1 1 0;
+    min-width: min-content;
+    padding-inline: 3px;
+  }
+  .tabbar a,
+  .tabbar button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 58px;
+    padding: 4px 0;
+  }
+  .tabbar :is(a[aria-current='page'], button.current) {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+}
+@media (min-width: 900px) {
+  .tabbar ul {
+    gap: var(--s1);
+  }
+  .tabbar svg {
+    display: none;
+  }
+  .tab-icon {
+    order: 1;
+    align-self: center;
+  }
+  .tab-icon:has(> .tab-dot) {
+    margin-left: 4px;
+  }
+  .tab-dot {
+    position: static;
+  }
+  .tabbar a {
+    min-height: 56px;
+    padding: 0 10px;
+    font-size: clamp(14px, 0.875rem, 22px);
+  }
+  /* 下線は、押せる幅ではなく文字の幅に合わせる */
+  .tabbar a[aria-current='page']::after {
+    content: '';
+    position: absolute;
+    inset: auto 10px 0;
+    height: 2px;
+    background: var(--accent);
+  }
+  .tabbar {
+    flex: none;
+    margin-left: var(--s2);
+  }
+  .app-main {
+    padding-top: var(--s6);
+    padding-bottom: var(--s8);
+  }
+}
+/* 横向きや、上下に帯の付くアプリ内ブラウザなど、縦が低い画面では帯を薄くして中身を見せる（MB-09） */
+@media (max-height: 480px) {
+  .appbar {
+    position: static;
+  }
+  html {
+    scroll-padding-top: var(--s4);
+  }
+}
+@media (max-height: 480px) and (max-width: 899px) {
+  .tabbar a,
+  .tabbar button {
+    flex-direction: row;
+    gap: var(--s1);
+    min-height: 44px;
+  }
+  .tabbar svg {
+    width: 18px !important;
+    height: 18px !important;
+  }
+}
+
+/* --- アプリの枠: 管理 ---------------------------------------------------------- */
+
+.shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.sidebar {
+  display: none;
+}
+.sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--wash);
+}
+.sidebar-inner > nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.sidebar-inner > .brand {
+  flex: none;
+  padding: var(--s4) 20px var(--s5);
+  font-size: max(15px, 0.9375rem);
+}
+.nav-group + .nav-group {
+  margin-top: var(--s4);
+}
+.nav-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--s2);
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 6px var(--s3);
+  border-radius: var(--radius);
+  text-decoration: none;
+  color: var(--ink);
+  font-size: var(--t-base);
+  line-height: 1.4;
+}
+.nav-link:hover {
+  background: var(--disabled);
+}
+.nav-link[aria-current='page'] {
+  box-shadow: inset 0 0 0 1px var(--accent-rule);
+  background: var(--cell);
+  color: var(--accent);
+  font-weight: 700;
+}
+.sidebar-footer {
+  flex: none;
+  border-top: 1px solid var(--rule-soft);
+}
+.sidebar-footer .btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+.shell-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.shell-content {
+  width: 100%;
+  max-width: 1160px;
+  margin-inline: auto;
+  padding: var(--s5) calc(var(--s4) + env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
+}
+@media (min-width: 900px) {
+  .shell {
+    display: grid;
+    grid-template-columns: clamp(232px, 14.5rem, 300px) minmax(0, 1fr);
+  }
+  .sidebar {
+    display: block;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    border-right: 1px solid var(--rule-soft);
+  }
+  .shell .mobile-only {
+    display: none !important;
+  }
+  .shell-content {
+    padding: var(--s6) 32px var(--s8);
+  }
+}
+@media (min-width: 1600px) {
+  .shell-content {
+    max-width: 1320px;
+    padding-inline: 48px;
+  }
+}
+/* 中の組み方（表を積むか、2列にするか）は、画面ではなく、置いた場所の幅と文字の大きさで決める（MB-09） */
+.app-main,
+.shell-content,
+.panel-body,
+.detail-cols > *,
+.dash-cols > * {
+  container: place / inline-size;
+}
+/* スマホでの管理メニュー（引き出し） */
+.drawer {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: min(300px, 86vw);
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  background: var(--wash);
+  color: var(--ink);
+}
+.drawer::backdrop {
+  background: rgb(22 28 40 / 45%);
+}
+
+/* --- ページの見出し -------------------------------------------------------- */
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3) var(--s4);
+  margin-bottom: var(--s6);
+}
+/* ボタンは見出しの1行目の高さにそろえる */
+.page-header > .row {
+  margin-top: 4px;
+}
+.page-header > .row:has(> :only-child) {
+  margin-top: -6px;
+}
+@container place (min-width: 40rem) {
+  .page-header > .row {
+    margin-top: -6px;
+  }
+}
+/* 今日の面（管理のホーム、講師の担当レッスン）。生徒のホームの残り回数と同じ、濃紺の面で始める（UI-01） */
+.day-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s5);
+  margin-bottom: var(--s6);
+  padding: var(--s5);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--paper);
+}
+.day-panel > p {
+  flex: 1 1 14em;
+  line-height: 1.6;
+}
+/* 今日の予約。生徒の回数券と同じマスで、次の1件だけを白くする */
+.day-items {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 4.75rem), 1fr));
+  gap: 6px;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.day-items > li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 3.5rem;
+  padding: 6px;
+  border: 1px solid var(--accent-rule);
+  border-radius: var(--radius-sm);
+  font-size: var(--t-xs);
+  line-height: 1.4;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* 名前は2行まで。長い名前の1件で、ほかのマスまで高くしない */
+.day-items > li > span {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* 幅があれば、日付と文の右に並べる（面を高くしない） */
+@container place (min-width: 50rem) {
+  .day-panel:has(.day-items) > p {
+    flex: 0 1 17em;
+  }
+  .day-items {
+    flex: 1 1 20rem;
+    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    margin: 0;
+  }
+}
+.day-items strong {
+  font-size: var(--t-base);
+  font-weight: 400;
+}
+.day-items > .past {
+  border-color: transparent;
+  background: var(--accent-used);
+  color: var(--on-accent);
+}
+.day-items > .pending {
+  border-style: dashed;
+}
+.day-items > .next {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--accent);
+  font-weight: 700;
+}
+.day-items > .next > strong {
+  font-weight: 700;
+}
+.day-date {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.day-date > strong {
+  font-size: 2.75rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.day-date > span:last-child {
+  display: grid;
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--on-accent);
+}
+.page-header-text {
+  min-width: 0;
+}
+.page-header-text > * + * {
+  margin-top: var(--s1);
+}
+.page-header p {
+  color: var(--text-muted);
+  font-size: var(--t-base);
+}
+/* 1つ上へ戻る。見出しの上の段に置き、右のボタンは見出しの高さにそろえる */
+.page-header > .back-row {
+  flex: 1 0 100%;
+  margin-bottom: calc(-1 * var(--s3));
+}
+.page-header .back,
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--tap);
+  margin: -10px 0 0 -4px;
+  font-size: var(--t-sm);
+}
+.section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  margin-bottom: var(--s3);
+}

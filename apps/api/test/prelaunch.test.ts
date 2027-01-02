@@ -38,9 +38,10 @@ describe('PY-03 / PY-04 入会時の同意', () => {
   test('PY-04 入会画面に出す契約の内容は、設定値（キャンセルの締切・繰り越し）から作り、未確定の未払いの扱いは出さない', async () => {
     const { f, student, actor } = await enrollingStudent();
     expect((await enrollmentOptions(f.ctx, actor, student.id)).terms).toEqual({
+      changeDeadlineHours: 24,
       cancelDeadlineHours: 24,
       cancelDeadline: 'レッスンの前日20時まで',
-      carryover: true,
+      carryoverMax: 99,
     });
   });
 });

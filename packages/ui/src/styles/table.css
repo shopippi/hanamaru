@@ -1,0 +1,311 @@
+/* --- 表 --------------------------------------------------------------------- */
+
+.table-wrap {
+  overflow-x: auto;
+}
+table.table {
+  width: 100%;
+  border-collapse: collapse;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  text-align: left;
+  padding: 10px 24px 10px 0;
+  vertical-align: middle;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+.table td {
+  height: 48px;
+  border-top: 1px solid var(--rule-soft);
+}
+.table th {
+  word-break: keep-all;
+  height: 40px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.table .right,
+.table td.num,
+.table th.num {
+  text-align: right;
+  white-space: nowrap;
+}
+/* 中身の幅だけの列 */
+.table .fit {
+  width: 1%;
+  white-space: nowrap;
+}
+/* 列の幅は、ボタンの言葉が1行で入るところまでしか縮めない */
+.table .fit .btn {
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+/* 状態の語のうしろに続ける札 */
+.table .also {
+  margin-left: var(--s2);
+}
+.table a {
+  font-weight: 700;
+}
+/* 電話番号は途中で折り返さない */
+.table a[href^='tel:'],
+.facts a[href^='tel:'] {
+  white-space: nowrap;
+}
+.table td:first-child {
+  min-width: 8em;
+}
+@media (hover: hover) {
+  .table tbody tr:hover td {
+    background: var(--wash);
+  }
+}
+.table-caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0 0 var(--s2);
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+/*
+ * 置いた場所が狭いか、文字が大きいときは、表を横に送らせず、1件を数行に積む（MB-09）。
+ *   <table class="table rows-sm"><tr role="row"><td role="cell" data-m="title|end|full|action" data-label="電話">
+ *   title: 1行目の左（太字） / end: 1行目の右 / full: 次の行（data-label があれば前に付ける） / action: 最後の行 / hide: 出さない
+ */
+@container place (max-width: 36rem) {
+  .table.rows-sm,
+  .table.rows-sm tbody {
+    display: block;
+  }
+  .table.rows-sm .table-caption {
+    display: block;
+  }
+  .table.rows-sm tbody {
+    border-top: 1px solid var(--rule);
+  }
+  /* 見出しの罫線のすぐ下では、線を重ねない */
+  .panel-header + .panel-body > .table.rows-sm tbody {
+    border-top: 0;
+  }
+  .table.rows-sm thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table.rows-sm tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--s3);
+    align-items: baseline;
+    padding: var(--s3) 0;
+  }
+  .table.rows-sm tbody tr + tr {
+    border-top: 1px solid var(--rule-soft);
+  }
+  .table.rows-sm td {
+    display: block;
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .table.rows-sm td:empty,
+  .table.rows-sm td[data-m='hide'] {
+    display: none;
+  }
+  .table.rows-sm td[data-m='title'] {
+    grid-area: 1 / 1;
+    font-size: var(--t-base);
+    font-weight: 700;
+  }
+  .table.rows-sm td[data-m='end'] {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  /* 操作のある行。1行目に名前と金額、2行目に残りと操作。入りきらなければ折り返す */
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link)::before {
+    content: '';
+    order: -1;
+    flex: 0 0 100%;
+  }
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link) > td[data-m='title'] {
+    order: -2;
+    flex: 1 1 min(60%, 9em);
+  }
+  .table.rows-sm tr:is(:has(> td[data-m='action']), .inline, .row-link) > td[data-m='end'] {
+    order: -2;
+  }
+  /* 方法の右に、状態を続ける。文字が大きくて入らないときだけ次の行へ */
+  .table.rows-sm td[data-m='rest'] {
+    flex: 1 1 13em;
+  }
+  /* 生徒の一覧。2行目の左に電話、右に保護者（保護者のない生徒でも、電話の位置が動かない）。入りきらなければ、保護者だけを次の行に置く */
+  .table.rows-sm .row-link > td[data-m='sub-end'] {
+    order: 1;
+  }
+  .table.rows-sm .row-link > td[data-m='sub'] {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+  .table.rows-sm td[data-m='action'] {
+    margin-top: var(--s2);
+    margin-left: auto;
+    text-align: right;
+  }
+  .table.rows-sm td[data-label]::before {
+    content: attr(data-label) '\3000';
+    color: var(--text-muted);
+  }
+  /* 行のどこを押しても開ける一覧（生徒）。電話だけは、その上に重ねて別に押せる */
+  .table.rows-sm .row-link {
+    position: relative;
+    padding-right: 28px;
+  }
+  .table.rows-sm .row-link::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border: solid var(--text-muted);
+    border-width: 1.75px 1.75px 0 0;
+    transform: translateY(-50%) rotate(45deg);
+  }
+  .table.rows-sm .row-link td[data-m='title'] a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .table.rows-sm .row-link td[data-m='title'] a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .table.rows-sm .row-link a[href^='tel:'] {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+.table td .list-meta {
+  font-weight: 400;
+}
+/* 料金の2つの表。上下で列の位置をそろえる */
+@container place (min-width: 36rem) {
+  .table.prices {
+    table-layout: fixed;
+  }
+  .table.prices th:nth-last-child(-n + 4) {
+    width: 9rem;
+  }
+  .table.prices th:first-child {
+    width: auto;
+  }
+  .table.prices th:last-child {
+    width: 14rem;
+  }
+}
+/* 列の少ない表（講師別のレッスン数）は、もっと狭くなるまで表のまま出す */
+@container place (min-width: 20rem) {
+  .table.rows-sm.few {
+    display: table;
+  }
+  .table.rows-sm.few thead {
+    display: table-header-group;
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .table.rows-sm.few tbody {
+    display: table-row-group;
+    border-top: 0;
+  }
+  .table.rows-sm.few tr {
+    display: table-row;
+  }
+  .table.rows-sm.few :is(td, th) {
+    display: table-cell;
+    padding: 10px 12px 10px 0;
+    border-top: 1px solid var(--rule-soft);
+    white-space: normal;
+  }
+  .table.rows-sm.few thead th {
+    border-top: 0;
+  }
+  .table.rows-sm.few td.num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .table.rows-sm.few :is(td, th):last-child {
+    padding-right: 0;
+  }
+  .table.rows-sm.few td[data-label]::before {
+    content: none;
+  }
+}
+
+/* 入金の一覧の方法の列を、上下でそろえる */
+@container place (max-width: 36rem) {
+  .table.rows-sm tr:has(> td[data-m='action']) > .short {
+    min-width: 3.5em;
+  }
+}
+/* 短い語（状態・方法）が1文字だけ次の行に落ちないようにする */
+@container place (min-width: 36rem) {
+  .table .short {
+    white-space: nowrap;
+  }
+}
+.table td[data-m='title'] a {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.table tr.off td {
+  color: var(--text-muted);
+}
+
+/* 講師別のレッスン数。名前と数字が離れすぎないよう、広い画面でも列を詰める */
+@container place (min-width: 42rem) {
+  .table.rows-sm.stats {
+    width: auto;
+  }
+  .table.stats th:first-child {
+    width: 14rem;
+  }
+  .table.stats th:not(:first-child) {
+    width: 10rem;
+  }
+}
+/* 表の中の時間や名前は、言葉の途中で切らない */
+.table td:not([data-m='title']) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

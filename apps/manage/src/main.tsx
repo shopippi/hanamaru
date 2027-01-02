@@ -2,13 +2,16 @@ import '@hanamaru/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { ResetRequestPage, SetPasswordPage, ToastProvider } from '@hanamaru/ui';
+import { NotFound, PageBoundary, PageEffects, ResetRequestPage, SetPasswordPage, ToastProvider, followDeviceTextSize } from '@hanamaru/ui';
 import { api } from './api.js';
 import { Layout } from './layout.js';
 import { Calendar } from './pages/Calendar.js';
 import { Dashboard } from './pages/Dashboard.js';
 import { Login } from './pages/Login.js';
-import { Audit, Closures, SettingsPage, Trials } from './pages/Misc.js';
+import { Audit } from './pages/Audit.js';
+import { Closures } from './pages/Closures.js';
+import { SettingsPage } from './pages/Settings.js';
+import { Trials } from './pages/Trials.js';
 import { Charges, Payments, Pricing } from './pages/Money.js';
 import { SystemPage } from './pages/System.js';
 import { StudentDetail } from './pages/StudentDetail.js';
@@ -18,10 +21,15 @@ import { TeacherAvailability, TeacherDetail, Teachers } from './pages/Teachers.j
 
 // 管理者の画面（manage.hanamarumusic.com）。最初にダッシュボードを出す（3.10）
 
+// 端末の文字サイズの設定に合わせる（MB-09）
+followDeviceTextSize();
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
+      <PageEffects site="はなまる音楽教室 管理" />
       <ToastProvider>
+        <PageBoundary>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={new URLSearchParams(location.search).has('token') ? <SetPasswordPage api={api} mode="reset" /> : <ResetRequestPage api={api} />} />
@@ -43,8 +51,10 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/audit" element={<Audit />} />
             <Route path="/system" element={<SystemPage />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>
+        </PageBoundary>
       </ToastProvider>
     </BrowserRouter>
   </StrictMode>,

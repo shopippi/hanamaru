@@ -198,7 +198,7 @@ describe('PY-06 / PY-14 / SR-01 生徒の編集と現金の入金', () => {
     await recordCashPayment(f.ctx, f.admin, { studentId: student.id, month: '2026-11' });
     expect(f.gateway.voided).toEqual(['in_nov']);
     await handlePaymentEvent(f.ctx, invoice(subId, '2026-11', 'in_nov'));
-    const alert = f.mail.sent.find((m) => m.subject.includes('入金済みの月にカードの課金'));
+    const alert = f.mail.sent.find((m) => m.subject.includes('入金済みの月にカードの引き落とし'));
     expect(alert?.to).toBe('matsuda@example.test');
     expect(await balance(f.db, student.id, '2026-11')).toBe(4);
   });
@@ -278,20 +278,24 @@ describe('AV-04 / NT-01 休講', () => {
     await bookTrialAsAdmin(f.ctx, f.admin, id, { teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-28', '15:00') });
     await createClosure(f.ctx, f.admin, { date: '2026-10-28' });
     const mail = f.mail.sent.filter((m) => m.to === 'trial@example.test').at(-1)!;
-    expect(mail.subject).toContain('体験レッスンの予約を取り消しました');
-    expect(mail.text).toContain('教室の都合・休講');
+    expect(mail.subject).toContain('10月28日（水）の体験レッスンがお休みになりました');
+    expect(mail.text).toContain('教室の都合により');
   });
 
-  test('OP-03 管理画面から休講を削除できる（本文のない削除を受け付ける）', async () => {
+  test('AV-04 / OP-03 続いた休講は、まとめて1回で取り消せる。ほかの人が先に取り消していても、残りを取り消す', async () => {
     const f = await setupHttp();
     const b = await f.adminBrowser();
-    const created = await b.post('/closures', { date: '2026-11-03', reason: '祝日' });
+    const created = await b.post('/closures', { date: '2026-11-03', until: '2026-11-05', reason: '連休' });
     expect(created.status).toBe(201);
-    expect((await b.del(`/closures/${created.data.closure.id}`)).status).toBeLessThan(300);
+    const ids = (await f.db.select().from(closures)).map((c) => c.id);
+    expect(ids).toHaveLength(3);
+    expect((await b.post('/closures/remove', { ids: ids.slice(0, 1) })).status).toBeLessThan(300);
+    expect((await b.post('/closures/remove', { ids })).status).toBeLessThan(300);
+    expect((await b.post('/closures/remove', { ids })).status).toBe(404);
     expect(await f.db.select().from(closures)).toHaveLength(0);
-    // 本文のある状態変更は、引き続き JSON だけを受け付ける
-    const form = await f.app.request(`/api/manage/closures/${created.data.closure.id}`, {
-      method: 'DELETE',
+    // 状態変更は JSON だけを受け付ける
+    const form = await f.app.request('/api/manage/closures/remove', {
+      method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: 'a=1',
     });
@@ -328,7 +332,7 @@ describe('AU-03 / AU-05 / AU-06 ログイン', () => {
     // 使い回しの1回と合わせて、5回目の失敗でロックする（AU-05 と同じ上限）
     const errors: string[] = [];
     for (let i = 0; i < 4; i++) errors.push((await attacker.post('/auth/mfa/verify', { code: String(100000 + i) })).data.error);
-    expect(errors.at(-1)).toContain('一時的にログインできません');
+    expect(errors.at(-1)).toContain('ログインを一時的に止めています');
     f.clock.now = new Date(f.clock.now.getTime() + 60_000);
     expect((await attacker.post('/auth/mfa/verify', { code: totpCode(secret, f.clock.now) })).status).toBe(401);
     const [a] = await f.db.select().from(accounts).where(eq(accounts.id, f.adminAccount.id));

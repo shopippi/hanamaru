@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fieldErrors } from './api.js';
-import { Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
-import { useAction, useLoad } from './hooks.js';
+import { Avatar, Button, ConfirmDialog, Loadable, Notice, Panel, Skeleton, TextArea, TextField, Warning, useToast } from './components.js';
+import { useAction, useLoad, useUnsaved } from './hooks.js';
 import { IconUpload } from './icons.js';
 
 // 講師のプロフィールの編集（TC-06、TC-07）。管理画面と講師の画面で同じ部品を使う（UI-06）
@@ -24,7 +24,7 @@ export interface PhotoUpload {
   dataBase64: string;
 }
 
-/** 写真の一辺（px）。生徒の画面では丸く出す。高解像度の画面でもきれいに見える大きさ */
+/** 写真の一辺（px）。生徒の画面では四角のまま出す。高解像度の画面でもきれいに見える大きさ */
 const PHOTO_SIZE = 1080;
 const PHOTO_QUALITY = 0.9;
 
@@ -104,7 +104,7 @@ export function ProfileEditor({
   save,
   savePhoto,
   deletePhoto,
-  title = 'プロフィール',
+  title,
   description,
 }: {
   load: () => Promise<TeacherProfileData>;
@@ -132,7 +132,7 @@ function ProfileForm({
   onChanged,
 }: {
   initial: TeacherProfileData;
-  title: string;
+  title?: string;
   description?: string;
   save: (input: { instruments: string[]; career: string; message: string }) => Promise<TeacherProfileData>;
   savePhoto: (upload: PhotoUpload) => Promise<TeacherProfileData>;
@@ -140,7 +140,6 @@ function ProfileForm({
   onChanged: () => void;
 }) {
   const toast = useToast();
-  const fileId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [instruments, setInstruments] = useState(initial.instruments.join('、'));
   const [career, setCareer] = useState(initial.career);
@@ -212,48 +211,45 @@ function ProfileForm({
     }
   });
 
+  useUnsaved(dirty && !saveText.pending);
+
   return (
     <Panel
       title={title}
+      className="profile-form"
       footer={
         <Button onClick={() => void saveText.run()} pending={saveText.pending} disabled={!dirty}>
-          プロフィールを保存
+          保存する
         </Button>
       }
     >
       <div className="stack">
         {description && <p className="small secondary">{description}</p>}
         <div className="profile-photo-edit">
-          {photo ? (
-            <img className="profile-photo profile-photo-lg" src={photo} alt={`${initial.name}の写真`} width={96} height={96} />
-          ) : (
-            <span className="avatar avatar-xl" aria-hidden="true">
-              {(initial.name.trim().split(/\s+/).pop() ?? initial.name).slice(0, 1)}
-            </span>
-          )}
+          <Avatar name={initial.name} photo={photo} size={96} />
           <div className="stack-sm">
-            <p className="small secondary">写真は真ん中を正方形に切り抜いて、生徒の画面に丸く表示します。</p>
+            <p className="small secondary">写真は、画面に合わせて端が切れます。顔が真ん中にある写真を選んでください。</p>
             <div className="row">
-              <label className="btn btn-secondary" htmlFor={fileId} aria-disabled={upload.pending || undefined}>
+              {/* 入力欄はラベルの中に置く。キーボードで選んだとき、ボタンの側に枠を出すため */}
+              <label className="btn btn-secondary" aria-disabled={upload.pending || undefined}>
                 <IconUpload size={18} />
-                {upload.pending ? '保存しています…' : photo ? '写真を変える' : '写真を選ぶ'}
+                {upload.pending ? '保存しています…' : photo ? '写真を変更する' : '写真を選ぶ'}
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="visually-hidden"
+                  disabled={upload.pending}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void upload.run(f);
+                  }}
+                />
               </label>
-              <input
-                ref={fileRef}
-                id={fileId}
-                type="file"
-                accept="image/*"
-                className="visually-hidden"
-                disabled={upload.pending}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void upload.run(f);
-                }}
-              />
               {photo && (
-                <Button variant="quiet" onClick={() => setConfirmDelete(true)}>
-                  写真を削除
-                </Button>
+                <button type="button" className="link-btn quiet" onClick={() => setConfirmDelete(true)}>
+                  写真を削除する
+                </button>
               )}
             </div>
           </div>
@@ -277,20 +273,20 @@ function ProfileForm({
           error={errors.instruments}
           onChange={(e) => setInstruments(e.target.value)}
         />
-        <TextArea label="ひとこと" hint="生徒の画面で、名前の下に大きく表示します" value={message} error={errors.message} onChange={(e) => setMessage(e.target.value)} />
-        <TextArea label="経歴" value={career} error={errors.career} onChange={(e) => setCareer(e.target.value)} rows={6} />
-        {Object.keys(errors).length > 0 && <Warning title="入力に誤りがあります" />}
+        <TextArea label="ひとこと" optional hint="プロフィールを開くと、いちばん上に出ます" value={message} error={errors.message} onChange={(e) => setMessage(e.target.value)} />
+        <TextArea label="経歴" optional value={career} error={errors.career} onChange={(e) => setCareer(e.target.value)} rows={6} />
+        {Object.keys(errors).length > 0 && <Warning live title="入力に誤りがあります" />}
       </div>
       <ConfirmDialog
         open={confirmDelete}
         title="写真を削除しますか"
+        destructive
         confirmLabel="削除する"
-        cancelLabel="削除しない"
         pending={remove.pending}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void remove.run()}
       >
-        <p>生徒の画面では、写真の代わりに名前の1文字目を表示します。</p>
+        <p>生徒の画面では、写真のない形で名前だけを表示します。</p>
       </ConfirmDialog>
     </Panel>
   );

@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Button, IconHistory, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, fmtDateTime, useLoad, useToast } from '@hanamaru/ui';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Button, Loadable, PageHeader, Skeleton, TextArea, Warning, fieldErrors, focusFirstError, fmtDateTime, useAction, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
 import { api, type Lesson, type StudentDetail } from '../api.js';
 
-// レッスン記録の入力（SR-04）。その回の内容と、どこまで進んだか
+// レッスン記録の入力（SR-04）。レッスンの内容と、進み具合
 
 export function Record() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const week = (useLocation().state as { week?: string } | null)?.week;
+  const list = week ? `/?week=${week}` : '/';
   const toast = useToast();
   const { state, reload } = useLoad(async () => {
     const lesson = await api.get<Lesson>(`/lessons/${id}`);
@@ -15,8 +17,12 @@ export function Record() {
     return [lesson, await api.get<StudentDetail>(`/students/${lesson.studentId}`)] as const;
   }, [id]);
   return (
-    <div>
-      <PageHeader title="レッスン記録" description="その回の内容と、どこまで進んだかを残します。教室と担当講師が読めます。" />
+    <div className="page-narrow">
+      <PageHeader
+        title="レッスン記録"
+        description="教室と、この生徒の担当講師が読めます。生徒には見えません。"
+        back={{ to: list, label: '担当レッスン', as: ({ to, className, children }) => <Link to={to} className={className}>{children}</Link> }}
+      />
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={6} />}>
         {([lesson, s]) => (
           <RecordForm
@@ -25,7 +31,7 @@ export function Record() {
             student={s}
             onSaved={() => {
               toast('記録を保存しました');
-              navigate('/');
+              navigate(list);
             }}
           />
         )}
@@ -40,27 +46,27 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
   const [progress, setProgress] = useState(existing?.progress ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const last = student.lessonRecords.filter((r) => r.reservationId !== reservationId).at(-1);
+  const last = student.lessonRecords.filter((r) => r.reservationId !== reservationId && new Date(r.startsAt) < new Date(lesson.startsAt)).at(-1);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (pending) return;
-    if (!content.trim()) {
-      setErrors({ content: 'レッスンの内容を入力してください' });
-      return;
-    }
-    setPending(true);
+  const changed = content !== (existing?.content ?? '') || progress !== (existing?.progress ?? '');
+  const save = useAction(async () => {
     setError(null);
     try {
       await api.put(`/lessons/${reservationId}/record`, { content, progress });
       onSaved();
     } catch (err) {
-      setErrors(fieldErrors(err));
-      setError(err instanceof Error ? err.message : '保存できませんでした');
-    } finally {
-      setPending(false);
+      const fields = fieldErrors(err);
+      setErrors(fields);
+      focusFirstError();
+      if (Object.keys(fields).length === 0) setError(err instanceof Error ? err.message : '記録を保存できませんでした。もう一度お試しください');
     }
+  });
+  useUnsaved(!save.pending && changed);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (content.trim()) return void save.run();
+    setErrors({ content: 'レッスンの内容を入力してください' });
+    focusFirstError();
   };
 
   return (
@@ -75,25 +81,31 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
           <dd className="num">{fmtDateTime(lesson.startsAt)}</dd>
         </div>
       </dl>
-      {last && (
-        <div className="notice" role="note">
-          <span className="notice-icon" aria-hidden="true">
-            <IconHistory />
-          </span>
-          <div className="notice-body">
-            <strong>
-              前回（{fmtDateTime(last.startsAt)}・{last.teacherName}）
-            </strong>
-            <p style={{ whiteSpace: 'pre-wrap' }}>{last.content}</p>
-            {last.progress && <p className="small secondary">進み具合: {last.progress}</p>}
-          </div>
-        </div>
+      {student.teacherNote && (
+        <section className="last-record" aria-labelledby="note-title">
+          <h2 id="note-title" className="field-label">
+            講師用備考
+          </h2>
+          <p className="pre">{student.teacherNote}</p>
+        </section>
       )}
-      {error && <Warning title={error} />}
-      <TextArea label="その回の内容" value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
-      <TextArea label="どこまで進んだか" value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
-      <Button type="submit" block pending={pending}>
-        保存する
+      {last && (
+        <section className="last-record" aria-labelledby="last-title">
+          <h2 id="last-title" className="field-label">
+            前回の記録
+          </h2>
+          <p className="small muted num">
+            {fmtDateTime(last.startsAt)}・{last.teacherName}
+          </p>
+          <p className="pre">{last.content}</p>
+          {last.progress && <p className="small">進み具合: {last.progress}</p>}
+        </section>
+      )}
+      <TextArea label="レッスンの内容" required value={content} error={errors.content} onChange={(e) => setContent(e.target.value)} />
+      <TextArea label="進み具合" optional value={progress} error={errors.progress} onChange={(e) => setProgress(e.target.value)} />
+      {error && <Warning live title={error} />}
+      <Button type="submit" block pending={save.pending} disabled={!changed}>
+        記録を保存する
       </Button>
     </form>
   );

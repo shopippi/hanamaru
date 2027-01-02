@@ -2,6 +2,8 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'dr
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
+  accounts,
+  notifications,
   chargeItems,
   charges,
   coursePrices,
@@ -21,11 +23,11 @@ import { adminRecipients, assertAdmin, loadStudent, recipientOfStudent, studentF
 import { audit } from './audit.js';
 import { cancelForCause, sendNotices } from './booking.js';
 import { SYSTEM, type Actor, type Ctx } from './context.js';
-import { addLedger } from './credits.js';
+import { addLedger, hasAutopay } from './credits.js';
 import { conflict, invalid, notFound, ruleViolation } from './errors.js';
 import type { InvoiceStatus, OnlineMethod, PaymentEvent } from './payment-gateway.js';
 import { cancelDeadlineLabel, enabledBillingMethods, getSettings } from './settings.js';
-import type { Message, Recipient } from './notify.js';
+import { PURGED_BODY, SIGNATURE, type Message, type Recipient } from './notify.js';
 import type { NotificationType } from './settings.js';
 
 // 回数券と決済（3.5）。回数は入金が確定してから付ける（PY-05: 決済画面から戻っただけでは付けない）
@@ -35,7 +37,6 @@ type Notice = { type: NotificationType; to: Recipient; message: Message };
 
 const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
 const monthLabel = (m: Month) => `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月`;
-const SIGNATURE = '\n\n--\nはなまる音楽教室';
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const r = schema.safeParse(input);
@@ -111,7 +112,18 @@ export async function updateCourse(ctx: Ctx, actor: Actor, id: string, raw: unkn
 export async function listCourses(db: Db) {
   const rows = await db.select().from(courses).orderBy(asc(courses.sortOrder), asc(courses.lessonsPerMonth));
   const prices = await db.select().from(coursePrices).where(eq(coursePrices.isCurrent, true));
-  return rows.map((c) => ({ ...c, amount: prices.find((p) => p.courseId === c.id)?.amount ?? null }));
+  const planned = await db
+    .select({ courseId: priceChanges.courseId, effectiveMonth: priceChanges.effectiveMonth, amount: coursePrices.amount })
+    .from(priceChanges)
+    .innerJoin(coursePrices, eq(coursePrices.id, priceChanges.toPriceId))
+    .where(isNull(priceChanges.appliedAt))
+    .orderBy(asc(priceChanges.effectiveMonth));
+  return rows.map((c) => ({
+    ...c,
+    amount: prices.find((p) => p.courseId === c.id)?.amount ?? null,
+    /** 今の生徒にも適用する改定で、まだ切り替わっていないもの（PY-14） */
+    plannedChange: planned.find((p) => p.courseId === c.id) ?? null,
+  }));
 }
 
 async function currentPrice(db: Db, courseId: string) {
@@ -127,7 +139,7 @@ async function currentPrice(db: Db, courseId: string) {
 
 /** 生徒に適用する料金。未設定なら新規の生徒向けの料金を割り当てる */
 async function priceForStudent(db: Db, student: Student) {
-  if (!student.courseId) throw ruleViolation('月額コースが設定されていません。教室にお問い合わせください');
+  if (!student.courseId) throw ruleViolation('月額コースが設定されていません。教室にご連絡ください');
   if (student.coursePriceId) {
     const [p] = await db.select().from(coursePrices).where(eq(coursePrices.id, student.coursePriceId));
     if (p) return p;
@@ -135,6 +147,19 @@ async function priceForStudent(db: Db, student: Student) {
   const p = await currentPrice(db, student.courseId);
   await db.update(students).set({ coursePriceId: p.id }).where(eq(students.id, student.id));
   return p;
+}
+
+/**
+ * 生徒の画面へのリンク。きょうだいのいる家庭でも、その子の画面が開くように生徒の ID を付ける（ST-04）。
+ * ID は自分の子のときだけ使われ、ほかの人が開いても何も見えない
+ */
+const studentLink = (ctx: Ctx, studentId: string, query = '', path = '/') => `${ctx.urls.student}${path}?${query ? `${query}&` : ''}student=${studentId}`;
+
+/** 生徒の月謝の金額を見るだけ（料金の割り当てはしない） */
+export async function monthlyAmountOf(db: Db, student: Student): Promise<number | null> {
+  if (!student.courseId) return null;
+  const rows = await db.select().from(coursePrices).where(eq(coursePrices.courseId, student.courseId));
+  return (rows.find((p) => p.id === student.coursePriceId) ?? rows.find((p) => p.isCurrent))?.amount ?? null;
 }
 
 async function stripePriceId(ctx: Ctx, db: Db, price: typeof coursePrices.$inferSelect): Promise<string> {
@@ -159,12 +184,28 @@ export const priceRevisionInput = z.object({
 export async function revisePrice(ctx: Ctx, actor: Actor, courseId: string, raw: unknown) {
   assertAdmin(actor);
   const input = parse(priceRevisionInput, raw);
-  if (input.applyToExisting && !input.effectiveMonth) throw invalid('既存の生徒に適用する月を指定してください');
+  if (input.applyToExisting && !input.effectiveMonth) throw invalid('今の生徒に適用する月を選んでください');
   if (input.effectiveMonth && input.effectiveMonth <= monthOf(ctx.now())) throw invalid('適用する月は来月以降にしてください');
   return ctx.db.transaction(async (tx) => {
+    // 料金がまだ割り当てられていない今の生徒（現金で入会したばかりなど）は、先に今の料金に決めておく。
+    // そうしないと、次の請求のときに、知らせていない新しい料金になってしまう
+    const [before] = await tx
+      .select()
+      .from(coursePrices)
+      .where(and(eq(coursePrices.courseId, courseId), eq(coursePrices.isCurrent, true)))
+      .orderBy(desc(coursePrices.createdAt))
+      .limit(1);
+    if (before) {
+      await tx
+        .update(students)
+        .set({ coursePriceId: before.id })
+        .where(and(eq(students.courseId, courseId), isNull(students.coursePriceId), inArray(students.status, ['active', 'suspended'])));
+    }
     await tx.update(coursePrices).set({ isCurrent: false }).where(eq(coursePrices.courseId, courseId));
     const [price] = await tx.insert(coursePrices).values({ courseId, amount: input.amount, isCurrent: true }).returning();
     if (input.applyToExisting) {
+      // 今の生徒への改定の予定は、コースごとに1つだけ。月や金額を直して入れ直したとき、前の予定も効いてしまわないように
+      await tx.delete(priceChanges).where(and(eq(priceChanges.courseId, courseId), isNull(priceChanges.appliedAt)));
       await tx.insert(priceChanges).values({
         courseId,
         toPriceId: price!.id,
@@ -177,14 +218,30 @@ export async function revisePrice(ctx: Ctx, actor: Actor, courseId: string, raw:
   });
 }
 
+/** 今の生徒への改定の予定を取りやめる（PY-14）。これから入会する生徒の料金は、改定したまま変わらない */
+export async function cancelPriceChange(ctx: Ctx, actor: Actor, courseId: string): Promise<void> {
+  assertAdmin(actor);
+  await ctx.db.transaction(async (tx) => {
+    const gone = await tx
+      .delete(priceChanges)
+      .where(and(eq(priceChanges.courseId, courseId), isNull(priceChanges.appliedAt)))
+      .returning({ effectiveMonth: priceChanges.effectiveMonth });
+    if (gone.length === 0) throw conflict('改定の予定はありません。すでに新しい料金に切り替わったか、取りやめられています');
+    await audit(tx, actor, 'course.price.cancel', 'course', courseId, { effectiveMonth: gone[0]!.effectiveMonth });
+  });
+}
+
 /** 適用月の前日になった料金改定を、既存の生徒に反映する（定期処理） */
 export async function applyPriceChanges(ctx: Ctx): Promise<number> {
   const now = ctx.now();
-  const due = await ctx.db.select().from(priceChanges).where(sql`${priceChanges.appliedAt} is null`);
+  const due = await ctx.db.select().from(priceChanges).where(isNull(priceChanges.appliedAt)).orderBy(asc(priceChanges.effectiveMonth), asc(priceChanges.createdAt));
   let n = 0;
   for (const change of due) {
     if (now.getTime() < startOfMonth(change.effectiveMonth).getTime() - DAY_MS) continue;
     await ctx.db.transaction(async (tx) => {
+      // 読んだあとに、管理者が予定を取りやめているかもしれない
+      const claimed = await tx.update(priceChanges).set({ appliedAt: now }).where(and(eq(priceChanges.id, change.id), isNull(priceChanges.appliedAt))).returning({ id: priceChanges.id });
+      if (claimed.length === 0) return;
       const [price] = await tx.select().from(coursePrices).where(eq(coursePrices.id, change.toPriceId));
       const affected = await tx.select().from(students).where(eq(students.courseId, change.courseId));
       for (const s of affected) {
@@ -193,7 +250,6 @@ export async function applyPriceChanges(ctx: Ctx): Promise<number> {
           await ctx.payments.changeSubscriptionPrice(s.stripeSubscriptionId, await stripePriceId(ctx, tx, price!));
         }
       }
-      await tx.update(priceChanges).set({ appliedAt: now }).where(eq(priceChanges.id, change.id));
       await audit(tx, SYSTEM, 'course.price.apply', 'course', change.courseId, { students: affected.length });
       n++;
     });
@@ -266,9 +322,11 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     status: s.status,
     /** 入会画面で同意を取る契約の内容に使う値（3.8 の設定値）。未払いの扱いは未確定のため出さない（PY-10 の処理は変えない） */
     terms: {
+      changeDeadlineHours: settings.changeDeadlineHours,
       cancelDeadlineHours: settings.cancelDeadlineHours,
       cancelDeadline: cancelDeadlineLabel(settings),
-      carryover: settings.carryoverEnabled && settings.carryoverMax > 0,
+      /** 翌月へ繰り越せる回数（PY-07）。0 なら繰り越さない */
+      carryoverMax: settings.carryoverEnabled ? settings.carryoverMax : 0,
     },
     packages: packages.map((p) => ({
       id: p.id,
@@ -282,9 +340,9 @@ export async function enrollmentOptions(ctx: Ctx, actor: Actor, studentId: strin
     // 設定で止めている支払い方法は出さない（PY-04）
     methods: (
       [
-        { method: 'card', label: 'クレジットカード・Apple Pay・Google Pay（毎月1日に自動でお支払い）', recommended: true },
-        { method: 'konbini', label: 'コンビニ払い（毎月1日にお支払い用のリンクをお送りします）', recommended: false },
-        { method: 'paypay', label: 'PayPay（毎月1日にお支払い用のリンクをお送りします）', recommended: false },
+        { method: 'card', label: 'クレジットカード', note: '毎月1日に自動で引き落とします。Apple\u00a0PayとGoogle\u00a0Payも使えます。', recommended: true },
+        { method: 'konbini', label: 'コンビニ払い', note: '毎月1日に、お支払い用のリンクをメールでお送りします。', recommended: false },
+        { method: 'paypay', label: 'PayPay', note: '毎月1日に、お支払い用のリンクをメールでお送りします。', recommended: false },
       ] as const
     ).filter((m) => enabledBillingMethods(settings).includes(m.method)),
   };
@@ -303,13 +361,24 @@ export async function startEnrollment(
   const s = await studentForActor(ctx.db, actor, studentId);
   if (s.status !== 'enrolling') throw ruleViolation('入会手続きはすでに済んでいます');
   // 契約の内容（期間・自動課金・退会と休会・キャンセル）と利用規約への同意を、お支払いの前に取る
-  if (input.agreed !== true) throw invalid('契約の内容と利用規約への同意が必要です');
-  if (!enabledBillingMethods(await getSettings(ctx.db)).includes(input.method)) throw invalid('この支払い方法は、いまは使えません');
+  if (input.agreed !== true) throw invalid('契約の内容への同意が必要です');
+  if (!enabledBillingMethods(await getSettings(ctx.db)).includes(input.method)) throw invalid('この支払い方法は、今は使えません');
   if (!s.approved) throw ruleViolation('教室の承認後に入会手続きができます');
-  if (!s.courseId) throw ruleViolation('月額コースが設定されていません。教室にお問い合わせください');
+  if (!s.courseId) throw ruleViolation('月額コースが設定されていません。教室にご連絡ください');
   const [pkg] = await ctx.db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, input.packageId));
   if (!pkg || !pkg.active) throw notFound('入会セットが見つかりません');
   const amount = pkg.admissionFee + pkg.lessonsPrice;
+  // 前の決済画面で払い終えていたら、確認が届くまで新しい画面を作らない（二重のお支払いを防ぐ）。
+  // 同じ内容の画面が開いたままなら、それを使う
+  const earlier = await ctx.db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'enrollment'), eq(payments.status, 'pending'), isNotNull(payments.stripeCheckoutSessionId)));
+  for (const p of earlier) {
+    const st = await ctx.payments.checkoutStatus(p.stripeCheckoutSessionId!);
+    if (st.status === 'paid') throw conflict('お支払いを確認しています。確認できると、予約できるようになります。しばらくしてから画面を開き直してください');
+    if (st.status === 'open' && p.paymentUrl && p.enrollmentPackageId === pkg.id && p.method === input.method && p.amount === amount) return { url: p.paymentUrl };
+  }
   const customerId = await ensureCustomer(ctx, ctx.db, s);
   const [payment] = await ctx.db
     .insert(payments)
@@ -323,8 +392,8 @@ export async function startEnrollment(
     method: input.method,
     saveCard: input.method === 'card',
     // 支払い後は生徒のトップに戻り「お支払いを確認中」を出す（PW-06）
-    successUrl: `${ctx.urls.student}/?checkout=done`,
-    cancelUrl: `${ctx.urls.student}/enroll?checkout=cancel`,
+    successUrl: studentLink(ctx, s.id, 'checkout=done'),
+    cancelUrl: studentLink(ctx, s.id, 'checkout=cancel', '/enroll'),
   });
   await ctx.db
     .update(payments)
@@ -372,6 +441,9 @@ export async function recordCashEnrollment(ctx: Ctx, actor: Actor, studentId: st
 async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethodId: string | null): Promise<Notice[]> {
   const student = await loadStudent(db, payment.studentId);
   const notices: Notice[] = [];
+  /** 何の支払いか。きょうだいや、いくつかの請求がある家庭でも、どれのことか分かるように書く */
+  let what = 'お支払い';
+  let granted = '';
   const to = await recipientOfStudent(db, student);
   const already = await db
     .select({ id: creditLedger.id })
@@ -386,13 +458,15 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
       .from(payments)
       .where(and(eq(payments.studentId, student.id), eq(payments.kind, 'enrollment'), eq(payments.status, 'succeeded'), sql`${payments.id} <> ${payment.id}`));
     if (other) {
-      return doublePaymentNotices(db, payment, '【要確認】入会の支払いが二重にありました', `入会セットの支払い（Stripe の決済画面 ${payment.stripeCheckoutSessionId ?? ''}）`);
+      return doublePaymentNotices(db, payment, '【要確認】入会の支払いが二重にありました', `入会セットの支払い（Stripeの決済画面 ${payment.stripeCheckoutSessionId ?? ''}）`);
     }
     const [pkg] = payment.enrollmentPackageId
       ? await db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, payment.enrollmentPackageId))
       : [];
     const month = monthOf(ctx.now());
+    what = '入会のお支払い';
     if (pkg && pkg.lessonCount > 0) {
+      granted = `${monthLabel(month)}分の回数が${pkg.lessonCount}回付きました。レッスンを予約できます。`;
       await addLedger(db, {
         studentId: student.id,
         month,
@@ -413,8 +487,11 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
       await startSubscription(ctx, db, student, billingAnchor(addMonths(month, 1)), paymentMethodId);
     }
   } else if (payment.kind === 'monthly' && payment.month) {
-    const [course] = student.courseId ? await db.select().from(courses).where(eq(courses.id, student.courseId)) : [];
+    const courseId = payment.courseId ?? student.courseId;
+    const [course] = courseId ? await db.select().from(courses).where(eq(courses.id, courseId)) : [];
+    what = `${monthLabel(payment.month)}分の月謝`;
     if (course) {
+      granted = `${monthLabel(payment.month)}分の回数が${course.lessonsPerMonth}回付きました。`;
       await addLedger(db, {
         studentId: student.id,
         month: payment.month,
@@ -433,16 +510,18 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
     }
   } else if (payment.kind === 'one_off' && payment.chargeItemId) {
     await db.update(chargeItems).set({ paid: true, paymentId: payment.id }).where(eq(chargeItems.id, payment.chargeItemId));
+    const [charge] = await db.select({ title: charges.title }).from(charges).innerJoin(chargeItems, eq(chargeItems.chargeId, charges.id)).where(eq(chargeItems.id, payment.chargeItemId));
+    if (charge) what = `「${charge.title}」`;
   }
   // 領収は Stripe の自動送信メールで送る（MB-07）。こちらは回数が付いたことを知らせる
   notices.push({
     type: 'payment_succeeded',
     to,
     message: {
-      subject: '【お支払い確認】お支払いを確認しました',
+      subject: '【はなまる音楽教室】お支払いを確認しました',
       body:
-        `${student.name} 様\n\n${yen(payment.amount)}（税込）のお支払いを確認しました。` +
-        (payment.kind === 'one_off' ? '' : '\nレッスンの回数をお付けしました。予約画面からご予約ください。') +
+        `${student.name} 様\n\n${what} ${yen(payment.amount)}（税込）を確認しました。` +
+        (granted && `\n${granted}`) +
         SIGNATURE,
     },
   });
@@ -477,7 +556,7 @@ async function monthlyPaymentForInvoice(
   }
   const [created] = await db
     .insert(payments)
-    .values({ studentId: student.id, kind: 'monthly', method: 'card', month, amount: ev.amount, stripeInvoiceId: ev.invoiceId })
+    .values({ studentId: student.id, kind: 'monthly', method: 'card', month, courseId: student.courseId, amount: ev.amount, stripeInvoiceId: ev.invoiceId })
     .returning();
   return { payment: created!, student, sameInvoice: true };
 }
@@ -512,7 +591,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           if (p.method !== 'cash' && p.stripeCheckoutSessionId === ev.sessionId) return { status: 'processed' as const, notices: [] };
           return {
             status: 'processed' as const,
-            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月に、もう一度お支払いがありました', `決済画面での支払い（Stripe の決済画面 ${ev.sessionId}）`),
+            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月に、もう一度お支払いがありました', `決済画面での支払い（Stripeの決済画面 ${ev.sessionId}）`),
           };
         }
         // どの画面で払われたかを残す（あとで別の画面からも払われたら、二重の入金と分かるように）
@@ -537,7 +616,7 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           if (found.sameInvoice && p.method !== 'cash') return { status: 'processed' as const, notices: [] };
           return {
             status: 'processed' as const,
-            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月にカードの課金がありました', `カードの自動課金（Stripe の請求 ${ev.invoiceId}）`),
+            notices: await doublePaymentNotices(tx, p, '【要確認】入金済みの月にカードの引き落としがありました', `カードの引き落とし（Stripeの請求 ${ev.invoiceId}）`),
           };
         }
         await tx.update(payments).set({ status: 'succeeded', paidAt: ctx.now(), failureReason: null }).where(eq(payments.id, p.id));
@@ -594,13 +673,12 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           type: 'payment_failed',
           to: await recipientOfStudent(tx, student),
           message: {
-            subject: '【重要】月謝のお支払いができませんでした',
+            subject: '【はなまる音楽教室】月謝のお支払いができませんでした',
             body:
-              `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝（${yen(p.amount)}・税込）をカードでお支払いできませんでした。\n` +
-              `お手数ですが、次のリンクからカードの更新または再認証をお願いします。\n\n` +
-              (ev.hostedUrl ? `お支払い画面: ${ev.hostedUrl}\n` : '') +
-              `カードの変更: ${ctx.urls.student}/?billing=update\n\n` +
-              `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約は取り消しとなります。` +
+              `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝 ${yen(p.amount)}（税込）を、カードから引き落とせませんでした。\n` +
+              (ev.hostedUrl ? `次のどちらかをお願いします。\n\n今すぐ払う（本人確認が必要なときも、こちら）:\n${ev.hostedUrl}\n\n` : 'カードの変更をお願いします。\n\n') +
+              `カードを変更する（数日のうちに、もう一度引き落とします）:\n${studentLink(ctx, student.id, 'billing=update')}\n\n` +
+              `お支払いを確認できるまで、${monthLabel(p.month!)}分の回数は付きません。\n${formatJa(deadline, false)}までに確認できないときは、${monthLabel(p.month!)}のご予約を取り消します。` +
               SIGNATURE,
           },
         };
@@ -620,7 +698,7 @@ async function doublePaymentNotices(db: Db, p: Payment, subject: string, source:
     subject,
     body:
       `${student.name} さんの${what}は${p.kind === 'enrollment' ? 'すでに' : `${how}で`}入金済みですが、${source}もありました。\n` +
-      `二重のお支払いになっているため、Stripe の管理画面から返金してください。回数は二重には付けていません。` +
+      `二重のお支払いになっているため、Stripeの管理画面から返金してください。回数は二重には付けていません。` +
       SIGNATURE,
   };
   return (await adminRecipients(db)).map((to) => ({ type: 'payment_succeeded' as const, to, message }));
@@ -630,13 +708,30 @@ async function doublePaymentNotices(db: Db, p: Payment, subject: string, source:
 async function leftStudentChargedNotices(db: Db, student: Student, p: Payment, invoiceId: string): Promise<Notice[]> {
   const label = student.status === 'suspended' ? '休会' : '退会';
   const message: Message = {
-    subject: `【要確認】${label}中の生徒にカードの課金がありました`,
+    subject: `【要確認】${label}中の生徒にカードの引き落としがありました`,
     body:
-      `${student.name} さんは${label}中ですが、${monthLabel(p.month!)}分のカードの自動課金（Stripe の請求 ${invoiceId}、${yen(p.amount)}）がありました。\n` +
-      `返金が必要か確かめ、必要なら Stripe の管理画面から返金してください。` +
+      `${student.name} さんは${label}中ですが、${monthLabel(p.month!)}分のカードの引き落とし（Stripeの請求 ${invoiceId}、${yen(p.amount)}）がありました。\n` +
+      `返金が必要か確かめ、必要ならStripeの管理画面から返金してください。` +
       SIGNATURE,
   };
   return (await adminRecipients(db)).map((to) => ({ type: 'payment_succeeded' as const, to, message }));
+}
+
+/** その月の月謝が、入会のお支払いに含まれているか（入会した月は入会セットで払い済み） */
+async function coveredByEnrollment(db: Db, studentId: string, month: Month): Promise<boolean> {
+  const [row] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.studentId, studentId),
+        eq(payments.kind, 'enrollment'),
+        eq(payments.status, 'succeeded'),
+        gte(payments.paidAt, startOfMonth(month)),
+        lt(payments.paidAt, startOfMonth(addMonths(month, 1))),
+      ),
+    );
+  return !!row;
 }
 
 /** 現金の入金を記録する（PY-06）。日時・金額・方法「現金」・操作した人が残る */
@@ -650,6 +745,12 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
       .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'monthly'), eq(payments.month, input.month)))
       .for('update');
     if (existing?.status === 'succeeded') throw conflict('この月はすでに入金済みです');
+    // これから自動でカードから引き落とす月。現金でも受け取ると、二重のお支払いになる
+    if (!existing && !s.scheduledStatus && hasAutopay(s) && input.month > monthOf(ctx.now()) && (await coveredBySubscription(tx, s, input.month))) {
+      throw ruleViolation(`${monthLabel(input.month)}分は、カードから自動で引き落とします。現金で受け取るときは、先に支払い方法を現金に変えてください`);
+    }
+    // 入会した月の分は、入会のお支払いに含まれている。翌月分と取り違えて二重に回数を付けない
+    if (!existing && (await coveredByEnrollment(tx, s.id, input.month))) throw conflict(`${monthLabel(input.month)}分は、入会のお支払いに含まれています`);
     const amount = input.amount ?? existing?.amount ?? (await priceForStudent(tx, s)).amount;
     const values = {
       method: 'cash' as const,
@@ -661,7 +762,7 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
     };
     const [payment] = existing
       ? await tx.update(payments).set(values).where(eq(payments.id, existing.id)).returning()
-      : await tx.insert(payments).values({ ...values, studentId: s.id, kind: 'monthly', month: input.month }).returning();
+      : await tx.insert(payments).values({ ...values, studentId: s.id, kind: 'monthly', month: input.month, courseId: s.courseId }).returning();
     await audit(tx, actor, 'payment.cash', 'payment', payment!.id, { studentId: s.id, month: input.month, amount });
     const done = await completePayment(ctx, tx, payment!, null);
     return { notices: done, invoiceId: existing?.method === 'card' ? existing.stripeInvoiceId : null };
@@ -676,7 +777,7 @@ export async function recordCashPayment(ctx: Ctx, actor: Actor, input: { student
         subject: '【要確認】カードの請求を取り消せませんでした',
         body:
           `${s.name} さんの${monthLabel(input.month)}分を現金で入金済みにしましたが、カードの請求（${result.invoiceId}）を取り消せませんでした。\n` +
-          `Stripe の管理画面で請求を取り消してください（${e instanceof Error ? e.message : String(e)}）。` +
+          `Stripeの管理画面で請求を取り消してください（${e instanceof Error ? e.message : String(e)}）。` +
           SIGNATURE,
       };
       for (const to of await adminRecipients(ctx.db)) notices.push({ type: 'payment_failed', to, message });
@@ -726,22 +827,12 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
   let created = false;
   if (!payment) {
     // 入会した月の分は入会セットで払い済み
-    const [enrolledThisMonth] = await ctx.db
-      .select({ id: payments.id })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.studentId, s.id),
-          eq(payments.kind, 'enrollment'),
-          eq(payments.status, 'succeeded'),
-          gte(payments.paidAt, startOfMonth(month)),
-        ),
-      );
-    if (enrolledThisMonth) return { created: false, linkSent: false };
+    // 休会から戻った月は課金しない（ST-05）
+    if ((s.billingFrom && month < s.billingFrom) || (await coveredByEnrollment(ctx.db, s.id, month))) return { created: false, linkSent: false };
     const price = await priceForStudent(ctx.db, s);
     [payment] = await ctx.db
       .insert(payments)
-      .values({ studentId: s.id, kind: 'monthly', method: s.billingMethod, month, amount: price.amount, createdAt: ctx.now() })
+      .values({ studentId: s.id, kind: 'monthly', method: s.billingMethod, month, courseId: s.courseId, amount: price.amount, createdAt: ctx.now() })
       .onConflictDoNothing()
       .returning();
     if (!payment) return { created: false, linkSent: false };
@@ -760,8 +851,8 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
     description: `${monthLabel(month)}分 月謝`,
     method,
     saveCard: false,
-    successUrl: `${ctx.urls.student}/?checkout=done`,
-    cancelUrl: `${ctx.urls.student}/`,
+    successUrl: studentLink(ctx, s.id, 'checkout=done'),
+    cancelUrl: studentLink(ctx, s.id),
   });
   await ctx.db
     .update(payments)
@@ -769,11 +860,11 @@ async function prepareStudentMonth(ctx: Ctx, s: Student, month: Month): Promise<
     .where(eq(payments.id, payment.id));
   const label = method === 'konbini' ? 'コンビニ' : 'PayPay';
   await ctx.notifier.send('payment_link', await recipientOfStudent(ctx.db, s), {
-    subject: `【はなまる音楽教室】${monthLabel(month)}分 月謝のお支払いのお願い`,
+    subject: `【はなまる音楽教室】${monthLabel(month)}分の月謝のお支払いのお願い`,
     body:
       `${s.name} 様\n\n${monthLabel(month)}分の月謝（${yen(payment.amount)}・税込）のお支払いをお願いします。\n` +
       `次のリンクから${label}でお支払いください。お支払いを確認してから、今月のレッスンを予約できます。\n\n${session.url}\n\n` +
-      `リンクの期限（24時間）が切れた場合は、次のリンクからアプリを開くと、お支払いの画面を開き直せます。\n${ctx.urls.student}/?billing=pay` +
+      `リンクの期限（24時間）が切れた場合は、次のリンクからアプリを開くと、お支払いの画面を開き直せます。\n${studentLink(ctx, s.id, 'billing=pay')}` +
       SIGNATURE,
   });
   return { created, linkSent: true };
@@ -887,7 +978,26 @@ export async function reconcilePayments(ctx: Ctx): Promise<number> {
 export async function billingPortal(ctx: Ctx, actor: Actor, studentId: string): Promise<{ url: string }> {
   const s = await studentForActor(ctx.db, actor, studentId);
   if (!s.stripeCustomerId) throw ruleViolation('カードが登録されていません');
-  return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, `${ctx.urls.student}/`) };
+  return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, studentLink(ctx, s.id, 'card=changed')) };
+}
+
+/** 引き落としに失敗した今月分の月謝。Stripe の請求のお支払い画面から、すぐに払える（PY-11） */
+export async function failedInvoice(ctx: Ctx, s: Student): Promise<Payment | null> {
+  const [p] = await ctx.db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'monthly'), eq(payments.month, monthOf(ctx.now())), eq(payments.status, 'failed'), isNotNull(payments.stripeInvoiceId)));
+  return p ?? null;
+}
+
+/** 引き落としに失敗した請求の、お支払い画面を開く */
+export async function failedInvoiceUrl(ctx: Ctx, actor: Actor, studentId: string): Promise<{ url: string }> {
+  const s = await studentForActor(ctx.db, actor, studentId);
+  const p = await failedInvoice(ctx, s);
+  if (!p) throw ruleViolation('お支払いが必要な請求はありません。画面を読み込み直してください');
+  const url = await ctx.payments.invoiceUrl(p.stripeInvoiceId!);
+  if (!url) throw conflict('お支払い画面を開けませんでした。カードを変更するか、教室にご連絡ください');
+  return { url };
 }
 
 /**
@@ -952,7 +1062,7 @@ export async function applyBillingChange(ctx: Ctx, before: Student, after: Stude
     await stopBilling(ctx, s);
   } else if (before.billingMethod !== 'card' && needsCard(s)) {
     // カードがまだ登録されていないかもしれないので、登録をお願いする。登録が済んだら翌月1日から自動課金を始める
-    await requestCardRegistration(ctx, s);
+    await requestCardRegistration(ctx, s, true);
   }
 }
 
@@ -1033,8 +1143,8 @@ async function monthlyCheckout(ctx: Ctx, s: Student, p: Payment, method: OnlineM
     description: `${monthLabel(p.month!)}分 月謝`,
     method,
     saveCard,
-    successUrl: `${ctx.urls.student}/?checkout=done`,
-    cancelUrl: `${ctx.urls.student}/`,
+    successUrl: studentLink(ctx, s.id, 'checkout=done'),
+    cancelUrl: studentLink(ctx, s.id),
     ...(p.stripeCheckoutSessionId ? { replaces: p.stripeCheckoutSessionId } : {}),
   });
   await ctx.db
@@ -1058,8 +1168,8 @@ export async function startCardRegistration(ctx: Ctx, actor: Actor, studentId: s
   const session = await ctx.payments.createCardSetup({
     customerId: await ensureCustomer(ctx, ctx.db, s),
     studentId: s.id,
-    successUrl: `${ctx.urls.student}/?card=done`,
-    cancelUrl: `${ctx.urls.student}/`,
+    successUrl: studentLink(ctx, s.id, 'card=done'),
+    cancelUrl: studentLink(ctx, s.id),
   });
   await ctx.db.update(students).set({ cardSetupSessionId: session.id }).where(eq(students.id, s.id));
   return { url: session.url };
@@ -1073,14 +1183,22 @@ export async function startMonthlyPayment(ctx: Ctx, actor: Actor, studentId: str
   return monthlyCheckout(ctx, s, p, p.method as 'konbini' | 'paypay', false);
 }
 
-/** カードの登録をお願いするメール。生徒の画面のリンクから登録できる */
-export async function requestCardRegistration(ctx: Ctx, s: Student): Promise<void> {
+/** カードの登録をお願いするメール。生徒の画面のリンクから登録できる。switched は、お支払い方法をカードに変えた直後 */
+export async function requestCardRegistration(ctx: Ctx, s: Student, switched = false): Promise<void> {
+  // 今月分が未払いなら、登録の画面で一緒に払う（startCardRegistration）。いつ・いくら引き落とすかを、先に書く
+  const due = await unpaidCardMonth(ctx, s);
+  const month = monthOf(ctx.now());
+  // 過ぎると予約を取り消す日（PY-10）。画面の案内と同じことを、メールにも書く
+  const { graceDays } = await getSettings(ctx.db);
+  const dueBy = new Date(startOfMonth(month).getTime() + graceDays * DAY_MS - 1);
   await ctx.notifier.send('card_registration', await recipientOfStudent(ctx.db, s), {
     subject: '【はなまる音楽教室】カードのご登録のお願い',
     body:
-      `${s.name} 様\n\n月謝のお支払いがカードの自動払いになりました。\n` +
-      `次のリンクからカードをご登録ください。ご登録後、翌月1日から毎月自動でお支払いいただきます。\n\n` +
-      `${ctx.urls.student}/?billing=register` +
+      `${s.name} 様\n\n${switched ? '月謝のお支払い方法をカードに変更しました。' : '月謝をカードでお支払いいただくため、カードのご登録をお願いします。'}\n次のリンクからカードをご登録ください。\n\n` +
+      (due ? `${monthLabel(month)}分（${yen(due.amount)}・税込）は、ご登録と一緒にお支払いいただきます。\n` : '') +
+      (due && dueBy > ctx.now() ? `${formatJa(dueBy, false)}までにお支払いを確認できないと、${monthLabel(month)}のご予約は取り消しになり、新しいご予約もできなくなります。\n` : '') +
+      `${monthLabel(addMonths(month, 1))}分からは、毎月1日にカードで引き落とします。\n\n` +
+      `${studentLink(ctx, s.id, 'billing=register')}` +
       SIGNATURE,
   });
 }
@@ -1098,6 +1216,22 @@ export async function resendCardRequest(ctx: Ctx, actor: Actor, studentId: strin
 // 入金状況（PY-09、PY-15、DB-03）
 // ---------------------------------------------------------------------------
 
+/** その月の「月謝のお支払いができませんでした」のメール。新しい順。ご家族で宛先が同じことがあるので、宛名でも見分ける */
+async function failureMails(db: Db, month: Month) {
+  const rows = await db
+    .select({ recipient: notifications.recipient, body: notifications.body, status: notifications.status, sentAt: notifications.sentAt, createdAt: notifications.createdAt })
+    .from(notifications)
+    .where(and(eq(notifications.type, 'payment_failed'), gte(notifications.createdAt, startOfMonth(month))))
+    .orderBy(desc(notifications.createdAt));
+  // 古いメールは本文を片付けてある（OP-07）。その月に送ったものなら、その月の分とみなす
+  const purged = (r: (typeof rows)[number]) => r.body === PURGED_BODY && monthOf(r.createdAt) === month;
+  const ofMonth = rows.filter((r) => purged(r) || r.body.includes(`${monthLabel(month)}分の月謝`));
+  return (to: string, name: string) => {
+    const hit = ofMonth.find((r) => r.recipient === to && (purged(r) || r.body.startsWith(`${name} 様`)));
+    return hit ? { status: hit.status, sentAt: hit.sentAt } : null;
+  };
+}
+
 /** 月ごと・生徒ごとの入金状況。unpaidOnly で未払い・決済失敗だけに絞る（PY-09） */
 export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts: { unpaidOnly?: boolean } = {}) {
   assertAdmin(actor);
@@ -1109,6 +1243,9 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
       paymentId: payments.id,
       studentId: students.id,
       studentName: students.name,
+      phone: students.phone,
+      studentEmail: students.email,
+      accountEmail: accounts.email,
       method: payments.method,
       amount: payments.amount,
       status: payments.status,
@@ -1116,12 +1253,19 @@ export async function paymentsOfMonth(ctx: Ctx, actor: Actor, month: Month, opts
     })
     .from(payments)
     .innerJoin(students, eq(students.id, payments.studentId))
+    .innerJoin(accounts, eq(accounts.id, students.accountId))
     .where(and(...conds))
     .orderBy(asc(students.name));
+  const mailTo = await failureMails(ctx.db, month);
   const deadline = startOfMonth(month).getTime() + settings.graceDays * DAY_MS;
   const now = ctx.now().getTime();
-  return rows.map((r) => ({
+  // 対応が要るものを上に出す
+  const order = { failed: 0, pending: 1, succeeded: 2, cancelled: 3 };
+  rows.sort((a, b) => order[a.status] - order[b.status] || a.studentName.localeCompare(b.studentName, 'ja'));
+  return rows.map(({ studentEmail, accountEmail, ...r }) => ({
     ...r,
+    /** カードで払えなかったことを知らせるメールの、送信の記録。なければ null（電話で伝える） */
+    failureMail: r.status === 'failed' ? mailTo(studentEmail ?? accountEmail, r.studentName) : null,
     // 猶予期間の残り日数（DB-03）。過ぎていれば 0
     graceDaysLeft: r.status === 'succeeded' ? null : Math.max(0, Math.ceil((deadline - now) / DAY_MS)),
   }));
@@ -1156,6 +1300,8 @@ export async function paymentsCsv(ctx: Ctx, actor: Actor, from: Date, to: Date):
 // ---------------------------------------------------------------------------
 
 export const chargeInput = z.object({
+  /** 画面が作る請求の番号。通信が切れて送り直しても、同じ請求が二重にできないようにする（OP-02） */
+  id: z.string().uuid().optional(),
   title: z.string().trim().min(1, '請求の名前を入力してください').max(100),
   amount: z.number().int().min(1),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -1168,8 +1314,10 @@ export async function createCharge(ctx: Ctx, actor: Actor, raw: unknown) {
   return ctx.db.transaction(async (tx) => {
     const [charge] = await tx
       .insert(charges)
-      .values({ title: input.title, amount: input.amount, dueDate: input.dueDate ?? null, createdBy: actor.kind === 'account' ? actor.accountId : null })
+      .values({ ...(input.id ? { id: input.id } : {}), title: input.title, amount: input.amount, dueDate: input.dueDate ?? null, createdBy: actor.kind === 'account' ? actor.accountId : null })
+      .onConflictDoNothing()
       .returning();
+    if (!charge) return (await tx.select().from(charges).where(eq(charges.id, input.id!)))[0]!;
     await tx.insert(chargeItems).values([...new Set(input.studentIds)].map((studentId) => ({ chargeId: charge!.id, studentId, amount: input.amount })));
     await audit(tx, actor, 'charge.create', 'charge', charge!.id, input);
     return charge!;
@@ -1187,6 +1335,8 @@ export async function chargeDetail(ctx: Ctx, actor: Actor, chargeId: string) {
     .innerJoin(students, eq(students.id, chargeItems.studentId))
     .where(eq(chargeItems.chargeId, chargeId))
     .orderBy(asc(students.name));
+  // 生徒の一覧と同じ並びにする
+  items.sort((a, b) => a.studentName.localeCompare(b.studentName, 'ja'));
   return { ...charge, items, paidCount: items.filter((i) => i.paid).length };
 }
 

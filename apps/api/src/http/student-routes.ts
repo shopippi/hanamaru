@@ -8,10 +8,11 @@ import {
   reservationsOfStudent,
   slotsForStudent,
 } from '../domain/booking.js';
-import { billingPortal, enrollmentOptions, startCardRegistration, startEnrollment, startMonthlyPayment } from '../domain/billing.js';
+import { billingPortal, enrollmentOptions, failedInvoiceUrl, startCardRegistration, startEnrollment, startMonthlyPayment } from '../domain/billing.js';
 import { listLessonTypes } from '../domain/catalog.js';
 import { DomainError } from '../domain/errors.js';
 import { myStudents, studentHome } from '../domain/home.js';
+import { getSettings } from '../domain/settings.js';
 import { register, registrationOptions } from '../domain/registration.js';
 import { photoForStudent, teacherProfilesForStudent } from '../domain/teacher-profiles.js';
 import { createReview, deleteReview, myReviewsPage, updateReview } from '../domain/reviews.js';
@@ -33,12 +34,18 @@ export function studentRoutes(deps: AppDeps) {
 
   app.route('/auth', authRoutes(deps, 'student'));
 
+  // 教室の連絡先（設定）。ログイン前の画面にも出すので、ログインなしで返す
+  app.get('/contact', async (c) => {
+    const { contactPhone, contactEmail } = await getSettings(ctx.db);
+    return c.json({ phone: contactPhone, email: contactEmail });
+  });
+
   // 自己登録（ST-02、ST-03）。OFF のときは登録画面を出さない
   app.get('/registration', async (c) => c.json(await registrationOptions(ctx)));
   app.post('/registration', async (c) => {
     const raw = (await rawBody(c)) as Record<string, unknown> | null;
     if (!(await deps.captcha.verify(raw?.captchaToken as string | undefined, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '確認に失敗しました。もう一度お試しください');
+      throw new DomainError('validation', '送信できませんでした。画面を読み込み直して、もう一度お試しください');
     }
     await register(ctx, raw);
     return c.json({ ok: true }, 201);
@@ -48,7 +55,7 @@ export function studentRoutes(deps: AppDeps) {
   const captchaOk = async (c: Context<Env>, raw: unknown) => {
     const token = (raw as { captchaToken?: string } | null)?.captchaToken;
     if (!(await deps.captcha.verify(token, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '確認に失敗しました。もう一度お試しください');
+      throw new DomainError('validation', '送信できませんでした。画面を読み込み直して、もう一度お試しください');
     }
   };
   app.post('/trial/requests', async (c) => {
@@ -61,7 +68,7 @@ export function studentRoutes(deps: AppDeps) {
     const raw = (await rawBody(c)) as { slot?: unknown } | null;
     await captchaOk(c, raw);
     const slot = slotInput.safeParse(raw?.slot);
-    if (!slot.success) throw new DomainError('validation', '枠を選んでください');
+    if (!slot.success) throw new DomainError('validation', '日時を選んでください');
     return c.json(await bookPublicTrial(ctx, raw, slot.data), 201);
   });
 
@@ -82,10 +89,10 @@ export function studentRoutes(deps: AppDeps) {
     photoResponse(c, await photoForStudent(ctx, c.get('actor'), c.req.param('sid'), c.req.param('tid'))),
   );
   app.get('/students/:sid/slots', async (c) => {
-    const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam }));
-    const slots = await slotsForStudent(ctx, c.get('actor'), c.req.param('sid'), q.teacherId, q.from, q.to);
+    const q = query(c, z.object({ teacherId: z.string().uuid(), from: dateParam, to: dateParam, change: z.string().uuid().optional() }));
+    const slots = await slotsForStudent(ctx, c.get('actor'), c.req.param('sid'), q.teacherId, q.from, q.to, q.change);
     // 生徒には空いている枠だけを出す。他の生徒の予約の有無は見せない
-    return c.json(slots.map((s) => ({ teacherId: s.teacherId, lessonTypeId: s.lessonTypeId, startsAt: s.startsAt, endsAt: s.endsAt })));
+    return c.json(slots.map((s) => ({ teacherId: s.teacherId, lessonTypeId: s.lessonTypeId, startsAt: s.startsAt, endsAt: s.endsAt, changeDeadline: s.changeDeadline, cancelDeadline: s.cancelDeadline })));
   });
   app.get('/students/:sid/reservations', async (c) =>
     c.json(await reservationsOfStudent(ctx, c.get('actor'), c.req.param('sid'))),
@@ -120,6 +127,7 @@ export function studentRoutes(deps: AppDeps) {
     return c.json({ ok: true });
   });
   app.post('/students/:sid/card-registration', async (c) => c.json(await startCardRegistration(ctx, c.get('actor'), c.req.param('sid'))));
+  app.post('/students/:sid/failed-invoice', async (c) => c.json(await failedInvoiceUrl(ctx, c.get('actor'), c.req.param('sid'))));
   app.post('/students/:sid/billing-portal', async (c) => c.json(await billingPortal(ctx, c.get('actor'), c.req.param('sid'))));
 
   app.post('/reservations/:id/change', async (c) => {

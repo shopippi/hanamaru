@@ -33,12 +33,10 @@
    - Zero Trust → Access → Applications で `manage.hanamarumusic.com` を登録する
    - ポリシーは「Emails が松田さん・作成者のアドレス」の Allow だけにする（50人まで無料）
    - Stripe の通知は `student.hanamarumusic.com/api/stripe/webhook` で受けるため、Access の影響を受けない
-4. **WAF のレート制限（NF-03）**: Security → WAF → Rate limiting rules に次の2つを足す
-   - 対象のパス（ポータルごとに `/api/student`・`/api/staff`・`/api/manage` の下にある）: `/api/*/auth/login`、`/api/*/auth/password-reset`、`/api/manage/auth/mfa/verify`、`/api/student/registration`、`/api/student/trial/`、`/api/student/students/*/enrollment`
-     - 式の例: `http.request.method eq "POST" and (http.request.uri.path contains "/auth/" or starts_with(http.request.uri.path, "/api/student/registration") or starts_with(http.request.uri.path, "/api/student/trial/") or ends_with(http.request.uri.path, "/enrollment"))`
-     - 同じ IP から 10秒に5回を超えたら 10分ブロックする
-   - 対象のパス: `/api/`
-     - 同じ IP から 10秒に60回を超えたら 1分ブロックする
+4. **WAF のレート制限（NF-03）**: Security → WAF → Rate limiting rules に次の1つを足す。無料プランで作れるのは1つだけで、数える時間とブロックする時間は10秒まで、条件はパスで書く（2027年1月1日に公式の説明で確認）
+   - 式: `(http.request.uri.path contains "/auth/") or (http.request.uri.path contains "/registration") or (http.request.uri.path contains "/trial/") or (http.request.uri.path contains "/enrollment")`
+   - 同じ IP から 10秒に20回を超えたら 10秒ブロックする（画面を開くだけの通信も数えるので、少なくしすぎない）
+   - パスワードの総当たりは、この制限とは別に、アプリが失敗の回数を数えてログインを止める（設定の「ログインを止めるまでの失敗回数」）
 5. **Turnstile（NF-06）**
    - サイトを作り、サイトキーを `TURNSTILE_SITE_KEY` に、シークレットを `TURNSTILE_SECRET` に入れる
    - 本番では未設定だと API が起動しない
@@ -124,7 +122,7 @@
 **生徒を追加するとき**
 
 - 1人ずつ: 管理画面の「生徒」で登録する。月額コースと担当講師もその場で選べる。生徒に招待メールが届く
-- まとめて: 同じ画面の CSV で登録する。6列（ログインメール、保護者名、生徒名、電話番号、生徒のメール、住所）のあとに「月額コース」「担当講師」の列を足せる（なくてもよい）。担当講師は「、」で区切る
+- まとめて: 同じ画面の CSV で登録する。6列（ログインメール、保護者名、生徒名、電話番号、生徒のメール、住所）のあとに「月額コース」「担当講師」の列を足せる（なくてもよい）。担当講師は「、」で区切る。見本のファイルは、同じ画面の「見本をダウンロードする」から取れる
 - 生徒が自分で: 自己登録を ON にすると、生徒の画面から申し込める（管理者の承認、または招待コード）
 - 兄弟: 同じメールで登録すると、1つのログインで切り替えられる（ST-04）
 - 登録のあと、生徒の詳細で担当講師を付け、生徒が入会の画面で「申し込む」と支払いが始まる
@@ -151,7 +149,7 @@ DATABASE_URL=postgres://... pnpm --filter @hanamaru/api exec tsx scripts/import-
 
 - **外形監視**: 無料の外形監視サービス（UptimeRobot など）で `https://student.hanamarumusic.com/api/health` を5分おきに確かめ、止まったら作成者にメールで知らせる。`/api/health` はデータベースにも問い合わせ、つながらなければ 503 を返すので、「サーバーは動いているが DB が止まっている」も検知できる（OP-08）。同じ確認をコンテナの健康診断（HEALTHCHECK）にも使い、`web` は API が健康になってから始まる
 - **システムの状態（OP-05〜OP-08）**: 管理画面の「教室 → システムの状態」で、版、データベースの更新、定期処理、Stripe の通知、届けられなかった通知、バックアップを確かめられる。定期処理や Stripe の通知の処理が失敗したら、管理者にメールが届く（失敗が続いても24時間に1通、直ったら「復旧しました」）。松田さんから連絡があったら、まずこの画面を見てもらう
-- **届けられなかった通知（OP-06）**: 自動で3回（5分後・30分後・2時間後）送り直す。それでも届かなければ「システムの状態」に残るので、メール送信サービスの状態を確かめてから「再送」する。招待・パスワード再設定のメールはリンクを記録していないため送り直せない。生徒の画面から招待をやり直す
+- **届けられなかった通知（OP-06）**: 自動で3回（5分後・30分後・2時間後）送り直す。それでも届かなければ「システムの状態」に残るので、メール送信サービスの状態を確かめてから「送り直す」を押す。招待・パスワード再設定のメールはリンクを記録していないため送り直せない。招待は、管理画面の生徒の詳細（基本情報の「ログインメール」）の「招待を送り直す」で送り直す。メールの打ち間違いも、同じ所の「変える」で直す
 - **エラー番号（OP-09）**: 想定外のエラーの画面には「エラー番号: 1a2b3c4d」が出る。`docker compose -f infra/compose.yml --env-file infra/.env logs api | grep 1a2b3c4d` で、そのときの記録を探せる
 - **版の表示**: `deploy.sh` が `APP_VERSION`（タグとコミット）と `APP_BUILT_AT` を API に渡す。「システムの状態」で、いま動いている版を確かめられる
 - **ログ（OP-10）**: すべてのコンテナのログは 10MB × 5ファイルまでで、古いものから消える。ディスクがログで埋まらない

@@ -22,7 +22,7 @@ export type Session = typeof sessions.$inferSelect;
 
 /** メールとパスワードのどちらが違うかを特定させない共通のメッセージ（AU-02） */
 export const LOGIN_FAILED = 'メールアドレスまたはパスワードが正しくありません';
-const LOCKED = 'ログインに続けて失敗したため、一時的にログインできません。しばらくしてからお試しください';
+const locked = async (db: Db) => unauthorized(`間違いが続いたため、ログインを一時的に止めています。${(await getSettings(db)).lockMinutes}分ほどたってからお試しください`);
 
 const unauthorized = (message: string) => new DomainError('unauthorized', message);
 
@@ -70,13 +70,13 @@ export async function login(ctx: Ctx, portal: Role, email: string, password: str
   const passwordOk = await verifyPassword(password, account.passwordHash);
   // ロック中は、パスワードが正しいときだけ「一時的にログインできません」と出す。
   // 間違ったパスワードには通常の失敗と同じ文言を返し、アカウントがあるかどうかを知らせない（AU-02、AU-05）
-  if (account.lockedUntil && account.lockedUntil > now) throw unauthorized(passwordOk ? LOCKED : LOGIN_FAILED);
+  if (account.lockedUntil && account.lockedUntil > now) throw passwordOk ? await locked(ctx.db) : unauthorized(LOGIN_FAILED);
   if (!passwordOk) {
     await countFailure(ctx, account.id, 'password');
     throw unauthorized(LOGIN_FAILED);
   }
   if (account.role === 'student' && (await allStudentsWithdrawn(ctx.db, account.id))) {
-    throw unauthorized('退会済みのためログインできません。教室にお問い合わせください');
+    throw unauthorized('退会済みのためログインできません。教室にご連絡ください');
   }
   await ctx.db.update(accounts).set({ failedLoginCount: 0, lockedUntil: null }).where(eq(accounts.id, account.id));
 
@@ -159,12 +159,12 @@ export async function verifyMfa(ctx: Ctx, auth: Authenticated, code: string): Pr
   const now = ctx.now();
   const [account] = await ctx.db.select().from(accounts).where(eq(accounts.id, auth.account.id));
   if (!account?.totpSecret) throw invalid('先に認証アプリを登録してください');
-  if (account.lockedUntil && account.lockedUntil > now) throw unauthorized(LOCKED);
+  if (account.lockedUntil && account.lockedUntil > now) throw await locked(ctx.db);
   const step = totpStep(account.totpSecret, code, now);
   if (step === null || (account.totpLastStep !== null && step <= account.totpLastStep)) {
     if (await countFailure(ctx, account.id, 'totp')) {
       await ctx.db.delete(sessions).where(and(eq(sessions.accountId, account.id), eq(sessions.mfaPending, true)));
-      throw unauthorized(LOCKED);
+      throw await locked(ctx.db);
     }
     throw unauthorized('確認コードが正しくありません');
   }
@@ -200,7 +200,7 @@ export async function issueInvite(ctx: Ctx, account: Account): Promise<string> {
       subject: '【はなまる音楽教室】ご登録のご案内',
       body:
         `${account.displayName} 様\n\n` +
-        `はなまる音楽教室の予約システムにご招待しました。\n次のリンクからパスワードを設定すると、ログインできます。\n\n${url}\n\n` +
+        `はなまる音楽教室の予約システムへのご登録をお願いします。\n次のリンクからパスワードを設定すると、ログインできます。\n\n${url}\n\n` +
         `このリンクの有効期限は${settings.inviteTokenDays}日間です。\n\n--\nはなまる音楽教室`,
     },
   );
@@ -233,6 +233,16 @@ export async function requestPasswordReset(ctx: Ctx, portal: Role, email: string
         `このリンクの有効期限は${settings.resetTokenMinutes}分です。お心当たりがない場合は、このメールを破棄してください。\n\n--\nはなまる音楽教室`,
     },
   );
+}
+
+/** 招待・再設定のリンクがまだ使えるか。期限が切れていたら、入力の前に案内する（AU-03） */
+export async function passwordTokenAccount(ctx: Ctx, token: string): Promise<Account | null> {
+  const [row] = await ctx.db
+    .select({ account: accounts })
+    .from(authTokens)
+    .innerJoin(accounts, eq(accounts.id, authTokens.accountId))
+    .where(and(eq(authTokens.tokenHash, sha256(token)), isNull(authTokens.usedAt), gt(authTokens.expiresAt, ctx.now())));
+  return row?.account ?? null;
 }
 
 /**

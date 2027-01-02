@@ -1,0 +1,189 @@
+/* --- 予約の時間割 ----------------------------------------------------------- */
+
+/* 横が曜日。空いている時刻をそのまま押す。狭い画面や大きい文字では横に送る */
+.timetable-wrap {
+  position: relative; /* 読み上げ用の文字が枠の外へ出て、画面を広げないようにする */
+  overflow-x: auto;
+}
+/* 横に続きがある側の端を、うすくする */
+.timetable-wrap.more-right {
+  mask-image: linear-gradient(to left, transparent, #000 14px);
+}
+.timetable-wrap.more-left {
+  mask-image: linear-gradient(to right, transparent, #000 14px);
+}
+.timetable-wrap.more-left.more-right {
+  mask-image: linear-gradient(to right, transparent, #000 14px calc(100% - 14px), transparent);
+}
+.pay-overdue {
+  margin-bottom: var(--s2);
+}
+.timetable {
+  width: 100%;
+  min-width: 288px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+  font-variant-numeric: tabular-nums;
+}
+.timetable th,
+.timetable td {
+  padding: 0;
+  text-align: center;
+  line-height: 1.25;
+}
+.timetable thead th {
+  width: 14.28%;
+  min-width: 2.2em;
+  padding: 6px 2px 10px;
+  border-bottom: 1px solid var(--rule);
+  font-size: clamp(12px, var(--t-xs), 24px);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.timetable thead th strong {
+  display: block;
+  font-size: clamp(18px, 1.125rem, 36px);
+  color: var(--ink);
+}
+.timetable thead th.off strong {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+/* 今日は、ほかの画面と同じ濃紺の面で示す */
+.timetable thead th.today {
+  color: var(--accent);
+  font-weight: 700;
+}
+.timetable thead th.today strong {
+  width: fit-content;
+  min-width: 1.7em;
+  margin: 0 auto;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--paper);
+}
+.timetable thead th.past,
+.timetable thead th.past strong {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* 空きのない日。列の先頭に短く書き、読み落としでないことを示す */
+.timetable .no-slot {
+  display: inline-block;
+  font-size: max(12px, 0.75rem);
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: normal;
+  color: var(--text-muted);
+}
+.timetable tbody td {
+  height: 52px;
+  padding: 3px 1px;
+}
+.timetable tbody tr:first-child > td {
+  padding-top: 8px;
+}
+.timetable tbody tr.gap > td {
+  padding-top: 14px;
+}
+.slot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 2.6em;
+  min-height: 46px;
+  padding: 0 0.12em;
+  border: 1px solid var(--field);
+  border-radius: var(--radius);
+  background: var(--cell);
+  font: inherit;
+  font-size: max(13px, 0.875rem);
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms var(--ease);
+}
+.slot[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--paper);
+}
+/* 週の表で押した時刻 */
+.slot.asked {
+  border: 2px solid var(--accent);
+}
+.slot:disabled,
+.slot[aria-disabled='true'] {
+  border-color: transparent;
+  background: none;
+  font-weight: 400;
+  color: var(--text-muted);
+  cursor: default;
+}
+@media (hover: hover) {
+  .slot:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent);
+    color: var(--paper);
+  }
+}
+/* 自分の予約が入っている時刻 */
+.slot.mine {
+  border-color: var(--accent);
+  background: var(--paper);
+  font-size: max(12px, 0.75rem);
+  line-height: 1.3;
+  color: var(--accent);
+}
+/* 隣の時刻とつながって見えないように、入るだけ間を空ける（枠は 44px より狭くしない） */
+@container place (min-width: 21.25rem) {
+  .timetable tbody td {
+    padding-inline: 2px;
+  }
+}
+@container place (min-width: 22.25rem) {
+  .timetable tbody td {
+    padding-inline: 3px;
+  }
+}
+@media (min-width: 760px) {
+  .timetable tbody td {
+    padding: 3px 5px;
+  }
+}
+
+/* 小さいスマホや、文字を大きくしたときは、時間割を画面の端まで広げて、枠を 44px より狭くしない（UI-04） */
+@container place (max-width: 20rem) {
+  .timetable-wrap {
+    margin-inline: calc(-1 * var(--s4));
+  }
+}
+/* 文字をとても大きくしたときは横に送る。隣の時刻とつながって見えないように、間を空ける */
+@container place (max-width: 14rem) {
+  .slot {
+    padding-inline: 0.3em;
+  }
+  .timetable tbody td {
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 350px) {
+  .timetable tbody td {
+    padding-inline: 0.5px;
+  }
+}
+
+/* 幅があるときは、ふつうの文字の大きさで読めるようにする */
+@container place (min-width: 44rem) {
+  .timetable .no-slot {
+    font-size: max(13px, 0.8125rem);
+  }
+  .timetable :is(.slot, .slot.mine) {
+    font-size: max(15px, 0.9375rem);
+  }
+}
+
+.slot-notes {
+  margin-top: var(--s3);
+}

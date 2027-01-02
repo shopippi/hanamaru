@@ -14,6 +14,10 @@ export class ApiError extends Error {
 /** 通信できなかったとき（PW-04） */
 export const OFFLINE_MESSAGE = 'オフラインです。電波のある場所で開き直してください';
 
+/** 送ったまま返事が届かないときに待つ長さ。これを過ぎたら、済んだかどうかを一覧で確かめてもらう */
+const SEND_TIMEOUT_MS = 20_000;
+const UNKNOWN_RESULT = '通信が途切れて、完了したか確認できませんでした。画面を開き直して、今の状態を確かめてください';
+
 export interface Api {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
@@ -28,17 +32,22 @@ export interface Api {
 export function createApi(base: string, opts: { onLoginRequired?: (code: string) => void } = {}): Api {
   const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     let res: Response;
+    let text: string;
     try {
       res = await fetch(`${base}${path}`, {
         method,
         credentials: 'same-origin',
         headers: body === undefined ? {} : { 'content-type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal: method === 'GET' ? undefined : AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
-    } catch {
-      throw new ApiError(0, navigator.onLine === false ? OFFLINE_MESSAGE : '通信できませんでした。時間をおいてもう一度お試しください', 'network');
+      text = await res.text();
+    } catch (e) {
+      if (navigator.onLine === false) throw new ApiError(0, OFFLINE_MESSAGE, 'network');
+      // 送ったあとで切れたときは、届いたかどうか分からない。もう一度押すようには勧めない
+      if (method !== 'GET') throw new ApiError(0, UNKNOWN_RESULT, e instanceof DOMException && e.name === 'TimeoutError' ? 'timeout' : 'network');
+      throw new ApiError(0, '通信できませんでした。時間をおいてもう一度お試しください', 'network');
     }
-    const text = await res.text();
     let data: unknown = null;
     try {
       data = text ? JSON.parse(text) : null;
@@ -50,7 +59,7 @@ export function createApi(base: string, opts: { onLoginRequired?: (code: string)
       if (res.status === 401 && (err.code === 'login_required' || err.code === 'mfa_required')) {
         opts.onLoginRequired?.(err.code);
       }
-      throw new ApiError(res.status, err.error ?? 'エラーが発生しました', err.code, err.details);
+      throw new ApiError(res.status, err.error ?? 'うまくいきませんでした。時間をおいて、もう一度お試しください', err.code, err.details);
     }
     return data as T;
   };

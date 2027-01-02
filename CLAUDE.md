@@ -42,8 +42,8 @@
   - `test/` 受入テスト（PGlite のメモリ上の PostgreSQL で動く）
 - `apps/student/` 生徒の画面（ホーム画面アプリ、PWA）。`public/sw.js` が Service Worker
 - `apps/staff/` 講師の画面、`apps/manage/` 管理者の画面
-- `packages/ui/` 3つの画面で共通の部品・スタイル・API 呼び出し（UI-06）。UI-00〜19 の決まりはここで守る
-- `e2e/` 画面の通しテスト（Playwright）
+- `packages/ui/` 3つの画面で共通の部品・スタイル・API 呼び出し（UI-06）。UI-00〜19 の決まりはここで守る。`src/styles.css` は `src/styles/*.css` を順に読むだけ。置いた場所の幅で組み替えるときは、画面の幅の `@media` ではなく `@container place` を rem で書く（文字を大きくしたときにも効く）
+- `e2e/` 画面の通しテスト（Playwright）。`tests/stress.spec.ts` は、文字の拡大・アプリ内ブラウザ・極端なデータですべての画面を測る（MB-09）。画面を足したら一覧に足す。条件は `docs/quality-matrix.md`
 - `apps/top/` 公開トップページ（Cloudflare Pages）
 - `infra/` 本番・検証環境（Docker Compose、Caddy、Cloudflare Tunnel、バックアップ、`deploy.sh`・`restore.sh`）。手順は `docs/operations.md`
 - `docs/` 要件定義書、検証報告、設計の決定（ADR）
@@ -61,3 +61,9 @@ pnpm e2e                                    # 画面の通しテスト
 
 開発用サーバーのログイン: 生徒 parent@example.test（山田 はな太郎）・maruko@example.test（田中 まる子、入会手続き中） / 講師 teacher@example.test / 管理 admin@example.test（パスワードは password、管理者の確認コードは http://localhost:3000/dev/totp）。
 画面は 生徒 http://localhost:5173 ・講師 :5174 ・管理 :5175。
+画面の点検には、1か月通っている教室の見本データを使う（2027年1月20日の正午に合わせて読み込む）:
+
+```sh
+curl -X POST localhost:3000/dev/reset -H 'content-type: application/json' -d '{"at":"2027-01-20T12:00:00+09:00"}'
+curl -X POST localhost:3000/dev/demo
+```

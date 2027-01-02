@@ -87,7 +87,13 @@ export class FakeGateway implements PaymentGateway {
   async voidInvoice(invoiceId: string) {
     this.voided.push(invoiceId);
   }
-  async billingPortalUrl(customerId: string) {
+  async invoiceUrl(invoiceId: string) {
+    return this.voided.includes(invoiceId) ? null : `https://invoice.stripe.test/${invoiceId}`;
+  }
+  /** カード管理画面から戻る先 */
+  portalReturns: string[] = [];
+  async billingPortalUrl(customerId: string, returnUrl = '') {
+    this.portalReturns.push(returnUrl);
     return `https://billing.stripe.test/${customerId}`;
   }
   async checkoutStatus(sessionId: string) {

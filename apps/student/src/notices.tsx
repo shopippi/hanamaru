@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, IconPlus, Notice, Warning } from '@hanamaru/ui';
+import { Button, Warning } from '@hanamaru/ui';
 
 // アプリ内ブラウザの案内（MB-05）と、ホーム画面への追加の案内（PW-03、MB-06）
 
@@ -8,11 +8,25 @@ export function isInAppBrowser(ua = navigator.userAgent): boolean {
   return /Instagram|FBAN|FBAV|FB_IAB|Line\/|MicroMessenger|BytedanceWebview|musical_ly|Twitter/i.test(ua);
 }
 
+/** LINE は、この印を付けたアドレスを開くと、端末の標準のブラウザに切り替わる */
+const externalUrl = () => {
+  const u = new URL(location.href);
+  u.searchParams.set('openExternalBrowser', '1');
+  return u.toString();
+};
+
 export function InAppBrowserNotice() {
   if (!isInAppBrowser()) return null;
   return (
     <Warning title="SafariまたはChromeで開いてください">
-      アプリの中のブラウザでは、お支払い（Apple Pay・PayPay など）がうまくいかないことがあります。右上のメニューから「ブラウザで開く」を選んでください。
+      {/Line\//i.test(navigator.userAgent) ? (
+        <p>
+          このままでは、お支払いがうまくいかないことがあります。
+          <a href={externalUrl()}>ブラウザで開く</a>
+        </p>
+      ) : (
+        <p>このままでは、お支払いがうまくいかないことがあります。画面の端のメニュー（︙や…）から「ブラウザで開く」を選んでください。</p>
+      )}
     </Warning>
   );
 }
@@ -24,14 +38,16 @@ function isStandalone(): boolean {
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
-const DISMISS_KEY = 'hanamaru.addToHome.dismissed';
+const DISMISS_KEY = 'hanamaru.addToHome.dismissedAt';
+/** 「今は追加しない」を押したあと、もう一度案内するまでの日数 */
+const ASK_AGAIN_DAYS = 30;
 
 /** 追加済み（ホーム画面から開いている）なら出さない */
 export function AddToHomeGuide() {
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [dismissed, setDismissed] = useState(() => {
     try {
-      return localStorage.getItem(DISMISS_KEY) === '1';
+      return Date.now() - Number(localStorage.getItem(DISMISS_KEY) ?? 0) < ASK_AGAIN_DAYS * 86_400_000;
     } catch {
       return false;
     }
@@ -54,35 +70,34 @@ export function AddToHomeGuide() {
   const dismiss = () => {
     setDismissed(true);
     try {
-      localStorage.setItem(DISMISS_KEY, '1');
+      localStorage.setItem(DISMISS_KEY, String(Date.now()));
     } catch {
       // 保存できなくても動く
     }
   };
   return (
-    <Notice icon={<IconPlus />}>
-      <div className="stack">
-        <p>
-          <strong>ホーム画面に追加すると、アプリのようにすぐ開けます。</strong>
-        </p>
-        {isIos() ? (
-          <ol style={{ margin: 0, paddingLeft: '1.2em' }}>
-            <li>Safari の下にある共有ボタン（四角から矢印が出たマーク）を押す</li>
+    <section className="stack-sm add-to-home">
+      <h2 className="card-title">ホーム画面に追加すると、アプリのようにすぐ開けます。</h2>
+      {isIos() ? (
+        <details>
+          <summary>追加のしかた</summary>
+          <ol className="checklist">
+            <li>共有ボタン（四角から矢印が出たマーク）を押す</li>
             <li>「ホーム画面に追加」を選ぶ</li>
             <li>右上の「追加」を押す</li>
           </ol>
-        ) : prompt ? (
-          <Button variant="secondary" onClick={() => void prompt.prompt().then(() => setPrompt(null))}>
-            ホーム画面に追加
-          </Button>
-        ) : (
-          <p>Chrome の右上のメニュー（︙）から「ホーム画面に追加」を選んでください。</p>
-        )}
-        {isIos() && <p className="small muted">iPhone では、ホーム画面から初めて開いたときにもう一度ログインが必要です。</p>}
-        <Button variant="ghost" onClick={dismiss}>
-          今は追加しない
+          <p className="small muted">ホーム画面から初めて開いたときは、もう一度ログインしてください。</p>
+        </details>
+      ) : prompt ? (
+        <Button variant="secondary" onClick={() => void prompt.prompt().then(() => setPrompt(null))}>
+          ホーム画面に追加する
         </Button>
-      </div>
-    </Notice>
+      ) : (
+        <p className="small">ブラウザの右上のメニュー（︙）から「ホーム画面に追加」を選んでください。</p>
+      )}
+      <Button variant="quiet" className="btn-flush" onClick={dismiss}>
+        今は追加しない
+      </Button>
+    </section>
   );
 }

@@ -111,11 +111,11 @@ describe('AU-05 ログインの失敗回数の制限', () => {
     // ロック中でも、パスワードが間違っていればロックのことは知らせない
     const wrong = await b.login(account.email, 'wrong-password');
     expect(wrong.status).toBe(401);
-    expect(wrong.data.error).not.toContain('一時的にログインできません');
+    expect(wrong.data.error).not.toContain('ログインを一時的に止めています');
     // 正しいパスワードのときだけ、ロック中であることを知らせる
     const locked = await b.login(account.email);
     expect(locked.status).toBe(401);
-    expect(locked.data.error).toContain('一時的にログインできません');
+    expect(locked.data.error).toContain('ログインを一時的に止めています');
     f.clock.now = new Date(f.clock.now.getTime() + 16 * 60_000);
     expect((await b.login(account.email)).status).toBe(200);
   });

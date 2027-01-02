@@ -49,6 +49,16 @@ describe('OP-03 / OP-04 回数の手動調整と履歴', () => {
     expect(logs.map((l) => l.action)).toEqual(['credits.adjust']);
   });
 
+  test('OP-02 / OP-04 通信が切れて同じ調整を送り直しても、1回だけ足す', async () => {
+    const f = await setup();
+    const { student } = await f.mkStudent('太郎', { credits: 4 });
+    const input = { id: crypto.randomUUID(), studentId: student.id, month: '2026-10' as const, delta: 1, note: '振替' };
+    expect(await adjustCredits(f.ctx, f.admin, input)).toBe(5);
+    expect(await adjustCredits(f.ctx, f.admin, input)).toBe(5);
+    expect(await ledgerOf(f.db, student.id)).toHaveLength(2);
+    expect((await f.db.select().from(auditLogs)).map((l) => l.action)).toEqual(['credits.adjust']);
+  });
+
   test('理由のない調整は受け付けない', async () => {
     const f = await setup();
     const { student } = await f.mkStudent('太郎', { credits: 4 });

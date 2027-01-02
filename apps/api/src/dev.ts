@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as schema from './db/schema.js';
 import pg from 'pg';
 import { connect, MIGRATIONS_DIR, type Db } from './db/client.js';
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { StaticCaptcha } from './http/captcha.js';
 import { createApp } from './http/index.js';
 import { hashPassword, totpCode } from './lib/crypto.js';
+import { addDemoData } from './dev-demo.js';
 import { addDays, dateOf, monthOf, weekdayOf } from './lib/time.js';
 
 // 開発・画面確認用のサーバー。本番では使わない。
@@ -68,6 +69,9 @@ class DevGateway implements PaymentGateway {
     return null;
   }
   async voidInvoice() {}
+  async invoiceUrl(invoiceId: string) {
+    return `${API_ORIGIN}/dev/portal?invoice=${invoiceId}`;
+  }
   async billingPortalUrl(_customerId: string, returnUrl: string) {
     return `${API_ORIGIN}/dev/portal?return=${encodeURIComponent(returnUrl)}`;
   }
@@ -110,6 +114,12 @@ async function seed(db: Db, ctx: Ctx) {
   const [trial] = await db.insert(schema.lessonTypes).values({ name: '体験レッスン 30分', kind: 'private', durationMinutes: 30, capacity: 1 }).returning();
   const [room1] = await db.insert(schema.rooms).values({ name: 'レッスン室1' }).returning();
 
+  // 教室の連絡先（見本）
+  await db.insert(schema.settings).values([
+    { key: 'contactPhone', value: '000-0000-0000' },
+    { key: 'contactEmail', value: 'contact@example.test' },
+  ]);
+
   const mkTeacher = async (slug: string, name: string, email: string) => {
     const a = await mkAccount('teacher', email, name);
     return (await db.insert(schema.teachers).values({ accountId: a.id, name, profileSlug: slug }).returning())[0]!;
@@ -140,11 +150,10 @@ async function seed(db: Db, ctx: Ctx) {
     { n: 5, amount: 25000 },
   ];
   const courseOf = new Map<number, Awaited<ReturnType<typeof createCourse>>>();
-  for (const p of plans) courseOf.set(p.n, await createCourse(ctx, admin, { name: `1h×月${p.n}回コース`, lessonsPerMonth: p.n, amount: p.amount }));
-  // 入会のときは最初の月の月謝だけを払う（4回を最初に出す）
-  for (const [i, n] of [4, 3, 2, 1, 5].entries()) {
-    const p = plans.find((x) => x.n === n)!;
-    await savePackage(ctx, admin, null, { name: `1h×月${n}回（最初の月）`, admissionFee: 0, lessonCount: n, lessonsPrice: p.amount, sortOrder: i + 1 });
+  for (const p of plans) courseOf.set(p.n, await createCourse(ctx, admin, { name: `60分×月${p.n}回コース`, lessonsPerMonth: p.n, amount: p.amount }));
+  // 入会のときは最初の月の月謝だけを払う
+  for (const [i, { n, amount }] of plans.entries()) {
+    await savePackage(ctx, admin, null, { name: `60分×月${n}回（最初の月）`, admissionFee: 0, lessonCount: n, lessonsPrice: amount, sortOrder: i + 1 });
   }
   const course = courseOf.get(4)!;
 
@@ -256,6 +265,22 @@ dev.post('/mail-failure', async (c) => {
   const { failing } = (await c.req.json()) as { failing: boolean };
   mailFailing = !!failing;
   return c.json({ failing: mailFailing });
+});
+// データを起動した直後の状態に戻す。{ "at": "2027-01-20T12:00:00+09:00" } を付けると、時計を合わせてから入れ直す
+dev.post('/reset', async (c) => {
+  const { at } = (await c.req.json().catch(() => ({}))) as { at?: string | null };
+  clockOffsetMs = at ? new Date(at).getTime() - Date.now() : 0;
+  mailFailing = false;
+  mails.length = 0;
+  const tables = (await db.execute(sql`select tablename from pg_tables where schemaname = 'public'`)) as unknown as { rows: { tablename: string }[] };
+  await db.execute(sql.raw(`truncate ${tables.rows.map((t) => `"${t.tablename}"`).join(', ')} restart identity cascade`));
+  await seed(db, ctx);
+  return c.json({ ok: true });
+});
+// 画面の点検用に、1か月通っている教室の見本データを足す（e2e/tests/stress.spec.ts と手元の確認で使う）
+dev.post('/demo', async (c) => {
+  await addDemoData(ctx);
+  return c.json({ ok: true });
 });
 dev.post('/jobs', async (c) => c.json(await runJobs(ctx)));
 // 時計を進める（月末・月初の処理の確認用）。{ "at": "2026-11-01T00:10:00+09:00" }。null で元に戻す

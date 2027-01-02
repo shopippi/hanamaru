@@ -1,0 +1,317 @@
+/* --- 案内・警告（UI-02: 色に頼らず、枠・警告アイコン・太字で） ---------------------- */
+
+.notice {
+  display: flex;
+  gap: 10px;
+  padding: var(--s3) 14px;
+  border-radius: var(--radius);
+  background: var(--wash);
+}
+.notice-icon {
+  flex: none;
+  display: flex;
+  padding-top: 3px;
+}
+.notice-body {
+  flex: 1;
+  min-width: 0;
+}
+.warning {
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  font-weight: 700;
+}
+.warning .notice-body > * + * {
+  margin-top: var(--s1);
+}
+.warning .notice-body > :not(:first-child) {
+  font-weight: 400;
+}
+.warning .notice-body :not(.pay-again) > .btn {
+  margin-top: 12px;
+}
+.todo-list {
+  margin: var(--s1) 0 0;
+  padding-left: 1.2em;
+}
+
+/* 電波の知らせの入れ物。何もないあいだは、場所も余白もとらない */
+.stack-lg > .offline:empty + * {
+  margin-top: 0;
+}
+.crashed {
+  max-width: 720px;
+}
+main.crashed,
+body > #root > .crashed {
+  margin: 0 auto;
+  padding: var(--s6) var(--s4);
+}
+
+/* --- スケルトン（UI-07〜09） ---------------------------------------------------- */
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--disabled);
+  color: transparent;
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  /* 背景よりわずかに明るい光が、左から右へゆっくり流れる */
+  background: linear-gradient(90deg, transparent, var(--shimmer), transparent);
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+.skeleton-line {
+  height: 0.9em;
+  margin: 0.45em 0;
+}
+.skeleton-block {
+  height: 112px;
+}
+
+/* --- トースト（UI-14） ---------------------------------------------------------- */
+
+.toasts > div {
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+  max-width: 440px;
+}
+.toasts {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar-h, 58px) + 16px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--s4);
+  pointer-events: none;
+}
+@media (min-width: 900px) {
+  .toasts {
+    bottom: var(--s6);
+  }
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--s3) 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+  line-height: 1.6;
+  pointer-events: auto;
+  animation: toast-in 220ms var(--ease);
+}
+.toast svg {
+  margin-top: 3px;
+}
+.toast-error {
+  background: var(--paper);
+  color: var(--ink);
+}
+.toast > span {
+  flex: 1;
+  min-width: 0;
+}
+.toast .link-btn {
+  flex: none;
+  justify-content: center;
+  margin: -9px -6px -9px 0;
+  font-weight: 400;
+}
+/* 黒い地の上の「元に戻す」は白くする（UI-04） */
+.toast:not(.toast-error) .link-btn {
+  color: var(--paper);
+}
+.toast:not(.toast-error) :focus-visible {
+  outline-color: var(--paper);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* --- 確認画面（UI-15）。スマホでは下から出る ----------------------------------------- */
+
+/* dialog.dialog[open]: .stack などの「並びの余白」に負けないようにする（負けると、窓が上にずれる） */
+dialog.dialog[open] {
+  margin: auto;
+}
+.dialog {
+  border: 0;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  width: min(30rem, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  /* --vvh: キーボードを除いた、見えている高さ（hooks の usePageEffects が入れる） */
+  max-height: calc(var(--vvh, 100dvh) - 32px);
+  background: var(--paper);
+  color: var(--text);
+  /* 中身が長いとき・文字が大きいとき・画面が低いときは、中身だけを送り、ボタンは見えたままにする */
+  overflow: hidden;
+}
+.dialog[open] {
+  display: flex;
+}
+.dialog::backdrop {
+  background: rgb(22 28 40 / 45%);
+}
+.dialog-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dialog-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s5) var(--s5) 0;
+}
+/* 下に続きがあるとき。ボタンの上に線を出し、最後の行をうすくする */
+.dialog-body.more > .dialog-scroll {
+  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+.dialog-body.more > .dialog-actions {
+  border-top: 1px solid var(--rule);
+}
+.dialog-scroll > h2 {
+  margin-bottom: var(--s3);
+}
+/* 確認の窓の注意書きと、下の一覧の線がくっつかないようにする */
+.stack > * + .summary,
+.stack > * + .rows {
+  margin-top: var(--s4);
+}
+/* 左に「戻る」、右に実行。見た目・Tab・読み上げの順が同じになる。入りきらないときは上下に並ぶ */
+.dialog-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: var(--s4) var(--s5) var(--s4);
+}
+.dialog-actions .btn {
+  /* 幅は同じ。文字が入らないほうだけ広げ、それでも入らなければ上下に並べる */
+  flex: 1 1 9em;
+  min-width: fit-content;
+  min-height: 48px;
+}
+.dialog-failure {
+  flex: none;
+  padding: 0 var(--s5);
+}
+.dialog-failure p {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s4);
+  padding: 10px var(--s3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+.dialog-failure svg {
+  margin-top: 3px;
+}
+@media (max-width: 599px) {
+  .dialog {
+    width: 100%;
+    max-width: 100%;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: sheet-in 240ms var(--ease);
+  }
+  .dialog-scroll {
+    padding: var(--s4) var(--s4) 0;
+  }
+  .dialog-actions {
+    padding: var(--s4);
+  }
+  .dialog-failure {
+    padding: 0 var(--s4);
+  }
+}
+@media (max-width: 599px) {
+  dialog.dialog[open] {
+    margin: auto 0 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+  }
+}
+@media (min-width: 600px) {
+  .dialog-actions {
+    justify-content: flex-end;
+  }
+  .dialog-actions .btn {
+    flex: 0 1 auto;
+    min-width: 10em;
+  }
+}
+@media (max-height: 420px) {
+  .dialog-actions {
+    padding-block: var(--s2);
+  }
+}
+
+/* --- 0件のとき（UI-12）: 1行と、次の操作 ------------------------------------------------ */
+
+.empty {
+  padding: var(--s4) 0;
+}
+.empty-text {
+  font-size: var(--t-sm);
+  color: var(--text-muted);
+}
+.empty .btn {
+  margin-top: var(--s3);
+}
+
+/* --- 開閉 -------------------------------------------------------------------------- */
+
+details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--tap);
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent);
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details > summary::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 120ms var(--ease);
+}
+details[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
