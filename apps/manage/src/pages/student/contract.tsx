@@ -10,7 +10,7 @@ import {
   TextField,
   dateKey,
   fmtDate,
-  fmtDateKey,
+  fmtDateKey, fmtTime,
   fmtMonthShort,
   fmtYen,
   monthKey,
@@ -25,6 +25,9 @@ import { STUDENT_EMAIL_HINT } from '../../parts.js';
 import { type Detail, balance } from './detail.js';
 
 // 基本情報・状態・ログインメール（ST-01、4.1）
+
+/** 休会・退会で取り消される、翌月以降の予約の日時 */
+const laterOf = (d: Detail) => d.upcoming.filter((at) => monthKey(at) > monthKey(new Date())).map((at) => `${fmtDate(at)}${fmtTime(at)}`);
 
 /** 状態を変えると何が起きるか。お金・予約・メールのことを、確かめてから進めてもらう（UI-15） */
 function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[] {
@@ -43,7 +46,7 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
       target === 'withdrawn' ? `${next}に退会となり、月謝も止まります。この生徒はログインできなくなります。記録は管理画面に残ります。` : `${next}から休会になり、月謝も止まります。`,
       `${fmtMonthShort(thisMonth)}中のレッスンは、これまでどおり予約できます。${left > 0 ? `残りの${left}回は、${fmtMonthShort(shiftMonthKey(thisMonth, 1))}には使えません。` : ''}`,
       '支払い済みの月謝は返金しません。',
-      ...(d.laterReservations > 0 ? [`${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。`] : []),
+      ...(d.laterReservations > 0 ? [`${next}以降の予約${d.laterReservations}件（${laterOf(d).join('、')}）を今すぐ取り消し、生徒にメールでお知らせします。`] : []),
     ];
   }
   if (target === 'active' && d.status === 'suspended') return ['今日から予約できる状態に戻ります。', `月謝は${next}から再開します。今月分の回数は付かないので、必要なら「回数を調整する」で足してください。`];
@@ -62,6 +65,8 @@ function StatusControl({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   const undo = open === 'undo';
   const fromNextMonth = target === 'withdrawn' || target === 'suspended';
   const label = target ? STUDENT_STATUS_LABEL[target]!.replace(/中$/, '') : '';
+  /** 予約が消える（UI-15） */
+  const losing = !undo && fromNextMonth && d.laterReservations > 0;
   const planned = d.scheduledStatus ? STUDENT_STATUS_LABEL[d.scheduledStatus]!.replace(/中$/, '') : '';
   const change = useAction(async (status: StudentStatus) => {
     try {
@@ -83,7 +88,8 @@ function StatusControl({ d, onChanged }: { d: Detail; onChanged: () => void }) {
       <ConfirmDialog
         open={open !== null}
         title={undo ? `${d.name}さんの${planned}の予定を取りやめますか` : `${d.name}さんの状態を変更する`}
-        confirmLabel={undo ? '予定を取りやめる' : target ? `${label}にする` : '状態を変更する'}
+        destructive={losing}
+        confirmLabel={undo ? '予定を取りやめる' : target ? (losing ? `${d.laterReservations}件を取り消して${label}にする` : `${label}にする`) : '状態を変更する'}
         confirmDisabled={!undo && !target}
         pending={change.pending}
         onCancel={() => setOpen(null)}

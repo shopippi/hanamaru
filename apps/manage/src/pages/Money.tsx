@@ -697,7 +697,7 @@ export function Pricing() {
         {unplan?.plannedChange && (
           <div className="stack-sm">
             <p>
-              今の生徒の月謝は、{fmtMonthShort(unplan.plannedChange.effectiveMonth)}分からも今の金額のままです（予定は{fmtYen(unplan.plannedChange.amount)}でした）。
+              今の生徒の月謝は変わりません。{fmtMonthShort(unplan.plannedChange.effectiveMonth)}分から{fmtYen(unplan.plannedChange.amount)}にする予定を取りやめます。
             </p>
             {unplan.amount !== null && <p>これから入会する生徒の月額は、{fmtYen(unplan.amount)}のままです。直すときは「料金を改定する」を使ってください。</p>}
           </div>
@@ -775,6 +775,7 @@ export function Pricing() {
                   : `前に入れた、今の生徒への「${fmtMonthShort(revise.planned.effectiveMonth)}分から${fmtYen(revise.planned.amount)}」の予定は、そのまま残ります。`}
               </p>
             )}
+            <p>入会セットの金額は変わりません。必要なら、このあと「入会セット」で直してください。</p>
             {revise.applyToExisting && <p>生徒へのお知らせは送りません。別にお伝えください。</p>}
           </div>
         )}

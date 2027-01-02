@@ -182,9 +182,7 @@ summary,
 }
 /* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
 .auth-description,
-.auth-description > p,
-.prose dd,
-.prose dd p {
+.auth-description > p {
   word-break: normal;
   text-wrap: wrap;
 }

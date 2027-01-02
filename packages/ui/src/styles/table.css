@@ -196,7 +196,7 @@ table.table {
     transform: translateY(-50%) rotate(45deg);
   }
   .table.rows-sm .row-link td[data-m='title'] a {
-    color: var(--ink);
+    color: var(--accent);
     text-decoration: none;
   }
   .table.rows-sm .row-link td[data-m='title'] a::after {

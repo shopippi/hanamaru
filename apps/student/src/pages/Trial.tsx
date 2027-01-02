@@ -188,7 +188,7 @@ export function Trial() {
         <fieldset className="form-group stack">
           <legend>連絡先</legend>
           <TextField label="レッスンを受ける方のお名前" required autoComplete="off" value={form.name} error={errors.name} onChange={set('name')} />
-          <TextField label="保護者のお名前" optional hint="お子さまが受けるときは、ご記入ください" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
+          <TextField label="保護者のお名前（お子さまが受けるとき）" autoComplete="name" value={form.guardianName} error={errors.guardianName} onChange={set('guardianName')} />
           <TextField label="メールアドレス" required hint="体験の日時を、このアドレスにお知らせします" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} error={errors.email} onChange={set('email')} />
           <TextField label="電話番号" optional hint="メールが届かないときに、お電話します" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} error={errors.phone} onChange={set('phone')} />
         </fieldset>
@@ -235,7 +235,7 @@ export function Trial() {
             {(
               [
                 ['レッスンを受ける方', form.name],
-                ['保護者', form.guardianName],
+                ['保護者', form.guardianName.trim() || '未記入（ご本人のお申し込み）'],
                 ['メール', <MailText>{form.email}</MailText>],
                 ['電話番号', form.phone],
                 ['習いたい楽器', form.instrument],

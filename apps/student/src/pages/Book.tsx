@@ -333,7 +333,7 @@ export function Book() {
                   <>
                     {(h.payment === 'unpaid' || h.payment === 'failed') && (
                       <Link className="btn btn-secondary" to="/">
-                        お支払いを確かめる
+                        お支払いを確認する
                       </Link>
                     )}
                     <Contact />

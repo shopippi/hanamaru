@@ -119,6 +119,8 @@ export function Closures() {
   const affected = useLoad(() => (confirm && form.date ? api.get<ReservationRow[]>(`/reservations?from=${form.date}&to=${last}`).then((rows) => ({ date: span, rows })) : Promise.resolve({ date: '', rows: [] as ReservationRow[] })), [confirm, span]);
   // 日付を変えた直後に、前の日の一覧を見せない
   const loaded = affected.data?.date === span ? affected.data.rows : null;
+  /** すでに始まったレッスン。取り消さないことを、確かめる窓に書く */
+  const begun = (loaded ?? []).filter((r) => new Date(r.startsAt) <= new Date()).filter((r) => form.allDay || (fmtTime(r.startsAt) < form.endTime && fmtTime(r.endsAt) > form.startTime));
   const hit = (loaded ?? []).filter((r) => new Date(r.startsAt) > new Date()).filter((r) => form.allDay || (fmtTime(r.startsAt) < form.endTime && fmtTime(r.endsAt) > form.startTime));
   // 取り消した予約の一覧。メールのほかに電話もできるよう、閉じるまで残す
   const [done, setDone] = useState<{ date: string; rows: ReservationRow[] } | null>(null);
@@ -154,7 +156,7 @@ export function Closures() {
   });
   return (
     <div>
-      <PageHeader title="休講" description="対面もオンラインも、その時間の予約をすべて取り消し、回数を戻します。" />
+      <PageHeader title="休講" description="休講にすると、その時間の予約を対面・オンラインともすべて取り消し、回数を戻します。" />
       <div className="stack-lg">
         {done && (
           <CancelledPanel affected={done.rows.map((r) => ({ reservationId: r.id, startsAt: r.startsAt }))} lead={`${done.date}の休講を、`} onClose={() => setDone(null)} />
@@ -243,6 +245,7 @@ export function Closures() {
         </Panel>
       </div>
       <ConfirmDialog open={confirm} destructive={hit.length > 0} title={`${span}を休講にしますか`} confirmLabel={hit.length ? `${hit.length}件を取り消して休講にする` : '休講にする'} confirmDisabled={!loaded} pending={create.pending} onCancel={() => setConfirm(false)} onConfirm={() => void create.run()}>
+        {begun.length > 0 && <p>すでに始まったレッスン（{begun.map((r) => `${many ? fmtDate(r.startsAt) : ''}${fmtTime(r.startsAt)} ${whoOf(r)}`).join('、')}）は取り消しません。</p>}
         <Loadable state={affected.state} reload={affected.reload} skeleton={<Skeleton lines={3} />}>
           {() =>
             !loaded ? (

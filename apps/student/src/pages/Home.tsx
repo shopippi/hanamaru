@@ -119,6 +119,9 @@ function CreditPanel({ h }: { h: HomeData }) {
   const next = fmtMonthShort(h.nextMonth.month);
   const nextOpen = h.nextMonth.remaining > 0 && !h.nextMonth.opensOn;
   const usedUp = h.remaining === 0 && h.lessons.length > 0;
+  // 回数がない理由は API が決める。お支払いの前なら「使い切った」とは言わない（PY-05）
+  const owed = h.payment === 'failed' || h.payment === 'unpaid' || h.payment === 'confirming';
+  const reason = h.months.find((m) => m.month === h.month)?.blocker;
   return (
     <section className="credit" aria-labelledby="credit-title">
       <div className="credit-head">
@@ -149,7 +152,7 @@ function CreditPanel({ h }: { h: HomeData }) {
         </p>
       )}
       {/* 今月分がなくても、来月分が予約できるなら、そこへ進める。まだなら、いつ・何をすれば予約できるかを書く */}
-      {!h.blocker && usedUp && <p className="credit-text">{fmtMonthShort(h.month)}分は使い切りました。{!nextOpen && nextText(h)}</p>}
+      {!h.blocker && usedUp && <p className="credit-text">{owed ? `${fmtMonthShort(h.month)}分の回数は、お支払いの確認後に付きます。` : `${reason ?? `${fmtMonthShort(h.month)}分は使い切りました`}。${nextOpen ? '' : nextText(h)}`}</p>}
       {!h.blocker && !usedUp && h.creditBlocker && <p className="credit-text">{h.creditBlocker}</p>}
       {h.blocker || h.creditBlocker ? (
         !usedUp && (
@@ -158,7 +161,7 @@ function CreditPanel({ h }: { h: HomeData }) {
           </Button>
         )
       ) : (
-        <Link className="btn btn-primary btn-block" to="/book">
+        <Link className={`btn ${h.payment === 'failed' && h.remaining === 0 ? 'btn-secondary' : 'btn-primary'} btn-block`} to="/book">
           {h.remaining === 0 && nextOpen ? `${next}分を予約する` : '予約する'}
         </Link>
       )}
@@ -189,7 +192,7 @@ function Overdue({ h }: { h: HomeData }) {
         {h.overdue.map((o) => (
           <Amount key={o.month} month={o.month} amount={o.amount} />
         ))}
-        <p>確認できるまで、新しい予約はできません。お支払いの方法は、教室にご連絡ください。</p>
+        <p>確認できるまで、新しい予約はできません。お支払いの方法は、教室にお問い合わせください。</p>
         <Contact />
       </div>
     </Warning>
@@ -200,7 +203,7 @@ function Overdue({ h }: { h: HomeData }) {
 const DueBy = ({ h }: { h: HomeData }) =>
   h.paymentDueBy && (
     <p>
-      <strong className="unit">{fmtDateKey(h.paymentDueBy)}まで</strong>に確認できないと、{fmtMonthShort(h.month)}の予約を取り消します。
+      <span className="unit"><strong>{fmtDateKey(h.paymentDueBy)}まで</strong>に</span>確認できないと、{fmtMonthShort(h.month)}の予約を取り消します。
     </p>
   );
 
@@ -211,15 +214,20 @@ function FailedRequest({ h, pay, change, changed }: { h: HomeData; /** すぐに
     <Warning title={`${month}分のお支払いができませんでした`}>
       <div className="stack-sm">
         {h.paymentAmount !== null && <Amount month={h.month} amount={h.paymentAmount} />}
-        {changed && <p>カードを変更した方は、このままお待ちください。数日のうちに、もう一度引き落とします。</p>}
+        {changed ? (
+          <p>カードを変更した方は、数日のうちにもう一度引き落とします。{pay && `お急ぎの方は「${month}分を今すぐ払う」からお支払いください。`}</p>
+        ) : pay ? (
+          <p>すぐにお支払いになる方は「今すぐ払う」、カードの期限切れや番号の変更のときは「カードを変更する」を押してください。</p>
+        ) : null}
+        <DueBy h={h} />
         <div className="pay-again">
           {!changed && pay}
           {change}
           {changed && pay}
         </div>
-        {!changed && <p>カードの変更だけのときは、数日のうちに、もう一度引き落とします。</p>}
+        <p className="small muted">お支払い専用の画面（決済会社 Stripe）が開きます。</p>
+        {!changed && <p>カードを変更すると、数日のうちにもう一度引き落とします。</p>}
         <p>お支払いを確認できるまで、{month}分の回数は付きません。{h.blocker && '新しい予約もできません。'}</p>
-        <DueBy h={h} />
         <Contact />
       </div>
     </Warning>
@@ -236,8 +244,8 @@ function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
         {h.paymentMethod === 'cash'
             ? '教室で、現金でお支払いください。'
             : !action
-              ? 'お支払いの方法は、教室にご連絡ください。'
-              : 'お支払いをする専用の画面（Stripe社）が開きます。'}
+              ? 'お支払いの方法は、教室にお問い合わせください。'
+              : 'お支払い専用の画面（決済会社 Stripe）が開きます。'}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
@@ -294,6 +302,16 @@ export function Home() {
   const portal = useOpen('billing-portal', 'カードの画面');
   // カードの登録（PY-03）。今月分が未払いなら、その支払いと一緒に登録する
   const register = useOpen('card-registration', 'カードの登録画面');
+
+  // 入会のお支払いを確かめ直す。結果が同じでも、確かめたことが分かるようにする
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState('');
+  const recheck = () => (setChecking(true), reload());
+  useEffect(() => {
+    if (!checking) return;
+    setChecking(false);
+    setCheckedAt(fmtTime(new Date()));
+  }, [state]);
 
   const cardDone = params.get('card') === 'done';
   const cardChanged = params.get('card') === 'changed';
@@ -396,9 +414,12 @@ export function Home() {
                       <>
                         <p className="credit-lead">お支払いはお済みですか</p>
                         <p className="credit-text">お済みの方は、確認できると、レッスンを予約できるようになります。もう一度お支払いいただく必要はありません。</p>
-                        <Button variant="secondary" block onClick={reload}>
+                        <Button variant="secondary" block onClick={recheck} pending={checking} pendingLabel="確認しています…">
                           お支払いをもう一度確認する
                         </Button>
+                        <p className="credit-text" role="status">
+                          {checkedAt && !checking && `${checkedAt}に確認しました。まだお支払いを確認できていません。数分たっても変わらないときは、教室にご連絡ください。`}
+                        </p>
                         <p className="credit-text">まだの方は、入会手続きから続けられます。</p>
                         <Link className="btn btn-secondary btn-block" to="/enroll">
                           入会手続きへ進む
@@ -491,7 +512,7 @@ export function Home() {
                           )}
                         </>
                       ) : (
-                        <p>予約はまだありません。</p>
+                        <p>これからの予約はありません。</p>
                       )}
                     </Row>
                     <Row id="pay-title" title="月謝">

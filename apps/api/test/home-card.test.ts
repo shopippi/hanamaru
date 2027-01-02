@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { creditLedger, enrollmentPackages, students } from '../src/db/schema.js';
+import { creditLedger, enrollmentPackages, payments, students } from '../src/db/schema.js';
 import { recordCashEnrollment } from '../src/domain/billing.js';
 import { bookAsStudent, cancelAsAdmin, cancelAsStudent, markAttendance, reservationsOfStudent, slotsForStudent } from '../src/domain/booking.js';
 import { studentHome } from '../src/domain/home.js';
@@ -24,9 +24,20 @@ describe('RS-02 残り回数が0のときは、予約の画面に入る前に理
     expect(home.blocker).toBeNull();
   });
 
+  test('PY-05 月の初め、引き落としの確認が届く前は「使い切りました」と言わない', async () => {
+    const f = await setup();
+    const { student, actor } = await f.mkStudent('太郎', { credits: 0 });
+    // カードの自動引き落としがあり、今月分の月謝の記録がまだない
+    await f.db.update(students).set({ stripeSubscriptionId: 'sub_test' }).where(eq(students.id, student.id));
+    await f.db.delete(payments).where(eq(payments.studentId, student.id));
+    const home = await studentHome(f.ctx, actor, student.id);
+    expect(home.months[0]!.blocker).toBe('10月分のお支払いを確認しています。確認できると予約できます');
+  });
+
   test('今月が0回でも来月の分があれば予約でき、使い切った月だけに理由が付く', async () => {
     const f = await setup();
     const { student, actor } = await f.mkStudent('太郎', { credits: 0 });
+    await f.db.insert(payments).values({ studentId: student.id, kind: 'monthly', method: 'card', month: '2026-10', amount: 12000, status: 'succeeded' });
     await f.grant(student.id, '2026-11', 2);
     const home = await studentHome(f.ctx, actor, student.id);
     expect(home.creditBlocker).toBeNull();

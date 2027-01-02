@@ -81,6 +81,14 @@ function RecordForm({ reservationId, lesson, student, onSaved }: { reservationId
           <dd className="num">{fmtDateTime(lesson.startsAt)}</dd>
         </div>
       </dl>
+      {student.teacherNote && (
+        <section className="last-record" aria-labelledby="note-title">
+          <h2 id="note-title" className="field-label">
+            講師用備考
+          </h2>
+          <p className="pre">{student.teacherNote}</p>
+        </section>
+      )}
       {last && (
         <section className="last-record" aria-labelledby="last-title">
           <h2 id="last-title" className="field-label">

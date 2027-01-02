@@ -21,6 +21,8 @@ export interface Detail {
   monthlyAmount: number | null;
   /** 翌月以降に入っている予約の数（休会・退会にすると取り消される） */
   laterReservations: number;
+  /** これからの予約の日時 */
+  upcoming: string[];
   /** カード払いなのにカードが未登録（PY-03） */
   needsCard: boolean;
   /** カードの自動引き落としが動いている */

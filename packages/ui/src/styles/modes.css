@@ -25,6 +25,10 @@
   .mini-ticket > span {
     border: 1px solid;
   }
+  .btn[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+  }
   .select {
     appearance: auto;
     background-image: none;
@@ -61,7 +65,8 @@
   .week-nav .btn,
   .res-actions,
   .panel-footer,
-  .table td[data-m='action'] {
+  .table td[data-m='action'],
+  .table th:has(> .visually-hidden:only-child) {
     display: none !important;
   }
   .shell {
@@ -77,7 +82,10 @@
   .day {
     break-inside: avoid;
   }
-  .wg-item {
+  .wg-item,
+  .badge-strong {
     border: 1px solid;
+    background: none;
+    color: #000;
   }
 }

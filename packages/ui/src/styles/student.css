@@ -225,6 +225,9 @@
 .btn + .credit-text {
   margin-top: var(--s4);
 }
+.book-choices + * {
+  margin-top: var(--s4);
+}
 .limit-note {
   margin-bottom: var(--s3);
 }

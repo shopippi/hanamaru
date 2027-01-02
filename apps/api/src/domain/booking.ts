@@ -106,6 +106,15 @@ export async function studentBlocker(db: Db, student: Student, now: Date, settin
 const stopsAt = (s: Student): Date | null =>
   s.scheduledStatusAt && (s.scheduledStatus === 'suspended' || s.scheduledStatus === 'withdrawn') ? s.scheduledStatusAt : null;
 
+/** その月に入会のお支払いが済んでいるか（その月の月謝を含む） */
+async function paidEnrollmentIn(db: Db, studentId: string, month: Month): Promise<boolean> {
+  const rows = await db
+    .select({ paidAt: payments.paidAt })
+    .from(payments)
+    .where(and(eq(payments.studentId, studentId), eq(payments.kind, 'enrollment'), eq(payments.status, 'succeeded')));
+  return rows.some((r) => r.paidAt && monthOf(r.paidAt) === month);
+}
+
 /**
  * その月に残り回数がない理由。お支払いの前で回数がまだ付いていないだけのときは、「使い切った」とは言わない（PY-05）。
  */
@@ -117,10 +126,12 @@ async function noCreditReason(db: Db, student: Student, month: Month, now: Date)
     .where(and(eq(payments.studentId, student.id), eq(payments.kind, 'monthly'), eq(payments.month, month)));
   // 休会から戻った月は、月謝も回数もない（ST-05）
   if (current && student.billingFrom && student.billingFrom > month) return `今月の回数はありません。${monthLabel(student.billingFrom)}分の月謝から再開します`;
-  const waiting = p ? p.status === 'pending' || p.status === 'failed' : !current && !hasAutopay(student);
+  // 月の初めは、引き落としの記録がまだ届いていないことがある。入会した月の分は、入会のお支払いに含まれている
+  const beforeCharge = !p && current && hasAutopay(student) && !(await paidEnrollmentIn(db, student.id, month));
+  const waiting = p ? p.status === 'pending' || p.status === 'failed' : beforeCharge || (!current && !hasAutopay(student));
   if (waiting) {
     // カードの引き落としは自動で確認が届く。それ以外は、お支払いをしてもらう
-    return p?.status === 'pending' && hasAutopay(student)
+    return (beforeCharge || p?.status === 'pending') && hasAutopay(student)
       ? `${monthLabel(month)}分のお支払いを確認しています。確認できると予約できます`
       : `${monthLabel(month)}分のお支払いが確認できると予約できます`;
   }

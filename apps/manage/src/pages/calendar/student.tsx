@@ -26,7 +26,7 @@ export function useStudentTeachers(studentId: string) {
 /** 担当の講師が決まっていない生徒は予約できない。理由と、決める場所を示す */
 export function NoTeacher({ studentId }: { studentId: string }) {
   return (
-    <Warning title="担当の講師が決まっていません">
+    <Warning title="担当講師が決まっていません">
       <Link to={`/students/${studentId}`}>生徒の詳細で担当講師を決める</Link>
     </Warning>
   );

@@ -377,7 +377,7 @@ export function SlotPicker({
   /** 週の表で押した時刻。その時刻の枠に印を付け、空いていなければそう書く */
   initialTime?: string;
   /** 日時の変更のとき、今の日時。確かめる窓に「変更前」として並べる */
-  before?: { startsAt: string; endsAt: string };
+  before?: { startsAt: string; endsAt: string; lessonTypeName: string };
   personLabel: string;
   personName: string;
   title: string;
@@ -543,7 +543,11 @@ export function SlotPicker({
               </div>
               <div>
                 <dt>レッスン</dt>
-                <dd className="regular">{typeName(pick.lessonTypeId)}</dd>
+                <dd className="regular">
+                  {before && typeName(pick.lessonTypeId) !== before.lessonTypeName && `${before.lessonTypeName} → `}
+                  {typeName(pick.lessonTypeId)}
+                  {before && typeName(pick.lessonTypeId) !== before.lessonTypeName && <strong className="summary-note">レッスンの種類も変わります</strong>}
+                </dd>
               </div>
               {credits && sameMonth && (
                 <div>

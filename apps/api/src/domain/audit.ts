@@ -31,7 +31,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'student.note.teacher': '講師用備考の変更',
   'student.login_email': 'ログイン用のメールアドレスの変更',
   'student.invite': '招待の送り直し',
-  'student.card_request': 'カード登録のお願いを送った',
+  'student.card_request': 'カード登録のお願いの送信',
   'student.terms_agreed': '契約の内容への同意',
   'credits.adjust': '回数の手動調整',
   'payment.cash': '現金の入金記録',
@@ -70,7 +70,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'trial.status': '体験の申し込みの状態の変更',
   'trial.book': '体験レッスンの予約',
   'notification.resend': 'メールの送り直し',
-  'notification.dismiss': 'メールを送らないことにした',
+  'notification.dismiss': '届かなかったメールを確認済みにする',
 };
 
 const STATUS: Record<string, string> = { trial: '体験', enrolling: '入会手続き中', active: '在籍中', suspended: '休会', withdrawn: '退会' };
@@ -86,7 +86,7 @@ const dateLabel = (d: unknown) => {
   if (!m) return '';
   // 時刻つき（ISO）なら日本時間の日付にする
   const j = d.length > 10 ? new Date(new Date(d).getTime() + 9 * 3600_000) : null;
-  return j ? `${j.getUTCMonth() + 1}月${j.getUTCDate()}日 ${String(j.getUTCHours()).padStart(2, '0')}:${String(j.getUTCMinutes()).padStart(2, '0')}` : `${Number(m[2])}月${Number(m[3])}日`;
+  return j ? `${j.getUTCMonth() + 1}月${j.getUTCDate()}日（${'日月火水木金土'[j.getUTCDay()]}）${String(j.getUTCHours()).padStart(2, '0')}:${String(j.getUTCMinutes()).padStart(2, '0')}` : `${Number(m[2])}月${Number(m[3])}日`;
 };
 const cancelled = (d: Record<string, unknown>) =>
   Array.isArray(d.cancelled) && d.cancelled.length ? `予約${d.cancelled.length}件を取り消し` : '';
@@ -111,13 +111,13 @@ export function summarize(action: string, d: Record<string, unknown>): string {
   switch (action) {
     case 'credits.adjust':
       add(monthLabel(d.month));
-      add(typeof d.delta === 'number' ? `${d.delta > 0 ? '+' : ''}${d.delta}回` : '');
+      add(typeof d.delta === 'number' ? `${d.delta > 0 ? '+' : '−'}${Math.abs(d.delta)}回` : '');
       add(typeof d.note === 'string' ? `理由: ${d.note}` : '');
       break;
     case 'student.status':
       add(`${STATUS[String(d.from)] ?? ''} → ${STATUS[String(d.to)] ?? ''}`.trim());
       add(d.reason === 'enrollment_paid' ? '入会の支払いを確認' : '');
-      add(typeof d.effectiveAt === 'string' && d.effectiveAt !== 'now' ? `${dateLabel(d.effectiveAt).split(' ')[0]}から` : '');
+      add(typeof d.effectiveAt === 'string' && d.effectiveAt !== 'now' ? `${dateLabel(d.effectiveAt).split('（')[0]}から` : '');
       add(cancelled(d));
       break;
     case 'payment.cash':

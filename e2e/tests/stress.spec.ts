@@ -158,6 +158,13 @@ const lessons = (n: number, mark: string) => many(n, (i) => ({ id: `l${i}`, star
 
 // データの条件（docs/quality-matrix.md の「データ」「日付」「支払い」「生徒の状態」）。応答を書き換えるので、DB は変わらない
 const DATA: Screen[] = [
+  // 数秒で消える知らせと、その中の「元に戻す」（RS-05）。記録は送らず、返事だけを差し替える
+  ['管理 出欠の知らせ', MANAGE, '/calendar', 'admin', async (p) => {
+    await p.locator('.wg-item, .res-row, .day').first().waitFor();
+    await p.getByRole('button', { name: /^出欠が未入力の予約/ }).click();
+    await p.getByRole('button', { name: '出席', exact: true }).first().click();
+    await p.locator('.toast').getByRole('button', { name: '元に戻す' }).waitFor();
+  }, (p) => p.route(/\/reservations\/[^/]+\/attendance$/, (r) => r.fulfill({ json: {} }))],
   ['残り0回', STUDENT, '/', 'parent', sees('1月分は使い切りました'), home({ remaining: 0, lessons: lessons(4, 'attended'), creditBlocker: '今月の回数を使い切りました', nextMonth: { month: '2027-02', remaining: 0 } })],
   ['残り0回の予約', STUDENT, '/book', 'parent', sees('今月の回数を使い切りました'), home({ creditBlocker: '今月の回数を使い切りました' })],
   ['今月は0回・来月は4回', STUDENT, '/', 'parent', sees('2月分を予約する'), home({ remaining: 0, lessons: lessons(4, 'attended'), creditBlocker: null, nextMonth: { month: '2027-02', remaining: 4, opensOn: null } })],
@@ -177,7 +184,7 @@ const DATA: Screen[] = [
   ['きょうだい5人', STUDENT, '/', 'parent', undefined, patch(/\/api\/students$/, (l) => [...l, ...many(4, (i) => ({ id: `s${i}`, name: i ? `山田 ${'二三四'[i - 1]}郎` : LONG, status: 'active' }))])],
   ['講師6人の予約', STUDENT, '/book', 'parent', click('button', 'ほかの講師・レッスンを選ぶ'), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG }))])],
   ['講師6人', STUDENT, '/teachers', 'parent', (p) => p.locator('button[aria-expanded=false]').nth(2).click(), patch(/\/api\/.*teachers$/, (l) => [...l, ...many(5, (i) => ({ ...l[0], teacherId: `t${i}`, name: i ? `見本 講師${i}` : LONG, instruments: many(8, () => 'アコースティックギター'), career: '経歴が長い場合の確認です。'.repeat(40), message: '🎹🎸 ＡＢＣ１２３ '.repeat(12) }))])],
-  ['予約が1件もない', STUDENT, '/reservations', 'parent', sees('予約はまだありません'), patch(/\/api\/.*reservations$/, () => [])],
+  ['予約が1件もない', STUDENT, '/reservations', 'parent', sees('これからの予約はありません'), patch(/\/api\/.*reservations$/, () => [])],
   ['レビュー50件', STAFF, '/reviews', 'teacher', undefined, patch(/\/api\/.*reviews$/, () => ({ unread: 25, reviews: many(50, (i) => ({ id: `r${i}`, authorName: i % 5 ? '佐藤 結衣' : LONG, body: i % 3 ? '楽しかったです😊' : `${'とても丁寧に教えていただきました。'.repeat(12)}https://example.test/a/very/long/url/without/any/break/points`, createdAt: '2026-12-30T10:00:00+09:00', edited: i % 4 === 0, checked: i % 2 === 0 })) }))],
   ['生徒200人', MANAGE, '/students', 'admin', undefined, patch(/\/api\/students\?/, (l) => many(200, (i) => ({ ...l[i % l.length], id: `s${i}`, name: i % 7 ? l[i % l.length].name : LONG, guardianName: i % 7 ? l[i % l.length].guardianName : LONG })))],
   ['入金200件', MANAGE, '/payments', 'admin', undefined, patch(/\/api\/payments\?/, (l) => many(200, (i) => ({ ...l[i % l.length], id: `p${i}`, studentName: i % 7 ? l[i % l.length].studentName : LONG })))],

@@ -27,7 +27,7 @@
 .warning .notice-body > :not(:first-child) {
   font-weight: 400;
 }
-.warning .notice-body > .btn {
+.warning .notice-body :not(.pay-again) > .btn {
   margin-top: 12px;
 }
 .todo-list {
@@ -134,6 +134,13 @@ body > #root > .crashed {
   justify-content: center;
   margin: -9px -6px -9px 0;
   font-weight: 400;
+}
+/* 黒い地の上の「元に戻す」は白くする（UI-04） */
+.toast:not(.toast-error) .link-btn {
+  color: var(--paper);
+}
+.toast:not(.toast-error) :focus-visible {
+  outline-color: var(--paper);
 }
 @keyframes toast-in {
   from {

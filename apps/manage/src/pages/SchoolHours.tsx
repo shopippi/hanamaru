@@ -197,7 +197,7 @@ export function SchoolHours() {
                     {affectedCount > 0 && (
                       <div className="stack-sm">
                         <BookedList list={selected.flatMap((d) => byDate.get(d)?.booked ?? [])} withDate={selected.length > 1} />
-                        <p>受付時間の外になる対面の予約は、確かめてから取り消します。</p>
+                        <p>受付時間から外れる対面の予約があるときは、取り消す前に確認の画面を出します。</p>
                       </div>
                     )}
                     <div className="stack-sm">

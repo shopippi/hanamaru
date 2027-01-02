@@ -481,7 +481,7 @@ function CalendarEditor({
               {/* 略して書いているスマホでだけ、読み方を説明する */}
               <p className="cal-legend">
                 <CalKey days={cal.days.map((x) => x.windows)}>空き時間</CalKey>
-                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">1件：予約の数</span>}
+                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">1件　予約の数</span>}
               </p>
             </div>
             <div ref={panel} className="pick-target">

@@ -194,7 +194,7 @@ function NewStudent({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     if (!Object.keys(local).length) void save.run();
   };
   return (
-    <form className="panel" onSubmit={submit} noValidate>
+    <form className="panel opened" onSubmit={submit} noValidate>
       <div className="panel-header">
         <h2>生徒を登録する</h2>
         <button type="button" className="link-btn" onClick={() => discard(dirty, () => onCancel())}>
@@ -288,7 +288,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
   const first = lines.slice(1, 4).map((l) => {
     const row = cells(l);
     const at = (name: string) => row[head.indexOf(name)] ?? '';
-    return { name: at('生徒名'), email: at('ログインメール'), course: at('月額コース') };
+    return { name: at('生徒名'), email: at('ログイン用のメールアドレス') || at('ログインメール'), course: at('月額コース') };
   });
   /** その列が空の人数（列そのものがなければ全員） */
   const without = (name: string) => lines.slice(1).filter((l) => !cells(l)[head.indexOf(name)]).length;
@@ -308,7 +308,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
     }
   });
   return (
-    <div className="panel">
+    <div className="panel opened">
       <div className="panel-header">
         <h2>CSVで登録する</h2>
         <button type="button" className="link-btn" onClick={() => discard(!!csv.trim(), () => onCancel())}>
@@ -326,8 +326,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
             使える講師の名前: {names.data[1].filter((t) => t.active).map((t) => t.name).join('、') || 'まだありません'}
           </li>
         )}
-        <li>ログイン用のメールアドレスは、「ログインメール」の列に書きます。</li>
-        <li>「ログインメール」が同じ行は、同じ家庭のきょうだいとして登録します。「生徒のメール」は、保護者と別のアドレスに知らせるときだけ書きます。</li>
+        <li>「ログイン用のメールアドレス」が同じ行は、同じ家庭のきょうだいとして登録します。「生徒のメール」は、保護者と別のアドレスに知らせるときだけ書きます。</li>
       </ul>
       <div className="row">
         <a className="btn btn-secondary" href={SAMPLE_CSV} download="生徒の登録の見本.csv">
@@ -373,7 +372,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
               <div key={i}>
                 <dt>{f.name || '（名前なし）'}</dt>
                 <dd className="regular">
-                  {f.email || 'ログインメールなし'}
+                  {f.email || 'メールアドレスなし'}
                   <span className="summary-note">{f.course || 'コースなし'}</span>
                 </dd>
               </div>
@@ -385,7 +384,7 @@ function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
           <li>全員が「入会手続き中」・カード払いで登録されます。</li>
           {without('月額コース') > 0 && <li>月額コースが空の人が{without('月額コース')}人います。登録のあとで、1人ずつ決めてください。</li>}
           {without('担当講師') > 0 && <li>担当講師が空の人が{without('担当講師')}人います。決めるまで、予約できません。</li>}
-          <li>登録するとすぐに、それぞれのログインメールへ招待を送ります。</li>
+          <li>登録するとすぐに、それぞれのメールアドレスへ招待を送ります。</li>
         </ul>
       </ConfirmDialog>
     </div>

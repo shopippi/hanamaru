@@ -92,8 +92,15 @@ test('ST-01 Excel で保存した Shift_JIS の CSV も、文字化けせずに�
   const confirm = page.getByRole('dialog');
   await expect(confirm).toContainText('1人を登録しますか');
   await expect(confirm).toContainText('「入会手続き中」・カード払い');
+  await expect(confirm).toContainText('sjis@example.test');
   await confirm.getByRole('button', { name: '戻る' }).click();
   await expect(confirm).toHaveCount(0);
+  // 見本のファイルと同じ見出しでも、メールアドレスを読み取る
+  await page.getByLabel('CSVの内容').fill('ログイン用のメールアドレス,保護者名,生徒名\nmihon@example.test,見本 花子,見本 太郎');
+  await page.getByRole('button', { name: '1人を登録する' }).click();
+  await expect(confirm).toContainText('mihon@example.test');
+  await expect(confirm).not.toContainText('メールアドレスなし');
+  await confirm.getByRole('button', { name: '戻る' }).click();
 });
 
 test('UI-15 / UI-16 保存していない変更があるまま戻ろうとしたら止め、失敗の知らせは閉じるまで残る', async ({ page }) => {

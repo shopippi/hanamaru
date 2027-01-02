@@ -92,6 +92,8 @@ describe('RS-02 予約できない生徒には理由を示す', () => {
   test('残り回数が0なら「今月の回数を使い切りました」', async () => {
     const f = await setup();
     const { student, actor } = await f.mkStudent('太郎', { credits: 1 });
+    // 今月分のお支払いは済んでいる
+    await f.db.insert(payments).values({ studentId: student.id, kind: 'monthly', method: 'card', month: '2026-10', amount: 12000, status: 'succeeded' });
     const input = { studentId: student.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id };
     await bookAsStudent(f.ctx, actor, { ...input, startsAt: THU });
     await expectError(

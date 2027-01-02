@@ -115,7 +115,7 @@ test('ST-01 / AU-03 / PY-01〜05 / SR-02 / OP-04 / MB-03 / UI-12 管理者が登
   await expect(s.locator('.big-number')).toHaveText(/あと\s*4\s*回/);
   // 0件のときは理由と次の操作（UI-12）
   await s.getByRole('link', { name: '予約一覧' }).click();
-  await expect(s.getByText('予約はまだありません')).toBeVisible();
+  await expect(s.getByText('これからの予約はありません')).toBeVisible();
   await expect(s.getByRole('main').getByRole('link', { name: '予約する' })).toBeVisible();
 
   // 管理者の生徒詳細: 在籍中・入金記録・回数の履歴

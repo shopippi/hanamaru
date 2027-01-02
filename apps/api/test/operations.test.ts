@@ -439,7 +439,7 @@ describe('締切のあとの取り消し', () => {
     // だれの・いつのレッスンの操作かが、操作記録で分かる（OP-03）
     const log = (await auditLogsForAdmin(f.ctx, f.admin, { targetType: 'student', targetId: s.id })).find((l) => l.label === '予約の取り消し')!;
     expect(log.targetName).toBe('太郎');
-    expect(log.summary).toBe('10月28日 15:00のレッスン・回数を戻した');
+    expect(log.summary).toBe('10月28日（水）15:00のレッスン・回数を戻した');
   });
 });
 

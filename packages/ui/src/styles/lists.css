@@ -420,10 +420,14 @@ a.list-title,
   text-decoration-color: currentColor;
 }
 
+/* メールが2行になっても、左の見出しと1行目をそろえる */
+.summary dd > a {
+  --reach: max(8px, calc((var(--tap) - 1.4em) / 2));
+  padding-block: var(--reach);
+}
 /* 名前のリンク。行の高さは変えずに、押せる高さを広げる（UI-04） */
 .list-title > a,
 a.list-title,
-.summary dd > a,
 .facts dd > a,
 .overview dd > a,
 .table td > a {

@@ -499,7 +499,7 @@
   justify-content: center;
   min-width: 0;
   min-height: 3.5rem;
-  padding: 6px 4px;
+  padding: 6px;
   border: 1px solid var(--accent-rule);
   border-radius: var(--radius-sm);
   font-size: var(--t-xs);
@@ -516,9 +516,15 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-@container place (min-width: 40rem) {
+/* 幅があれば、日付と文の右に並べる（面を高くしない） */
+@container place (min-width: 50rem) {
+  .day-panel:has(.day-items) > p {
+    flex: 0 1 17em;
+  }
   .day-items {
-    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+    flex: 1 1 20rem;
+    grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    margin: 0;
   }
 }
 .day-items strong {

@@ -225,7 +225,7 @@ export function Reservations() {
               {upcoming.length === 0 ? (
                 // 入会前・休会中に予約のボタンを出すかは、予約の画面に任せる（理由はそこで出る）
                 <Empty
-                  message="予約はまだありません"
+                  message="これからの予約はありません"
                   text={home.data && current.status === 'active' && !canBook(home.data) ? (home.data.blocker ?? `${home.data.creditBlocker}。${nextText(home.data)}`) : undefined}
                   action={
                     current.status === 'enrolling' ? (
@@ -252,7 +252,7 @@ export function Reservations() {
                         <p className="reservation-time num">
                           {fmtTimeRange(r.startsAt, r.endsAt)} {r.mark === 'pending' && <span className="badge-strong">仮予約</span>}
                           {r.off && <span className="badge-strong">{offLabel(r.cancelKind)}</span>}
-                          {r.mark === 'now' && <span className="badge-strong">レッスン中</span>}
+                          {r.mark === 'now' && <span className="badge-strong">受講中</span>}
                           {r.id === justBooked && r.mark === 'booked' && <span className="badge-strong">{changed ? '変更しました' : '予約しました'}</span>}
                         </p>
                         <p className="list-meta">
