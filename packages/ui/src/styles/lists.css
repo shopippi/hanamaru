@@ -330,7 +330,10 @@ a.list-row {
   gap: 0 var(--s2);
 }
 .reservation-limit dt {
-  flex: 0 0 8.5em;
+  flex: 0 1 8.5em;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
 }
 .reservation-limit dd {
