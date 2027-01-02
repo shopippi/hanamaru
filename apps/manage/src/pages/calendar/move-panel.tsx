@@ -65,6 +65,8 @@ export function MovePanel({ from, types, onDone, onCancel }: { from: Reservation
             title="この日時に変更しますか"
             note={mail('reservation_changed', '生徒に、日時の変更をメールでお知らせします。')}
             credits={assigned.data.credits}
+            planned={assigned.data.planned}
+            upcoming={assigned.data.upcoming}
             blockedMonths={assigned.data.unpaidMonths}
             confirmLabel="変更する"
             pending={move.pending}

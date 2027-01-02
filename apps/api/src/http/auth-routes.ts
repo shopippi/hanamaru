@@ -62,7 +62,7 @@ export function authRoutes(deps: AppDeps, portal: Portal) {
   app.post('/password-reset', async (c) => {
     const input = await body(c, z.object({ email: z.string().max(200), captchaToken: z.string().optional() }));
     if (!(await deps.captcha.verify(input.captchaToken, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '自動の操作でないことを確認できませんでした。画面を読み込み直して、もう一度お試しください');
+      throw new DomainError('validation', '送信できませんでした。画面を読み込み直して、もう一度お試しください');
     }
     await requestPasswordReset(ctx, PORTALS[portal], input.email);
     return c.json({ ok: true });

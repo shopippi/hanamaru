@@ -40,7 +40,7 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
   }
   if (target === 'withdrawn' || target === 'suspended') {
     return [
-      target === 'withdrawn' ? `${next}に退会となり、月謝も止まります。この生徒の画面は使えなくなります。` : `${next}から休会になり、月謝も止まります。`,
+      target === 'withdrawn' ? `${next}に退会となり、月謝も止まります。この生徒はログインできなくなります。記録は管理画面に残ります。` : `${next}から休会になり、月謝も止まります。`,
       `${fmtMonthShort(thisMonth)}中のレッスンは、これまでどおり予約できます。${left > 0 ? `残りの${left}回は、${fmtMonthShort(shiftMonthKey(thisMonth, 1))}には使えません。` : ''}`,
       '支払い済みの月謝は返金しません。',
       ...(d.laterReservations > 0 ? [`${next}以降の予約${d.laterReservations}件を今すぐ取り消し、生徒にメールでお知らせします。`] : []),
@@ -50,7 +50,7 @@ function statusEffects(d: Detail, target: StudentStatus, undo: boolean): string[
   if (target === 'active' && d.status !== 'enrolling')
     return ['入会の手続きをしないまま在籍中になります。今月分の月謝は、未払いとして作られます。', ...late, '入会のお支払いを受けるときは、先に「入会手続き中」にしてから、「入金」の「現金の入金を記録する」で記録してください。'];
   if (target === 'active') return ['今月分の月謝が、未払いとして作られます。', ...late, '入会のお支払いを記録しないまま在籍中にすると、回数は付きません。', '現金で受け取ったときは、「入金」の「現金の入金を記録する」から記録してください。自動で在籍中になり、回数が付きます。'];
-  if (target === 'enrolling') return ['生徒の画面に入会手続きが出ます。お支払いが済むまで、予約はできません。'];
+  if (target === 'enrolling') return ['生徒のアプリに入会手続きが出ます。お支払いが済むまで、予約はできません。'];
   return ['体験の状態では、予約はできません。'];
 }
 

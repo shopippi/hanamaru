@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ConfirmDialog, Panel, Segmented, TextField, fmtDateTime, fmtMonth, fmtMonthShort, monthKey, useAction, useToast } from '@hanamaru/ui';
 import { api } from '../../api.js';
 import { MonthSelect, None } from '../../parts.js';
-import { type Detail, balance } from './detail.js';
+import { type Detail, expected, signedCount } from './detail.js';
 
 // 回数と、その履歴（OP-04）
 
@@ -25,7 +25,7 @@ export function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => v
   const [sign, setSign] = useState<'plus' | 'minus'>('plus');
   const [amount, setAmount] = useState('1');
   const delta = (sign === 'plus' ? 1 : -1) * Number(amount);
-  const now = balance(d, month);
+  const now = expected(d, month);
   const after = now + delta;
   const [note, setNote] = useState('');
   const [open, setOpen] = useState(false);
@@ -68,11 +68,13 @@ export function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => v
               <div key={c.month}>
                 <dt>{fmtMonth(c.month)}</dt>
                 <dd className="num">
-                  残り{c.remaining}回
-                  {c.advance > 0 && (
+                  残り{signedCount(expected(d, c.month))}回
+                  {c.advance > 0 ? (
                     <span className="summary-note">
-                      コースの{c.advance}回は{fmtMonthShort(c.month)}1日に付きますが、先に予約できます。
+                      月謝で付く{c.advance}回を含みます。付く前でも、生徒が先に予約できます。
                     </span>
+                  ) : (
+                    expected(d, c.month) > c.remaining && <span className="summary-note">これから月謝で付く{expected(d, c.month) - c.remaining}回を含みます。</span>
                   )}
                 </dd>
               </div>
@@ -117,14 +119,14 @@ export function CreditsSection({ d, onChanged }: { d: Detail; onChanged: () => v
       )}
       <ConfirmDialog open={open} title="回数を調整する" confirmLabel="調整する" pending={adjust.pending} confirmDisabled={!note.trim() || !delta || !month || (sign === 'minus' && after < 0)} onCancel={() => setOpen(false)} onConfirm={() => void adjust.run()}>
         <div className="stack">
-          <MonthSelect label="対象月" from={-1} to={3} value={month} onChange={setMonth} />
+          <MonthSelect label="対象月" from={-1} to={3} also={d.credits.map((c) => c.month)} value={month} onChange={setMonth} />
           <Segmented label="増やすか減らすか" full value={sign} options={[['plus', '増やす'], ['minus', '減らす']] as const} onChange={setSign} />
           <TextField label="回数" unit="回" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
           {month && (
             <p className="before-after num" aria-live="polite">
               <span>{fmtMonth(month)}の残り</span>
               <span>
-                {now}回 → <strong>{after}回</strong>
+                {signedCount(now)}回 → <strong>{signedCount(after)}回</strong>
               </span>
             </p>
           )}

@@ -41,6 +41,7 @@
 /* ダッシュボード */
 /* 対応が必要なこと。行のどこを押しても、その画面が開く */
 .todo-rows > li {
+  display: grid;
   padding: 0;
 }
 @container place (min-width: 50rem) {
@@ -463,6 +464,87 @@
   padding: 5px 0;
   border: 0;
 }
+.trial-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s4);
+}
+/* 幅があれば2列に。決まった日時は、いちばん上の段に1つだけ置く */
+@container place (min-width: 50rem) {
+  .trial .facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+  .trial .facts > div:has(strong) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 代理予約で生徒を選んだときの、残り回数と次の予約 */
+.student-now {
+  display: grid;
+  gap: var(--s1);
+  margin: 0;
+}
+.student-now > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+}
+.student-now dt {
+  flex: 0 0 5em;
+  color: var(--text-muted);
+}
+.student-now dd {
+  display: flex;
+  flex: 1 1 12em;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+  margin: 0;
+}
+
+/* 一覧の上に開いた欄。下に続く週の表や一覧と、ひと続きに見えないように線で囲む */
+.panel.opened {
+  padding: 0 var(--s4);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-lg);
+}
+.panel.opened > .panel-header {
+  padding-top: var(--s2);
+}
+/* 空きを選ぶ欄の中の見出しは、画面の見出しより小さくする */
+.panel .panel-body h3.week-nav-label,
+.panel .panel-body h3.week-nav-label .fig {
+  font-size: var(--t-base);
+}
+/* 幅があれば、空きを7日とも横に並べて見くらべられるようにする */
+@container place (min-width: 56rem) {
+  .days.slot-week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    column-gap: var(--s3);
+  }
+  .days.slot-week > .day {
+    display: block;
+    grid-column: auto;
+    border-top: 0;
+  }
+  .days.slot-week .day-cell {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 6px;
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .days.slot-week .day-body {
+    padding: var(--s3) 0;
+  }
+  .days.slot-week .slot-buttons {
+    display: grid;
+  }
+}
 
 /* 開いて中身を見る行（単発の請求） */
 .disclosure {
@@ -570,7 +652,7 @@
   gap: var(--s1);
 }
 /* 入金の記録。だれの、いくらかを、いちばん大きく */
-.summary.cash dd {
+.summary.cash .key dd {
   font-size: var(--t-lg);
 }
 .quick-dates {

@@ -173,6 +173,14 @@ export async function layoutIssues(page: Page): Promise<string[]> {
         if (a.contains(b) || b.contains(a)) continue;
         if (boxes[i]!.some((x) => boxes[j]!.some((y) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 3 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 3))) issues.push(`押せる所が重なっている ${label(a)} と ${label(b)}`);
       }
+    // 余白を打ち消して広げた分も含めて、押せる所どうしが重なっていないか（上の比較は見た目の大きさだけを見ている）
+    const taps = marks.filter((e) => e.matches('button,.btn,.link-btn'));
+    for (let i = 0; i < taps.length; i++)
+      for (let j = i + 1; j < taps.length; j++) {
+        const a = taps[i]!.getBoundingClientRect();
+        const b = taps[j]!.getBoundingClientRect();
+        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 4 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 8) issues.push(`広げた押せる所が重なっている ${label(taps[i]!)} と ${label(taps[j]!)}`);
+      }
     // 押せる所は縦横44px以上（UI-04）。カレンダーのマスは7列で幅が決まるので除く
     for (const e of document.querySelectorAll('button,.btn,.choice,.tabbar a,select,input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden])')) {
       if (!visible(e) || e.closest('.cal')) continue;
@@ -191,7 +199,8 @@ export async function layoutIssues(page: Page): Promise<string[]> {
     }
     // 1〜3文字ずつ縦に並んでしまった文字（幅を取り合って押しつぶされたとき）
     for (const e of all) {
-      if (e.closest('.cal,.timetable,.tabbar')) continue;
+      // 今日のマスの名前は2行までで切っている
+      if (e.closest('.cal,.timetable,.tabbar,.day-items')) continue;
       for (const n of e.childNodes) {
         if (n.nodeType !== Node.TEXT_NODE || (n.textContent?.trim().length ?? 0) < 4) continue;
         const range = document.createRange();

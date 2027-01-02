@@ -6,6 +6,7 @@ import {
   DayCell,
   LessonLine,
   Loadable,
+  Notice,
   PageHeader,
   RowsSkeleton,
   Segmented,
@@ -94,6 +95,7 @@ export function Calendar() {
   const [approveTarget, setApproveTarget] = useState<ReservationRow | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const openBook = (next: { id: string; teacherId: string; date?: string; time?: string }) => {
+    setBooked(null);
     setForStudent((f) => ({ ...next, n: f.n + 1 }));
     setPanel('book');
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'start' }));
@@ -114,6 +116,16 @@ export function Calendar() {
     setPicked(id);
     setWeek(dateKey(startsAt));
     reload();
+  };
+  // 代理予約が済んだら、日時の変更と同じように欄を閉じて、入れた予約を見せる。続けて入れる人のために、続きを開けるようにしておく
+  const [booked, setBooked] = useState<{ id: string; startsAt: string; studentId: string; studentName: string; teacherId: string; warning: string | null } | null>(null);
+  const made = (r: NonNullable<typeof booked>) => {
+    setPanel('none');
+    setBooked(r);
+    setPicked(r.id);
+    setWeek(dateKey(r.startsAt));
+    reload();
+    focusSoon(() => document.getElementById('booked'));
   };
   const askCancel = (r: ReservationRow, back: boolean) => (setRefund(back), setCancelTarget(r));
   // 出欠を順に付けているとき。付けたら、次の未入力の予約を選ぶ
@@ -216,6 +228,11 @@ export function Calendar() {
     setPicked(r.id);
     requestAnimationFrame(() => document.querySelector('.wg-item[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }));
   };
+  /** 表の予約を押したら、下に出る操作へキーボードの位置を移す（表の続きを何十回も送らなくてよいように） */
+  const select = (id: string) => {
+    setPicked(picked === id ? null : id);
+    if (picked !== id) focusSoon(() => document.querySelector<HTMLElement>('.wg-picked :is(a, button)'));
+  };
   function pickNext(done: string) {
     if (grid && inOrder.current) pickUnmarked(unmarkedRows.find((r) => r.id !== done));
   }
@@ -245,11 +262,24 @@ export function Calendar() {
           {([, types, students]) => (
             <>
               {moving && <MovePanel key={moving.id} from={moving} types={types} onDone={moved} onCancel={() => setMoving(null)} />}
-              {panel === 'book' && <BookPanel key={forStudent.n} initial={forStudent.id} initialTeacher={forStudent.teacherId || teacherId} initialDate={forStudent.date ?? week} initialTime={forStudent.time} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
+              {panel === 'book' && <BookPanel key={forStudent.n} initial={forStudent.id} initialTeacher={forStudent.teacherId || teacherId} initialDate={forStudent.date ?? week} initialTime={forStudent.time} types={types} students={students} staff={refs.data![0].filter((t) => t.active)} onDone={made} onCancel={() => setPanel('none')} />}
               {panel === 'series' && <SeriesPanel initial={forStudent.id} types={types} students={students} onDone={reload} onCancel={() => setPanel('none')} />}
             </>
           )}
         </Loadable>
+        {booked && panel === 'none' && !moving && (
+          <div id="booked" tabIndex={-1}>
+            <Notice>
+              <p>
+                <strong>{booked.studentName}さん</strong>の{fmtDate(booked.startsAt)}
+                {fmtTime(booked.startsAt)}を予約しました。{booked.warning && `${booked.warning}。`}
+              </p>
+              <button type="button" className="link-btn" onClick={() => openBook({ id: booked.studentId, teacherId: booked.teacherId, date: dateKey(booked.startsAt) })}>
+                {booked.studentName}さんの予約を続けて入れる
+              </button>
+            </Notice>
+          </div>
+        )}
         <div>
           <div className="row filters">
             <Stepper label={fmtDayRange(week, to)} prev="前の週" next="次の週" onPrev={() => setWeek(addDaysKey(week, -7))} onNext={() => setWeek(addDaysKey(week, 7))} />
@@ -310,12 +340,15 @@ export function Calendar() {
                   {!free && hours.state.kind !== 'error' ? (
                     <RowsSkeleton rows={7} />
                   ) : (
-                  <WeekGrid days={Array.from({ length: 7 }, (_, i) => addDaysKey(week, i))} list={list} school={school.data?.days} noteOf={noteOf} open={free} today={today} manyTeachers={!teacherId && (refs.data?.[0].length ?? 0) > 1} selected={picked} onSelect={(id) => ((inOrder.current = false), setPicked(picked === id ? null : id))} onOpen={(day, time) => (setMoving(null), openBook({ id: '', teacherId: only, date: day, time }))} />
+                  <WeekGrid days={Array.from({ length: 7 }, (_, i) => addDaysKey(week, i))} list={list} school={school.data?.days} noteOf={noteOf} open={free} today={today} manyTeachers={!teacherId && (refs.data?.[0].length ?? 0) > 1} selected={picked} onSelect={(id) => ((inOrder.current = false), select(id))} onOpen={(day, time) => (setMoving(null), openBook({ id: '', teacherId: only, date: day, time }))} />
                   )}
                   <p className="wg-legend">
                     {!free ? '灰色の時間は、教室の受付時間の外です。' : only ? `灰色の時間は、${refs.data![0].find((t) => t.id === only)?.name ?? '講師'}の空き時間の外です。` : '灰色の時間は、空いている講師がいません。'}
                   </p>
-                  <div className="wg-picked" aria-live="polite">
+                  <p className="visually-hidden" role="status">
+                    {list.filter((r) => r.id === picked).map((r) => `${whoOf(r)} ${fmtDate(r.startsAt)}${fmtTime(r.startsAt)}を選びました`)}
+                  </p>
+                  <div className="wg-picked">
                     {list.some((r) => r.id === picked) ? (
                       <ul className="list">
                         {list.filter((r) => r.id === picked).map((r) => (

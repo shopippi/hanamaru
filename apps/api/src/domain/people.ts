@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
@@ -17,7 +17,7 @@ import {
   teachers,
   trialRequests,
 } from '../db/schema.js';
-import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js';
+import { addMonths, dateOf, DAY_MS, jst, monthOf, startOfMonth } from '../lib/time.js';
 import { assertAdmin, loadStudent, studentForActor, teacherOfActor } from './access.js';
 import { audit } from './audit.js';
 import { issueInvite, normalizeEmail, type Account } from './auth.js';
@@ -25,15 +25,15 @@ import type { Actor, Ctx } from './context.js';
 import { conflict, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { parseCsv } from '../lib/csv.js';
 import { applyBillingChange, monthlyAmountOf, needsCard, resumeBilling, stopBilling, undoStopBilling } from './billing.js';
-import { availableCredits, hasAutopay } from './credits.js';
+import { availableCredits, hasAutopay, plannedCredits } from './credits.js';
 import { cancelForCause, lessonMark, sendNotices, unpaidMonths } from './booking.js';
 import { DomainError } from './errors.js';
 import { enabledBillingMethods, getSettings } from './settings.js';
 
-/** 設定で止めている支払い方法にはできない（PY-04: いまはカードと現金だけ） */
+/** 設定で止めている支払い方法にはできない（PY-04: 今はカードと現金だけ） */
 async function assertBillingMethodEnabled(db: Db, method: string): Promise<void> {
   if (!enabledBillingMethods(await getSettings(db)).includes(method as never)) {
-    throw invalid('この支払い方法は、いまは使えません。設定で有効にしてから選んでください', [{ path: ['billingMethod'], message: 'この支払い方法は、いまは使えません' }]);
+    throw invalid('この支払い方法は、今は使えません。設定で有効にしてから選んでください', [{ path: ['billingMethod'], message: 'この支払い方法は、今は使えません' }]);
   }
 }
 
@@ -133,19 +133,21 @@ class CsvRejected extends Error {
   }
 }
 
-const CSV_COLUMNS = ['ログインメール', '保護者名', '生徒名', '電話番号', '生徒のメール', '住所'] as const;
+const CSV_COLUMNS = ['ログイン用のメールアドレス', '保護者名', '生徒名', '電話番号', '生徒のメール', '住所'] as const;
+/** 前の見本での、1列目の名前。前の見本で作った表も、そのまま読み込めるようにする */
+const OLD_EMAIL_COLUMN = 'ログインメール';
 /** 続けて置いてもよい列（ST-01）。コースと担当講師は名前で書く。担当講師が複数なら「、」で区切る */
 const CSV_OPTIONAL = ['月額コース', '担当講師'] as const;
 
 /**
  * CSVで一括登録する（ST-01）。1行でも誤りがあれば何も登録せず、行番号と理由を返す。
- * 1行目は見出し: ログインメール,保護者名,生徒名,電話番号,生徒のメール,住所
+ * 1行目は見出し: ログイン用のメールアドレス,保護者名,生徒名,電話番号,生徒のメール,住所
  */
 export async function importStudentsCsv(ctx: Ctx, actor: Actor, csv: string) {
   assertAdmin(actor);
   const rows = parseCsv(csv);
   const header = rows.shift() ?? [];
-  if (CSV_COLUMNS.some((c, i) => header[i]?.trim() !== c)) {
+  if (CSV_COLUMNS.some((c, i) => header[i]?.trim() !== c && !(i === 0 && header[0]?.trim() === OLD_EMAIL_COLUMN))) {
     throw invalid(`1行目の見出しは「${CSV_COLUMNS.join(',')}」にしてください`);
   }
   const errors: { line: number; message: string }[] = [];
@@ -475,14 +477,15 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
   const thisMonth = monthOf(ctx.now());
   const nextMonth = startOfMonth(addMonths(thisMonth, 1));
   const { graceDays } = await getSettings(ctx.db);
-  const later = await ctx.db
+  const upcoming = await ctx.db
     .select({ startsAt: reservations.startsAt })
     .from(reservations)
-    .where(and(eq(reservations.studentId, studentId), inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, nextMonth)));
+    .where(and(eq(reservations.studentId, studentId), inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, ctx.now())))
+    .orderBy(asc(reservations.startsAt));
   return {
     ...s,
     /** 休会・退会にすると取り消される、翌月以降の予約の数（ST-05） */
-    laterReservations: later.length,
+    laterReservations: upcoming.filter((r) => r.startsAt >= nextMonth).length,
     /**
      * 今月から先の、月ごとの残り回数。先に使える翌月分も含む（3.4）。
      * 画面では履歴を足し合わせず、この値を使う
@@ -494,6 +497,10 @@ export async function studentDetailForAdmin(ctx: Ctx, actor: Actor, studentId: s
         return { month, remaining, /** まだ付いていないが、先に使える回数 */ advance: remaining - granted };
       }),
     ),
+    /** 予約を入れるときに見る、月ごとの見込みの残り（これから月謝で付く回数も数える）。1年先まで */
+    planned: Object.fromEntries(await plannedCredits(ctx.db, s, Array.from({ length: 13 }, (_, i) => addMonths(thisMonth, i)), ctx.now())),
+    /** これからの予約の日時。代理予約のときに、入っている予約が分かるように */
+    upcoming: upcoming.map((r) => r.startsAt),
     /** 月謝が未払いのまま猶予を過ぎている月。この月には予約を入れられない（PY-10） */
     unpaidMonths: await unpaidMonths(ctx.db, s.id, ctx.now(), graceDays),
     /** 今月分の月謝の猶予の最後の日。過ぎてから在籍中にすると、入金の記録まで今月の予約を入れられない（PY-10） */
@@ -608,6 +615,7 @@ export async function lessonsOfTeacher(ctx: Ctx, actor: Actor, from: Date, to: D
       endsAt: reservations.endsAt,
       status: reservations.status,
       attendance: reservations.attendance,
+      cancelKind: reservations.cancelKind,
       hasRecord: sql<boolean>`exists (select 1 from ${lessonRecords} where ${lessonRecords.reservationId} = ${reservations.id})`,
     })
     .from(reservations)
@@ -617,7 +625,8 @@ export async function lessonsOfTeacher(ctx: Ctx, actor: Actor, from: Date, to: D
     .where(
       and(
         eq(reservations.teacherId, teacher.id),
-        inArray(reservations.status, ['pending', 'confirmed']),
+        // 今日から先は、取り消された予約も返す。朝に見た予定と違うときに、見まちがいではないと分かるように
+        or(inArray(reservations.status, ['pending', 'confirmed']), gte(reservations.startsAt, jst(dateOf(ctx.now())))),
         sql`${reservations.startsAt} >= ${from} and ${reservations.startsAt} < ${to}`,
       ),
     )

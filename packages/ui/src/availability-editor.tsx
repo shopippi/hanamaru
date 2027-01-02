@@ -481,7 +481,7 @@ function CalendarEditor({
               {/* 略して書いているスマホでだけ、読み方を説明する */}
               <p className="cal-legend">
                 <CalKey days={cal.days.map((x) => x.windows)}>空き時間</CalKey>
-                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">1件　予約の数</span>}
+                {cal.days.some((x) => x.reservations > 0) && <span className="cal-short">1件：予約の数</span>}
               </p>
             </div>
             <div ref={panel} className="pick-target">
@@ -510,16 +510,16 @@ function CalendarEditor({
                   {day.school.length === 0 ? (
                     <Warning title="この日は教室が休みです">対面のレッスンは予約できません。オンラインは、空き時間を入れると予約できます。</Warning>
                   ) : (
-                    <p className="small secondary">教室の受付: {day.school.map((w) => `${w.startTime}〜${w.endTime}`).join('、')}</p>
+                    <p className="small muted">教室の受付: {day.school.map((w) => `${w.startTime}〜${w.endTime}`).join('、')}</p>
                   )}
-                  {day.closures.length > 0 && <p className="small secondary">休講: {day.closures.map((c) => (c.startTime ? `${c.startTime}〜${c.endTime}` : '終日')).join('、')}</p>}
+                  {day.closures.length > 0 && <p className="small muted">休講: {day.closures.map((c) => (c.startTime ? `${c.startTime}〜${c.endTime}` : '終日')).join('、')}</p>}
                   <p>
                     {day.overridden ? 'この日だけの時間を使っています' : '「毎週の基本」の時間を使っています'}
                     。
                   </p>
                   <BookedList list={day.booked} />
                   <DayWindowRows windows={draft} onChange={setDraft} types={types} allowTrial={allowTrial} />
-                  {draft.length === 0 && <p className="small secondary">時間帯がないまま保存すると、この日は空いていない日になります。</p>}
+                  {draft.length === 0 && <p className="small muted">時間帯がないまま保存すると、この日は空いていない日になります。</p>}
                   <div className="stack-sm">
                     <Button block onClick={() => void submit.run({ date: day.date, windows: draft }, false)} pending={submit.pending}>
                       <span>この日の空き時間を<wbr />保存する</span>

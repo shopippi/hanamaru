@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button, ConfirmDialog, Panel, Select, TextField, WEEKDAY_LABELS, Warning, addDaysKey, dateKey, fmtDateKey, fmtMonthShort, fmtTime, useAction, useLoad, useToast, weekdayOfKey } from '@hanamaru/ui';
 import { api, type LessonType, type Slot, type StudentRow } from '../../api.js';
-import { CreditsLeft, StudentSelect, UnpaidNotice } from '../../parts.js';
+import { StudentNow, StudentSelect, UnpaidNotice } from '../../parts.js';
 import { NoTeacher, useStudentTeachers } from './student.js';
 
 // 毎週の繰り返し予約（RS-07）
@@ -14,7 +14,7 @@ function Shortages({ list, total }: { list: { month: string; left: number }[]; t
     <Warning title={only ? `${fmtMonthShort(only.month)}の回数が${-only.left}回足りません` : '回数が足りない月があります'}>
       {!only && <p>{list.map((s) => `${fmtMonthShort(s.month)}は${-s.left}回`).join('、')}足りません。</p>}
       <p>
-        {total}回とも予約できますが、{only ? `${fmtMonthShort(only.month)}の残りは−${-only.left}回になります。` : '残りがマイナスになります。'}あとで生徒の画面から回数を足してください。
+        月謝で付く回数を入れても足りません。{total}回とも予約できるので、足りない{only ? `${-only.left}回` : '分'}は、あとで生徒の詳細から足してください。
       </p>
     </Warning>
   );
@@ -60,7 +60,7 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
       setPreview(await api.post('/series/preview', { ...form, teacherId, weekday: Number(form.weekday) }));
       setConfirming(true);
     } catch (e) {
-      toast(e instanceof Error ? e.message : '確かめられませんでした', 'error');
+      toast(e instanceof Error ? e.message : '予約できる日を調べられませんでした', 'error');
     }
   });
   const [result, setResult] = useState<{
@@ -101,7 +101,7 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
             {result.studentName}さんの{result.created.length + result.skipped.length}回中{result.created.length}回を予約しました
           </p>
           {(result.warnings.length > 0 || result.skipped.length > 0) && (
-            <Warning title="確かめてください">
+            <Warning title={result.skipped.length > 0 ? '予約できなかった日があります' : '回数が足りない月があります'}>
               <ul className="todo-list">
                 {result.warnings.map((w) => (
                   <li key={w}>{w}</li>
@@ -122,7 +122,7 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
         </div>
       ) : (
       <div className="stack">
-        <p className="muted">各月の回数から使います。回数が足りない月があるときは、お知らせします。</p>
+        <p className="muted">各月の回数から使います。足りない月があるときは、予約する前に知らせます。</p>
         <div className="grid-form">
           <StudentSelect students={students} value={form.studentId} onChange={(v) => set('studentId')({ target: { value: v } })} />
           <Select label="担当講師" value={teacherId} onChange={set('teacherId')} disabled={!form.studentId || teachers.length === 0}>
@@ -185,7 +185,7 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
             )}
           </div>
         </div>
-        {form.studentId && assigned.data && <CreditsLeft credits={assigned.data.credits} />}
+        {form.studentId && assigned.data && <StudentNow credits={assigned.data.credits} planned={assigned.data.planned} upcoming={assigned.data.upcoming} />}
         {form.studentId && assigned.data && teachers.length === 0 && <NoTeacher studentId={form.studentId} />}
         {form.studentId && assigned.data && <UnpaidNotice studentId={form.studentId} months={assigned.data.unpaidMonths} />}
         <ConfirmDialog open={confirming} title={preview?.dates.length ? 'この内容で予約しますか' : '予約できる日がありません'} confirmLabel={preview?.dates.length ? `${preview.dates.length}回を予約する` : '予約する'} confirmDisabled={!preview?.dates.length} pending={create.pending} onCancel={() => setConfirming(false)} onConfirm={() => void create.run()}>
@@ -198,11 +198,11 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
               </div>
               <div>
                 <dt>講師</dt>
-                <dd>{teachers.find((t) => t.id === teacherId)?.name}</dd>
+                <dd className="regular">{teachers.find((t) => t.id === teacherId)?.name}</dd>
               </div>
               <div>
                 <dt>レッスン</dt>
-                <dd>{types.find((t) => t.id === form.lessonTypeId)?.name}</dd>
+                <dd className="regular">{types.find((t) => t.id === form.lessonTypeId)?.name}</dd>
               </div>
               <div>
                 <dt>日時</dt>
@@ -212,7 +212,7 @@ export function SeriesPanel({ initial, types, students, onDone, onCancel }: { in
               </div>
               <div>
                 <dt>期間</dt>
-                <dd>
+                <dd className="regular">
                   {/* 入れた日ではなく、実際に最初と最後のレッスンになる日 */}
                   <span className="nowrap">{fmtDateKey(preview?.dates[0] ?? first)}から</span><wbr />
                   <span className="nowrap">{fmtDateKey(preview?.dates.at(-1) ?? form.endDate)}まで</span>

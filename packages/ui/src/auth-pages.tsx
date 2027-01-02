@@ -43,7 +43,7 @@ export function Turnstile({ siteKey, onToken }: { siteKey: string | undefined; o
       {failed && (
         <Warning live title="送信前の確認を読み込めませんでした">
           <div className="stack-sm">
-            <p>電波のある場所で、もう一度お試しください。</p>
+            <p>電波のよい所で、もう一度お試しください。</p>
             <Button variant="secondary" onClick={() => (setFailed(false), setTries((n) => n + 1))}>
               もう一度読み込む
             </Button>
@@ -263,7 +263,7 @@ export function ResetRequestPage({ api, captchaSiteKey, help }: { api: Api; capt
     return (
       <AuthFrame title="メールを確認してください">
         <p>
-          <strong className="nowrap-soft">{email}</strong> が登録されていれば、パスワード再設定のリンクが届きます。リンクを開いて、新しいパスワードを決めてください。
+          <strong className="break">{email}</strong> が登録されていれば、パスワード再設定のリンクが届きます。リンクを開いて、新しいパスワードを決めてください。
         </p>
         <div className="stack-sm">
           <p>届かないときは、迷惑メールのフォルダと、アドレスの間違いをご確認ください。{help && 'それでも届かなければ、教室にご連絡ください。'}</p>
@@ -338,7 +338,7 @@ export function SetPasswordPage({ api, mode, help }: { api: Api; mode: 'invite' 
   if (done) {
     return (
       <AuthFrame title="設定しました">
-        <p>{email ? <><strong><MailText>{email}</MailText></strong> と、いま決めたパスワードでログインしてください。</> : '招待や再設定のメールが届いたメールアドレスと、いま決めたパスワードでログインしてください。'}</p>
+        <p>{email ? <><strong><MailText>{email}</MailText></strong> と、今決めたパスワードでログインしてください。</> : '招待や再設定のメールが届いたメールアドレスと、今決めたパスワードでログインしてください。'}</p>
         <a className="btn btn-primary btn-block" href="/login">
           ログイン画面へ
         </a>

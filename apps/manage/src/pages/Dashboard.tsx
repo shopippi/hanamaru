@@ -109,7 +109,7 @@ export function Dashboard() {
 
   return (
     <div>
-      <DayPanel label="ホーム">{data ? todayLine('予約', data.reservations.today.map((r) => ({ startsAt: r.startsAt, who: `${r.studentName}${r.studentId ? 'さん' : ''}` }))) : '\u00a0'}</DayPanel>
+      <DayPanel label="ホーム" items={data?.reservations.today.map((r) => ({ startsAt: r.startsAt, endsAt: r.endsAt, name: r.studentName, pending: r.status === 'pending' }))}>{data ? todayLine('予約', data.reservations.today.map((r) => ({ startsAt: r.startsAt, who: `${r.studentName}${r.studentId ? 'さん' : ''}` }))) : '\u00a0'}</DayPanel>
       <Loadable state={state} reload={reload} skeleton={<ColumnsSkeleton head={<Skeleton lines={2} />} />}>
         {(d) => {
           // 猶予を過ぎた未払いは、予約が自動で取り消されて、生徒が予約できなくなっている。いちばん先に知らせる

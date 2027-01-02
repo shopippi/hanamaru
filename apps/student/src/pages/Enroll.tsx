@@ -92,13 +92,17 @@ export function Enroll() {
             >
               <div className="stack-lg">
               {/* 選ぶ前に、今回だけの金額と、毎月の金額の2つがあることを知らせる（金額は下に書く） */}
-              <p>{month}分は、通う回数だけお支払いいただきます。{nextMonth}からは、毎月の月謝になります。</p>
+              <p>{month}分は、通う回数分のお支払いです。{nextMonth}からは、毎月の月謝になります。</p>
               <fieldset aria-describedby={errors.package ? 'package-error' : undefined}>
                 <legend className="section-legend">{month}分の回数</legend>
                 <p className="legend-note">
                   {month}末（今日を入れてあと{daysLeft}日）までに通う回数を選んでください。
                   {carry !== null && <span className="block-note">余った回数は、{carry}{nextMonth}末まで使えます。</span>}
                 </p>
+                <div className="legend-note">
+                  <p>レッスンの日時は、お支払いのあとに、空いている時間から選べます。通える日時があるかを先に知りたい方は、教室にご連絡ください。</p>
+                  <Contact />
+                </div>
                 <div className="choices">
                   {o.packages.map((p) => (
                     <label key={p.id} className="choice">
@@ -119,10 +123,6 @@ export function Enroll() {
                   ))}
                 </div>
                 {errors.package && <FieldError id="package-error">{errors.package}</FieldError>}
-                <div className="legend-note">
-                  <p>レッスンの日時は、お支払いのあとに、空いている時間から選べます。先に空きを知りたい方は、教室にご連絡ください。</p>
-                  <Contact />
-                </div>
               </fieldset>
               <fieldset className="stack-sm">
                 <legend className="section-legend">支払い方法</legend>
@@ -148,6 +148,7 @@ export function Enroll() {
                     ))}
                   </div>
                 )}
+                <p className="small muted">現金でのお支払いをご希望の方は、教室にご連絡ください。</p>
               </fieldset>
               <section className="stack-sm" aria-labelledby="terms-title">
                 <h2 id="terms-title">契約の内容</h2>
@@ -236,10 +237,6 @@ export function Enroll() {
                   申し込む
                 </Button>
                 <p className="small muted">領収書はメールでお送りします。</p>
-                </div>
-                <div className="stack-sm enroll-cash">
-                  <p className="small muted">現金でのお支払いをご希望の方は、教室にご連絡ください。</p>
-                  <Contact />
                 </div>
               </section>
             </form>

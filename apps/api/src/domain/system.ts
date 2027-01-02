@@ -124,7 +124,7 @@ export async function resendNotification(ctx: Ctx, actor: Actor, id: string): Pr
   const n = await loadFailedNotification(ctx, id);
   if (isRedacted(n.body)) {
     throw ruleViolation(
-      '招待・パスワード再設定のメールは、ここからは送り直せません。生徒への招待は、生徒の画面の「招待を送り直す」で送れます。ほかの方には、ログイン画面の「パスワードを忘れた方」から申し込んでもらってください',
+      '招待・パスワード再設定のメールは、ここからは送り直せません。生徒への招待は、生徒の詳細の「招待を送り直す」で送れます。ほかの方には、ログイン画面の「パスワードを忘れた方」から申し込んでもらってください',
     );
   }
   const ok = await ctx.notifier.retry(id);

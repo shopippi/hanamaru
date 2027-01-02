@@ -67,12 +67,14 @@ const MARK_TEXT: Record<LessonMark, string> = {
   late_cancel: 'キャンセル',
 };
 
-/** 回数券のマス。空いているマスは予約へ、予約のマスは予約一覧へ移れる */
+/** 回数券のマス。予約のマスは予約一覧へ移れる */
 const Cell = ({ to, children }: { to: string | null; children: ReactNode }) => (to ? <Link to={to}>{children}</Link> : <span className="cell">{children}</span>);
+
+/** 未予約のマスを1つずつ並べる数。これより多いときは、1つにまとめる */
+const MANY = 8;
 
 /** 今月の回数券。使った回には日付が入り、残りは空のマスで並ぶ */
 function Ticket({ h }: { h: HomeData }) {
-  const bookable = !h.blocker && !h.creditBlocker;
   const total = h.lessons.length + h.remaining;
   if (total === 0) return null;
   return (
@@ -96,11 +98,18 @@ function Ticket({ h }: { h: HomeData }) {
           </li>
         );
       })}
-      {Array.from({ length: h.remaining }, (_, i) => (
-        <li key={i} className="open">
-          <Cell to={bookable ? '/book' : null}>未予約</Cell>
+      {/* とても多いときは、マスを並べずに1つにまとめる（下のボタンが遠くならないように） */}
+      {h.remaining > MANY ? (
+        <li className="open many">
+          <Cell to={null}>未予約 {h.remaining}回</Cell>
         </li>
-      ))}
+      ) : (
+        Array.from({ length: h.remaining }, (_, i) => (
+          <li key={i} className="open">
+            <Cell to={null}>未予約</Cell>
+          </li>
+        ))
+      )}
     </ul>
   );
 }
@@ -191,39 +200,54 @@ function Overdue({ h }: { h: HomeData }) {
 const DueBy = ({ h }: { h: HomeData }) =>
   h.paymentDueBy && (
     <p>
-      <strong className="nowrap">{fmtDateKey(h.paymentDueBy)}まで</strong>に確認できないと、{fmtMonthShort(h.month)}の予約を取り消します。新しい予約もできなくなります。
+      <strong className="unit">{fmtDateKey(h.paymentDueBy)}まで</strong>に確認できないと、{fmtMonthShort(h.month)}の予約を取り消します。
     </p>
   );
 
-/** 今月分のお支払いが要るとき、いちばん上に出す。何をすればよいかと、そのボタンを同じ枠に置く */
-function PaymentRequest({ h, action, changed }: { h: HomeData; action: ReactNode; /** カードの画面から戻ってきた */ changed: boolean }) {
+/** カードから引き落とせなかったとき。すぐに払う道を先に、カードを変えて待つ道をその次に置く（PY-11） */
+function FailedRequest({ h, pay, change, changed }: { h: HomeData; /** すぐに払うボタン。Stripe の請求がなければ null */ pay: ReactNode; change: ReactNode; /** カードの画面から戻ってきた */ changed: boolean }) {
   const month = fmtMonthShort(h.month);
-  const failed = h.payment === 'failed';
+  return (
+    <Warning title={`${month}分のお支払いができませんでした`}>
+      <div className="stack-sm">
+        {h.paymentAmount !== null && <Amount month={h.month} amount={h.paymentAmount} />}
+        {changed && <p>カードを変更した方は、このままお待ちください。数日のうちに、もう一度引き落とします。</p>}
+        <div className="pay-again">
+          {!changed && pay}
+          {change}
+          {changed && pay}
+        </div>
+        {!changed && <p>カードの変更だけのときは、数日のうちに、もう一度引き落とします。</p>}
+        <p>お支払いを確認できるまで、{month}分の回数は付きません。{h.blocker && '新しい予約もできません。'}</p>
+        <DueBy h={h} />
+        <Contact />
+      </div>
+    </Warning>
+  );
+}
+
+/** 今月分のお支払いが要るとき、いちばん上に出す。何をすればよいかと、そのボタンを同じ枠に置く */
+function PaymentRequest({ h, action }: { h: HomeData; action: ReactNode }) {
+  const month = fmtMonthShort(h.month);
   const body = (
     <div className="stack-sm">
       {h.paymentAmount !== null && <Amount month={h.month} amount={h.paymentAmount} />}
       <p>
-        {failed && changed
-          ? 'カードの変更がお済みなら、このままお待ちください。数日のうちに、もう一度引き落とします。'
-          : failed
-          ? 'カードを変更すると、数日のうちにもう一度引き落とします。お急ぎのときは教室にご連絡ください。'
-          : h.paymentMethod === 'cash'
+        {h.paymentMethod === 'cash'
             ? '教室で、現金でお支払いください。'
             : !action
               ? 'お支払いの方法は、教室にご連絡ください。'
               : 'お支払いをする専用の画面（Stripe社）が開きます。'}
         {h.blocker && '確認できるまで、新しい予約はできません。'}
       </p>
-      {/* カードの変更では、数日待つことになる。期限が近い人が、すぐに払える道も書く（PY-11） */}
-      {failed && <p>期限が近いときは、「月謝のお支払いができませんでした」のメールにある「お支払い画面」から、すぐにお支払いいただけます。</p>}
       {/* 放っておくとどうなるかを、そうなる前に書く（PY-15） */}
       <DueBy h={h} />
       {action}
-      {(failed || h.blocker || !action) && <Contact />}
+      {(h.blocker || !action) && <Contact />}
     </div>
   );
-  return failed || h.blocker ? (
-    <Warning title={failed ? `${month}分のお支払いができませんでした` : `${month}分のお支払いが確認できていません`}>{body}</Warning>
+  return h.blocker ? (
+    <Warning title={`${month}分のお支払いが確認できていません`}>{body}</Warning>
   ) : (
     <Notice>
       <p>
@@ -251,7 +275,8 @@ export function Home() {
     if (!waitingPayment) return;
     const t = setTimeout(() => (setPolls((n) => n + 1), reload()), 3000);
     return () => clearTimeout(t);
-  }, [waitingPayment, data, reload]);
+    // polls を入れておく: 通信に失敗して中身が変わらなくても、次の確認へ進む
+  }, [waitingPayment, polls, data, reload]);
 
   // 外の画面（お支払い・カードの登録・カードの変更）へ移る操作。失敗したら、何を開けなかったかを出す
   const useOpen = (path: string, name: string) =>
@@ -265,6 +290,7 @@ export function Home() {
     });
   // コンビニ・PayPay の今月分の決済画面を開く（PY-16）。メールのリンク（?billing=pay）からも開く
   const monthlyPay = useOpen('monthly-payment', 'お支払い画面');
+  const payFailed = useOpen('failed-invoice', 'お支払い画面');
   const portal = useOpen('billing-portal', 'カードの画面');
   // カードの登録（PY-03）。今月分が未払いなら、その支払いと一緒に登録する
   const register = useOpen('card-registration', 'カードの登録画面');
@@ -278,7 +304,7 @@ export function Home() {
     if (!waitingCard) return;
     const t = setTimeout(() => (setCardPolls((n) => n + 1), reload()), 3000);
     return () => clearTimeout(t);
-  }, [waitingCard, data, reload]);
+  }, [waitingCard, cardPolls, data, reload]);
 
   // 決済失敗のメールのリンク（?billing=update）から開いたら、カード管理画面へ（PY-11、MB-04）。
   // カード登録のお願いのメールのリンク（?billing=register）から開いたら、カードの登録へ
@@ -306,11 +332,19 @@ export function Home() {
           <Button onClick={() => void register.run()} pending={register.pending} pendingLabel="開いています…">
             <span>カードを登録して<wbr />{month}分を払う</span>
           </Button>
-        ) : h.payment === 'failed' ? (
-          <Button variant={cardChanged ? 'secondary' : 'primary'} onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
+        ) : null;
+        // 自動の引き落としに失敗した月。自分で払い直す月（コンビニなど）は payAction のほう
+        const debitFailed = h.payment === 'failed' && !payAction;
+        const payNow = h.invoicePayable && (
+          <Button variant={cardChanged ? 'secondary' : 'primary'} onClick={() => void payFailed.run()} pending={payFailed.pending} pendingLabel="開いています…">
+            <span>{month}分を<wbr />今すぐ払う</span>
+          </Button>
+        );
+        const changeCard = (
+          <Button variant={h.invoicePayable || cardChanged ? 'secondary' : 'primary'} onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
             カードを変更する
           </Button>
-        ) : null;
+        );
         return (
           <div className="stack">
             <h1 className="visually-hidden">ホーム</h1>
@@ -341,11 +375,11 @@ export function Home() {
             {unconfirmed && (
               <Notice live>
                 {waitingPayment ? (
-                  'お支払いを確認しています。確認できると回数が付きます。この画面のままお待ちください。'
+                  'お支払いを確認しています。確認できると、予約できるようになります。この画面のままお待ちください。'
                 ) : (
                   <StillChecking onRetry={() => (setPolls(0), reload())}>確認に時間がかかっています。お支払いがお済みなら、もう一度お支払いいただく必要はありません。</StillChecking>
                 )}
-                {h.paymentMethod === 'konbini' && <p>コンビニ払いの場合は、店頭でお支払いいただいたあとに回数が付きます。</p>}
+                {h.paymentMethod === 'konbini' && <p>コンビニ払いのときは、店頭でお支払いいただいたあと、予約できるようになります。</p>}
               </Notice>
             )}
             {!active ? (
@@ -358,14 +392,17 @@ export function Home() {
                       <h2 id="enroll-title">入会手続き</h2>
                     </div>
                     {h.payment === 'confirming' ? (
-                      // 前に決済画面を開いている。払い終えた人が、もう一度払わないように、手続きのボタンは目立たせない
+                      // 前に決済画面を開いているが、払い終えたかは分からない。どちらの人も、次にすることが分かるようにする
                       <>
-                        <p className="credit-lead">お支払いを確認しています</p>
-                        <p className="credit-text">お済みの方は、このままお待ちください。確認できると、レッスンを予約できます。</p>
-                        <p className="credit-next">
-                          <span>お支払いがまだの方</span>
-                          <Link to="/enroll">入会手続きへ進む</Link>
-                        </p>
+                        <p className="credit-lead">お支払いはお済みですか</p>
+                        <p className="credit-text">お済みの方は、確認できると、レッスンを予約できるようになります。もう一度お支払いいただく必要はありません。</p>
+                        <Button variant="secondary" block onClick={reload}>
+                          お支払いをもう一度確認する
+                        </Button>
+                        <p className="credit-text">まだの方は、入会手続きから続けられます。</p>
+                        <Link className="btn btn-secondary btn-block" to="/enroll">
+                          入会手続きへ進む
+                        </Link>
                       </>
                     ) : (
                       <>
@@ -393,7 +430,7 @@ export function Home() {
                 <div className="stack-lg">
                   {h.overdue.length > 0 && <Overdue h={h} />}
                   {payRequest ? (
-                    <PaymentRequest h={h} action={payAction} changed={cardChanged} />
+                    debitFailed ? <FailedRequest h={h} pay={payNow} change={changeCard} changed={cardChanged} /> : <PaymentRequest h={h} action={payAction} />
                   ) : (
                     h.blocker && h.overdue.length === 0 && (
                       <Warning title={h.blocker}>
@@ -441,9 +478,11 @@ export function Home() {
                                 日時を変更する
                               </Link>
                             )}
-                            <Link className="link-btn quiet" to="/reservations">
-                              {h.nextReservation.canChange ? 'キャンセル' : '予約を見る'}
-                            </Link>
+                            {h.nextReservation.canCancel && (
+                              <Link className="link-btn quiet" to={`/reservations?cancel=${h.nextReservation.id}`}>
+                                キャンセルする
+                              </Link>
+                            )}
                           </p>
                           {h.nextReservation.status === 'pending' && (
                             <p className="rows-sub">
@@ -470,15 +509,14 @@ export function Home() {
                       </p>
                       {h.paymentAmount !== null && h.payment !== 'none' && <p className="rows-sub num">{fmtYen(h.paymentAmount)}（税込）</p>}
                       {h.autopay && !h.needsCard && h.payment !== 'failed' && h.payment !== 'unpaid' && (
-                        <p className="rows-sub">{h.nextChargeOn ? `${fmtMonthShort(h.nextMonth.month)}分は、${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}にカードから引き落とします。` : '来月からの引き落としはありません。'}</p>
+                        <p className="rows-sub">{h.nextChargeOn ? `${fmtMonthShort(h.nextMonth.month)}分は、${fmtDateKey(h.nextChargeOn).replace(/（.*/, '')}に引き落とします。` : '来月からの引き落としはありません。'}</p>
                       )}
                       {h.autopay && !h.needsCard && !payRequest && (
                         <>
-                          <p className="rows-sub">領収書はメールでお送りします。</p>
-                          <p className="rows-sub">カードの手続きをする専用の画面（Stripe社）が開きます。</p>
-                          <button type="button" className="link-btn" onClick={() => void portal.run()} disabled={portal.pending}>
-                            {portal.pending ? '開いています…' : <span>カードの変更・<wbr />お支払いの記録</span>}
-                          </button>
+                          <Button variant="link" onClick={() => void portal.run()} pending={portal.pending} pendingLabel="開いています…">
+                            <span>カードの変更・<wbr />お支払いの記録</span>
+                          </Button>
+                          <p className="small muted">Stripe社の画面が開きます。領収書はメールでもお送りします。</p>
                         </>
                       )}
                     </Row>

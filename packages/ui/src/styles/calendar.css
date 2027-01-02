@@ -260,6 +260,20 @@
 .rule-read li > :first-child {
   min-width: 7em;
 }
+/* 狭い場所では、「編集する」を曜日と同じ行に置く */
+@container place (max-width: 30rem) {
+  .week-rules > div:has(> .rule-read) {
+    position: relative;
+  }
+  .rule-read li {
+    padding: 2px 0;
+  }
+  .week-rules .rule-read .link-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+}
 .rule-read .link-btn {
   flex: none;
   justify-content: flex-end;

@@ -162,9 +162,12 @@ table.table {
   .table.rows-sm td[data-m='rest'] {
     flex: 1 1 13em;
   }
-  /* 生徒の一覧。2行目の左に保護者、右に電話。入りきらなければ、電話だけを次の行に置く */
+  /* 生徒の一覧。2行目の左に電話、右に保護者（保護者のない生徒でも、電話の位置が動かない）。入りきらなければ、保護者だけを次の行に置く */
+  .table.rows-sm .row-link > td[data-m='sub-end'] {
+    order: 1;
+  }
   .table.rows-sm .row-link > td[data-m='sub'] {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     max-width: 100%;
   }
   .table.rows-sm td[data-m='action'] {

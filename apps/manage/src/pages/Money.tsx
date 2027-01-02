@@ -236,7 +236,7 @@ export function Payments() {
             </div>
           )}
         </Loadable>
-        <p className="small muted">入会と単発の入金は、ここには出ません。生徒の画面とCSVで確かめられます。</p>
+        <p className="small muted">入会と単発の入金は、ここには出ません。生徒の詳細とCSVで確かめられます。</p>
         <details>
           <summary>入金履歴をCSVで書き出す</summary>
           <div className="stack">
@@ -327,7 +327,7 @@ function ChargeItems({ chargeId, title, onChanged }: { chargeId: string; title: 
   const pay = useAction(async (id: string) => {
     try {
       await api.post(`/charge-items/${id}/paid`);
-      toast('入金済みにしました');
+      toast('入金を記録しました');
       setTarget(null);
       reload();
       onChanged();
@@ -351,14 +351,14 @@ function ChargeItems({ chargeId, title, onChanged }: { chargeId: string; title: 
               ) : (
                 <>
                   <Flag>未払い</Flag>
-                  <Button variant="secondary" aria-label={`${i.studentName}さんを入金済みにする`} onClick={() => setTarget(i)}>
-                    入金済みにする
+                  <Button variant="secondary" aria-label={`${i.studentName}さんの現金の入金を記録する`} onClick={() => setTarget(i)}>
+                    入金を記録する
                   </Button>
                 </>
               )}
             </li>
           ))}
-          <CashDialog open={!!target} studentName={target?.studentName ?? ''} what={title} amount={target?.amount ?? null} effect={[]} pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)} />
+          <CashDialog open={!!target} studentName={target?.studentName ?? ''} what={title} amount={target?.amount ?? null} effect={[]} kept="生徒の詳細とCSV" pending={pay.pending} onCancel={() => setTarget(null)} onConfirm={() => target && void pay.run(target.id)} />
         </ul>
       )}
     </Loadable>
@@ -412,7 +412,10 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
           <fieldset>
             <legend className="field-label">請求する生徒</legend>
             <div className="spread">
-              <span className="small muted">{ids.length}人を選択中</span>
+              <span className="small muted">
+                {ids.length}人を選択中
+                {ids.length > 0 && ids.length < list.length && `（${list.filter((s) => ids.includes(s.id)).map((s) => s.name).join('、')}）`}
+              </span>
               <button type="button" className="link-btn" onClick={() => setIds(ids.length === list.length ? [] : list.map((s) => s.id))}>
                 {ids.length === list.length ? 'すべて外す' : 'すべて選ぶ'}
               </button>
@@ -435,7 +438,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
         <dl className="summary">
           <div>
             <dt>請求の名前</dt>
-            <dd>{title}</dd>
+            <dd className="regular">{title}</dd>
           </div>
           <div>
             <dt>金額（税込）</dt>
@@ -445,7 +448,7 @@ function NewCharge({ onDone, onCancel }: { onDone: (message: string) => void; on
           </div>
           <div>
             <dt>期限</dt>
-            <dd className="num">{dueDate && fmtDateKey(dueDate)}</dd>
+            <dd className="regular num">{dueDate && fmtDateKey(dueDate)}</dd>
           </div>
         </dl>
         <div className="stack-sm">
@@ -621,7 +624,7 @@ export function Pricing() {
                             >
                               料金を改定する
                             </button>
-                            <button type="button" className="link-btn quiet" aria-label={`${c.name}を編集する`} onClick={() => setEdit({ id: c.id, was: c, name: c.name, active: c.active })}>
+                            <button type="button" className="link-btn" aria-label={`${c.name}を編集する`} onClick={() => setEdit({ id: c.id, was: c, name: c.name, active: c.active })}>
                               編集する
                             </button>
                           </td>
@@ -717,8 +720,8 @@ export function Pricing() {
       >
         {edit && (
           <div className="stack">
-            <TextField label="名前" hint="生徒の画面とメールにも、この名前が出ます" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-            <Checkbox label="新しい生徒に選べるようにする" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />
+            <TextField label="名前" hint="生徒のアプリとメールにも、この名前が出ます" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            <Checkbox label="非表示にする" checked={!edit.active} onChange={(e) => setEdit({ ...edit, active: !e.target.checked })} />
             {!edit.active && <p>生徒の登録とコースの変更で、選べなくなります。{students.data?.some((s) => s.courseId === edit.id) && `今このコースの${peopleOf(edit.id)}は、そのまま続きます。`}</p>}
           </div>
         )}
@@ -758,11 +761,11 @@ export function Pricing() {
               </div>
               <div>
                 <dt>これから入会する生徒</dt>
-                <dd>今日から新しい料金</dd>
+                <dd className="regular">今日から新しい料金</dd>
               </div>
               <div>
                 <dt>今の生徒</dt>
-                <dd>{revise.applyToExisting ? `${peopleOf(revise.courseId)}が${fmtMonth(revise.effectiveMonth)}分から新しい料金` : '変わりません'}</dd>
+                <dd className="regular">{revise.applyToExisting ? `${peopleOf(revise.courseId)}が${fmtMonth(revise.effectiveMonth)}分から新しい料金` : '変わりません'}</dd>
               </div>
             </dl>
             {revise.planned && (

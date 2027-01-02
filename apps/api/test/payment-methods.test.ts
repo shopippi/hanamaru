@@ -22,7 +22,7 @@ describe('PY-04 使える支払い方法', () => {
     const { f, pkg, student, actor } = await enrolling();
     expect((await enrollmentOptions(f.ctx, actor, student.id)).methods.map((m) => m.method)).toEqual(['card']);
     for (const method of ['konbini', 'paypay'] as const) {
-      await expect(startEnrollment(f.ctx, actor, student.id, { packageId: pkg.id, method, agreed: true })).rejects.toThrow('いまは使えません');
+      await expect(startEnrollment(f.ctx, actor, student.id, { packageId: pkg.id, method, agreed: true })).rejects.toThrow('今は使えません');
     }
     expect(f.gateway.checkouts).toHaveLength(0);
   });
@@ -30,9 +30,9 @@ describe('PY-04 使える支払い方法', () => {
   test('PY-04 管理者も、止めている支払い方法の生徒は登録・変更できない。カードと現金はできる', async () => {
     const f = await setup();
     const base = { accountEmail: 'new-family@example.test', name: '花子', status: 'active' };
-    await expect(createStudent(f.ctx, f.admin, { ...base, billingMethod: 'konbini' })).rejects.toThrow('いまは使えません');
+    await expect(createStudent(f.ctx, f.admin, { ...base, billingMethod: 'konbini' })).rejects.toThrow('今は使えません');
     const s = await createStudent(f.ctx, f.admin, { ...base, billingMethod: 'cash' });
-    await expect(updateStudent(f.ctx, f.admin, s.id, { billingMethod: 'paypay' })).rejects.toThrow('いまは使えません');
+    await expect(updateStudent(f.ctx, f.admin, s.id, { billingMethod: 'paypay' })).rejects.toThrow('今は使えません');
     await updateStudent(f.ctx, f.admin, s.id, { billingMethod: 'card' });
   });
 

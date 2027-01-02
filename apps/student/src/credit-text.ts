@@ -16,7 +16,7 @@ export function carryText(h: Home): string[] {
   const next = fmtMonthShort(h.nextMonth.month);
   return [
     h.carried > 0 ? `${h.carried === h.remaining ? '' : `うち${h.carried}回は`}先月からの分で、${month}末まで使えます。` : '',
-    h.carriesOver ? `${h.carried > 0 ? 'ほかの使わなかった回数は' : `${month}に使わなかった回数は`}、${next}末まで使えます。` : '',
+    h.carriesOver ? `${h.carried > 0 ? 'ほかの使わなかった回数は' : `${month}に使わなかった回数は`}、${next}1日に${next}分へ足します。${next}末まで使えます。` : '',
     h.expires ? `使わなかった回数は、${month}の末日でなくなります。` : '',
   ].filter(Boolean);
 }

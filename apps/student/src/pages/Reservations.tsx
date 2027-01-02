@@ -54,19 +54,17 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
         <dl className="num">
           {r.canChange && (
             <div>
-              <dt>変更</dt>
+              <dt>変更の締切</dt>
               <dd>
-                <span className="nowrap">{fmtDateTime(r.changeDeadline)}まで</span>
+                <span className="nowrap">{fmtDateTime(r.changeDeadline)}</span>
               </dd>
             </div>
           )}
           {refundable && (
             <div>
-              <dt>キャンセル</dt>
+              <dt>キャンセルの締切</dt>
               <dd>
-                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}までなら、</span><wbr />
-                <span className="nowrap">回数が戻ります。</span><wbr />
-                <span className="nowrap">過ぎると、回数は戻りません。</span>
+                <span className="nowrap">{fmtDateTime(r.cancelDeadline)}</span>
               </dd>
             </div>
           )}
@@ -88,7 +86,12 @@ function Limits({ r, spare }: { r: Reservation; /** 同じ月に、別の予約�
         ) : (
           <p>日時を変えたいときは、キャンセルする前に、空いている日時を教室にご確認ください。</p>
         ))}
-      {!refundable && <p>キャンセルの締切を過ぎました。キャンセルしても、回数は戻りません。</p>}
+      {!refundable && (
+        <>
+          <p>キャンセルの締切を過ぎたため、お休みやキャンセルでも、回数は戻りません。お休みや遅れは、教室にご連絡ください。</p>
+          <Contact />
+        </>
+      )}
     </div>
   );
 }
@@ -154,7 +157,7 @@ export function Reservations() {
   // 予約の画面から来たときは、いま入れた（変えた）予約に印を付ける。読み込み直したら消す
   const location = useLocation();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [{ booked: justBooked, changed }] = useState(() => (location.state ?? {}) as { booked?: string; changed?: boolean });
   useEffect(() => {
     if (justBooked) void navigate({ search: location.search }, { replace: true, state: null });
@@ -171,6 +174,13 @@ export function Reservations() {
       toast(e instanceof Error ? e.message : 'キャンセルの内容を確認できませんでした。もう一度お試しください', 'error');
     }
   });
+  // ホームの「キャンセルする」から来たときは、その予約を確かめる窓をそのまま開く。開いたら宛先から消し、読み込み直しても開かないようにする
+  const asked = params.get('cancel');
+  useEffect(() => {
+    if (!asked || state.kind !== 'ready') return;
+    setParams((p) => (p.delete('cancel'), p), { replace: true });
+    if (state.data.some((r) => r.id === asked && r.canCancel)) void openCancel.run(asked);
+  }, [asked, state.kind]);
   const cancel = useAction(async (id: string) => {
     try {
       const r = await api.post<{ refunded: boolean }>(`/reservations/${id}/cancel`);
@@ -208,6 +218,8 @@ export function Reservations() {
           // 教室の側の取り消しでなくなったレッスンも、その時間が過ぎるまでは予約と並べる。うっかり教室へ来ないように
           const upcoming = list.filter((r) => r.mark === 'booked' || r.mark === 'pending' || r.mark === 'now' || r.off);
           const past = list.filter((r) => !upcoming.includes(r)).reverse();
+          const mineSoon = upcoming.filter((r) => r.canCancel);
+          const late = mineSoon.some((r) => new Date(r.cancelDeadline) <= new Date());
           return (
             <div className={upcoming.length > 0 ? 'list-cols' : 'stack-lg'}>
               {upcoming.length === 0 ? (
@@ -230,6 +242,8 @@ export function Reservations() {
                   }
                 />
               ) : (
+                <div>
+                {mineSoon.some((r) => new Date(r.cancelDeadline) > new Date()) && <p className="limit-note">締切までにキャンセルすると、回数が戻ります。締切を過ぎると、戻りません。</p>}
                 <ul className="days mine">
                   {upcoming.map((r) => (
                     <li key={r.id} className="day">
@@ -268,9 +282,10 @@ export function Reservations() {
                     </li>
                   ))}
                 </ul>
+                </div>
               )}
               <div className="stack-lg">
-                {upcoming.length > 0 && (
+                {upcoming.length > 0 && !late && (
                   <div>
                     <p>当日のお休みや遅れは、教室にご連絡ください。</p>
                     <Contact />

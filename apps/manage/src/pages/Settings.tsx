@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Checkbox, ConfirmDialog, Loadable, PageHeader, Panel, RowsSkeleton, SaveBar, Select, Skeleton, TextField, fmtDateTime, useAction, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
+import { Button, Checkbox, ConfirmDialog, Loadable, PageHeader, Panel, RowsSkeleton, SaveBar, Select, Skeleton, TextField, fmtDateTime, useAction, useLoad, useToast, useUnsaved } from '@hanamaru/ui';
 import { api, type LessonType } from '../api.js';
 import { None } from '../parts.js';
 
@@ -109,7 +109,7 @@ export function SettingsPage() {
                 <div className="stack">
                   <TextField label="電話番号" optional type="tel" inputMode="tel" value={s.contactPhone} onChange={(e) => set('contactPhone', e.target.value)} />
                   <TextField label="メールアドレス" optional type="email" inputMode="email" value={s.contactEmail} onChange={(e) => set('contactEmail', e.target.value)} />
-                  <p className="small muted">入力したものだけを、生徒の画面とお知らせのメールに出します。</p>
+                  <p className="small muted">入力したものだけを、生徒のアプリとお知らせのメールに出します。</p>
                 </div>
               </Panel>
               <Panel title="予約">
@@ -247,9 +247,9 @@ function Catalog() {
                         {t.kind === 'group' ? `グループ（定員${t.capacity}人）` : '個人'}・{t.durationMinutes}分{t.online ? '・オンライン' : ''}
                       </span>
                     </span>
-                    <button type="button" className={t.active ? 'link-btn quiet' : 'link-btn'} aria-label={`${t.name}を${t.active ? '停止する' : '再開する'}`} disabled={run.pending} onClick={() => void run.run(() => api.patch(`/lesson-types/${t.id}`, { ...t, active: !t.active }), t.active ? `${t.name}を停止しました` : `${t.name}を再開しました`)}>
+                    <Button variant="link" className={t.active ? 'quiet' : undefined} aria-label={`${t.name}を${t.active ? '停止する' : '再開する'}`} pending={run.pending} onClick={() => void run.run(() => api.patch(`/lesson-types/${t.id}`, { ...t, active: !t.active }), t.active ? `${t.name}を停止しました` : `${t.name}を再開しました`)}>
                       {t.active ? '停止する' : '再開する'}
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -276,9 +276,9 @@ function Catalog() {
                         {!r.active && '（停止中）'}
                       </span>
                     </span>
-                    <button type="button" className={r.active ? 'link-btn quiet' : 'link-btn'} aria-label={`${r.name}を${r.active ? '停止する' : '再開する'}`} disabled={run.pending} onClick={() => void run.run(() => api.patch(`/rooms/${r.id}`, { name: r.name, active: !r.active }), r.active ? `${r.name}を停止しました` : `${r.name}を再開しました`)}>
+                    <Button variant="link" className={r.active ? 'quiet' : undefined} aria-label={`${r.name}を${r.active ? '停止する' : '再開する'}`} pending={run.pending} onClick={() => void run.run(() => api.patch(`/rooms/${r.id}`, { name: r.name, active: !r.active }), r.active ? `${r.name}を停止しました` : `${r.name}を再開しました`)}>
                       {r.active ? '停止する' : '再開する'}
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -364,9 +364,9 @@ function InviteCodes() {
       title="招待コード"
       flush
       actions={
-        <button type="button" className="link-btn" disabled={create.pending} onClick={() => void create.run()}>
+        <Button variant="link" pending={create.pending} onClick={() => void create.run()}>
           招待コードを作る
-        </button>
+        </Button>
       }
     >
       <Loadable state={state} reload={reload} skeleton={<Skeleton lines={3} />}>

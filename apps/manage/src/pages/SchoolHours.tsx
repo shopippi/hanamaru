@@ -99,7 +99,7 @@ export function SchoolHours() {
     <div>
       <PageHeader title="受付日" description="受付時間を設定していない日は、対面の予約を受け付けません。オンラインは、講師の空き時間で受け付けます。" />
       {done && (
-        <div className="above">
+        <div className="stack">
           <CancelledPanel affected={done} lead="教室の都合でお休みになったことを、" onClose={() => setDone(null)} />
         </div>
       )}
@@ -166,7 +166,7 @@ export function SchoolHours() {
                   <p className="field-label">曜日でまとめて選ぶ</p>
                   <div className="row" role="group" aria-label="曜日でまとめて選ぶ">
                     {WEEKDAY_LABELS.map((w, i) => (
-                      <button key={w} type="button" className="btn btn-secondary btn-icon weekday" onClick={() => selectWeekday(i)} aria-label={`${w}曜日をすべて選ぶ`}>
+                      <button key={w} type="button" className="btn btn-secondary btn-icon" onClick={() => selectWeekday(i)} aria-label={`${w}曜日をすべて選ぶ`}>
                         {w}
                       </button>
                     ))}

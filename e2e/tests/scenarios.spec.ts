@@ -261,16 +261,13 @@ test('RS-07 管理者が毎週の繰り返し予約を作ると、各回が生�
   await a.getByLabel('曜日').selectOption({ label: '月曜日' });
   await a.getByLabel('開始時刻').fill('18:00');
   await a.getByRole('button', { name: '内容を確かめる' }).click();
-  // 作る前に、だれの・いつの予約か、何回入るか、回数が足りるかを確かめる（UI-15）
+  // 作る前に、だれの・いつの予約か、何回入るかを確かめる（UI-15）。回数が足りない月の知らせは API のテストで見る
   const confirm = a.getByRole('dialog');
   await expect(confirm).toContainText(NAME);
   await expect(confirm).toContainText('毎週月曜日 18:00から');
   await expect(confirm).toContainText('生徒にメールは送りません');
-  await expect(confirm.getByText(/回数が\d+回足りません/).first()).toBeVisible();
   await confirm.getByRole('button', { name: /^\d+回を予約する$/ }).click();
   await expect(a.getByText(/\d+回中\d+回を予約しました/)).toBeVisible();
-  // 回数が足りない月は警告が出る
-  await expect(a.getByText(/回数が\d+回足りません/).first()).toBeVisible();
   await a.context().close();
 
   const s = await studentPage(browser);
@@ -523,9 +520,9 @@ test('PY-17 / PY-15 単発の請求の入金状況が分かり、入金履歴を
   await a.getByRole('dialog').getByRole('button', { name: '請求する' }).click();
   await expect(a.getByText(/\d+人に「発表会参加費」を請求しました/)).toBeVisible();
   await a.getByRole('button', { name: /発表会参加費/ }).click();
-  await a.getByRole('button', { name: '入金済みにする' }).first().click();
-  await a.getByRole('dialog').getByRole('button', { name: /円を入金済みにする$/ }).click();
-  await expect(a.getByText('入金済みにしました')).toBeVisible();
+  await a.getByRole('button', { name: /の現金の入金を記録する$/ }).first().click();
+  await a.getByRole('dialog').getByRole('button', { name: /円の入金を記録する$/ }).click();
+  await expect(a.getByText('入金を記録しました').first()).toBeVisible();
   await expect(a.getByText(/\d+人中1人が入金済み/)).toBeVisible();
 
   // 日付は日本時間で（UTC の日付だと、日本時間の0時〜9時に流したとき今日の入金が範囲から外れる）
@@ -596,7 +593,7 @@ test('3.4 / PY-07 / PY-09 / PY-10 月が変わると請求が並び、猶予を�
     await a.getByRole('heading', { name: '入金', level: 1 }).waitFor();
     await a.goto(`${MANAGE}/payments?month=${ym}`);
     await a.locator('tr', { hasText: '山田 はな太郎' }).getByRole('button', { name: '現金の入金を記録' }).click();
-    await a.getByRole('dialog').getByRole('button', { name: /円を入金済みにする$/ }).click();
+    await a.getByRole('dialog').getByRole('button', { name: /円の入金を記録する$/ }).click();
     await expect(a.getByText(/山田 はな太郎さんの\d+月分を入金済みにしました/)).toBeVisible();
     await p.reload();
     await expect(p.getByText(/お支払いが確認できていない?/)).toHaveCount(0);

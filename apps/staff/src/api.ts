@@ -20,6 +20,8 @@ export interface Lesson {
   status: string;
   hasRecord: boolean;
   attendance: 'scheduled' | 'attended' | 'no_show';
+  /** 取り消された予約（今日から先の分だけ届く） */
+  cancelKind: string | null;
 }
 
 export interface LessonRecord {

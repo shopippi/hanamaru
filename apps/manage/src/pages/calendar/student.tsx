@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
 import { Warning, useLoad } from '@hanamaru/ui';
 import { api } from '../../api.js';
-import { type Credit } from '../../parts.js';
+import { type Credit, type Planned } from '../../parts.js';
 
 // 代理予約と繰り返し予約で、選んだ生徒について調べるもの
 
-/** 選んだ生徒の担当講師・残り回数・未払いの月 */
+/** 選んだ生徒の担当講師・残り回数・これからの予約・未払いの月 */
 export function useStudentTeachers(studentId: string) {
   return useLoad(
     () =>
@@ -14,9 +14,11 @@ export function useStudentTeachers(studentId: string) {
             .get<{
               teachers: { id: string; name: string }[];
               credits: Credit[];
+              planned: Planned;
+              upcoming: string[];
               unpaidMonths: string[];
             }>(`/students/${studentId}`)
-        : Promise.resolve({ teachers: [], credits: [], unpaidMonths: [] }),
+        : Promise.resolve({ teachers: [], credits: [], planned: {}, upcoming: [], unpaidMonths: [] }),
     [studentId],
   );
 }
@@ -25,7 +27,7 @@ export function useStudentTeachers(studentId: string) {
 export function NoTeacher({ studentId }: { studentId: string }) {
   return (
     <Warning title="担当の講師が決まっていません">
-      <Link to={`/students/${studentId}`}>生徒の画面で担当講師を決める</Link>
+      <Link to={`/students/${studentId}`}>生徒の詳細で担当講師を決める</Link>
     </Warning>
   );
 }

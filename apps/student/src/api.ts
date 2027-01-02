@@ -27,7 +27,7 @@ export interface Home {
   remaining: number;
   /** opensOn: まだ公開していないとき、予約の受付が始まる日 */
   nextMonth: { month: string; remaining: number; opensOn: string | null };
-  nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean; canChange: boolean } | null;
+  nextReservation: { id: string; startsAt: string; endsAt: string; status: string; teacherName: string; lessonTypeName: string; online: boolean; canChange: boolean; canCancel: boolean } | null;
   /** 直近に予約したレッスン。予約の画面で、はじめに選んでおく */
   usual: { teacherId: string; lessonTypeName: string } | null;
   /** 残り回数のうち、先月から繰り越した分（今月末まで。PY-07） */
@@ -41,6 +41,8 @@ export interface Home {
   /** 前の月から残っている未払いの月謝（金額は税込） */
   overdue: { month: string; amount: number }[];
   payment: 'paid' | 'confirming' | 'unpaid' | 'failed' | 'none';
+  /** 引き落とせなかった月謝を、今すぐ払う画面を開ける（PY-11） */
+  invoicePayable: boolean;
   /** 今月分の金額（税込） */
   paymentAmount: number | null;
   /** 次にカードから引き落とす日（'YYYY-MM-DD'） */

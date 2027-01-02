@@ -183,10 +183,13 @@ summary,
 /* 長い文章は、行の端までふつうに詰めて組む（言葉の切れ目で折ると、行の長さがばらつく） */
 .auth-description,
 .auth-description > p,
-.prose dd {
+.prose dd,
+.prose dd p {
   word-break: normal;
+  text-wrap: wrap;
 }
-.prose-text {
+.prose-text,
+.review-full {
   word-break: normal;
   text-wrap: wrap;
 }
@@ -240,9 +243,6 @@ legend {
 /* --- 文字の補助 ---------------------------------------------------------- */
 
 .muted {
-  color: var(--text-muted);
-}
-.secondary {
   color: var(--text-muted);
 }
 .small {

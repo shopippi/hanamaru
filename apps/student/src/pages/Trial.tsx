@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, Button, ConfirmDialog, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, LessonLine, LessonName, MailText, useUnsaved } from '@hanamaru/ui';
+import { ApiError, Button, ConfirmDialog, Skeleton, TextArea, TextField, Turnstile, Warning, fieldErrors, fmtDate, fmtTimeRange, focusFirstError, useAction, useLoad, AuthFrame, FieldError, LessonLine, LessonName, MailText, useUnsaved } from '@hanamaru/ui';
 import { SITE_URL, api, TURNSTILE_SITE_KEY } from '../api.js';
 import { Contact } from '../contact.js';
 
@@ -33,6 +33,8 @@ export function Trial() {
   const [done, setDone] = useState<{ slot: PublicSlot | null } | null>(null);
   const available = slots.data ?? [];
   const hasSlots = available.length > 0;
+  // 空きを読み込み終えるまでは、欄を出さない（書き始めた欄が、あとから出た日時に押し下げられないように）
+  const waiting = !slots.data && (slots.state.kind === 'idle' || slots.state.kind === 'loading');
   const picked = available.find((s) => slotKey(s) === choice) ?? null;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -95,7 +97,7 @@ export function Trial() {
             </div>
             <div>
               <dt>講師</dt>
-              <dd>{done.slot.teacherName}</dd>
+              <dd className="regular">{done.slot.teacherName}</dd>
             </div>
           </dl>
         ) : (
@@ -119,6 +121,14 @@ export function Trial() {
       <span className="nowrap">{fmtTimeRange(slot.startsAt, slot.endsAt)}</span>
     </>
   );
+  if (waiting) {
+    return (
+      <AuthFrame title="体験レッスンのお申し込み" links={<a href="/login">生徒の方はこちら（ログイン）</a>}>
+        <Skeleton lines={2} />
+        <Skeleton lines={6} />
+      </AuthFrame>
+    );
+  }
   // 先の日時まで長く並べない。残りは押して出す
   const shown = all ? available : available.slice(0, FIRST_SLOTS);
   return (
@@ -186,7 +196,7 @@ export function Trial() {
           <legend>ご希望</legend>
           <TextField label="習いたい楽器" optional hint="例: ピアノ、ドラム、ギター" value={form.instrument} error={errors.instrument} onChange={set('instrument')} />
           {(!hasSlots || choice === 'other') && (
-            <TextArea label="ご希望の日時" optional hint="例: 平日の16時以降、土曜の午前。2つ3つ書いていただくと、早く決まります" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
+            <TextArea label="ご希望の日時" optional hint="例: 平日の16時以降、土曜の午前。2〜3つ書いていただくと、早く決まります" value={form.preferredTimes} error={errors.preferredTimes} onChange={set('preferredTimes')} />
           )}
           <TextArea label="ご質問など" optional value={form.message} error={errors.message} onChange={set('message')} />
         </fieldset>

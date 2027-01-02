@@ -4,7 +4,7 @@ import { addMonths, dateOf, DAY_MS, monthOf, startOfMonth } from '../lib/time.js
 import { studentForActor } from './access.js';
 import { changeDeadlineOf, bookableMonths, reservationsOfStudent, studentBlocker, unpaidMonths } from './booking.js';
 import type { Actor, Ctx } from './context.js';
-import { needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
+import { failedInvoice, needsCard, unpaidCardMonth, unpaidLinkMonth } from './billing.js';
 import { availableCredits, carriedInto, carriedRemaining, hasAutopay } from './credits.js';
 import { closedDays } from './schedule.js';
 import { cancelDeadlineLabel, getSettings } from './settings.js';
@@ -137,8 +137,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
       /** まだ1日も公開していないとき、予約の受付が始まる日（RS-03）。受け付けていれば null */
       opensOn: months.some((m) => m.month === addMonths(month, 1)) ? null : dateOf(new Date(next1.getTime() - settings.publishWeeks * 7 * DAY_MS)),
     },
-    /** canChange: 生徒が自分で日時を変えられるか（締切は RS-04） */
-    nextReservation: next ? { ...next, canChange: next.startsAt > now && now <= changeDeadlineOf(settings, next.startsAt) } : null,
+    /** canChange: 生徒が自分で日時を変えられるか（締切は RS-04）。canCancel: まだ始まっていなければ、キャンセルはできる */
+    nextReservation: next ? { ...next, canChange: next.startsAt > now && now <= changeDeadlineOf(settings, next.startsAt), canCancel: next.startsAt > now } : null,
     usual: usual ?? null,
     payment,
     /** 前の月から残っている未払いの月謝（金額は税込） */
@@ -156,6 +156,8 @@ export async function studentHome(ctx: Ctx, actor: Actor, studentId: string) {
     needsCard: needsCard(s),
     /** 今月分のカード払いを、自動課金ではなく自分で払う（カードの登録と一緒、または月をまたいで登録した月） */
     cardPaymentDue: cardDue !== null,
+    /** 引き落としに失敗した今月分を、Stripe のお支払い画面からすぐに払える（PY-11） */
+    invoicePayable: payment === 'failed' && (await failedInvoice(ctx, s)) !== null,
     /** コンビニ・PayPay の今月分が未払いで、決済画面を開ける（PY-16） */
     paymentLinkAvailable: linkDue !== null,
     course: course ? { name: course.name, lessonsPerMonth: course.lessonsPerMonth } : null,

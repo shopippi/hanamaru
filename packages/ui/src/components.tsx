@@ -16,7 +16,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { LoadState } from './hooks.js';
-import { focusSoon, useAction, useOnline, usePageEffects, useReturnFocus, setLeaveDialog } from './hooks.js';
+import { useTight, focusSoon, useAction, useOnline, usePageEffects, useReturnFocus, setLeaveDialog } from './hooks.js';
 import { OFFLINE_MESSAGE } from './api.js';
 import { dateParts, fmtTime } from './format.js';
 import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo, IconWifiOff } from './icons.js';
@@ -26,7 +26,8 @@ import { IconAlert, IconCheckCircle, IconChevronLeft, IconChevronRight, IconInfo
 // --- ボタン ---------------------------------------------------------------
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'quiet';
+  /** link: 下線の文字だけの操作。押したら待つことは、ボタンと同じに扱う */
+  variant?: 'primary' | 'secondary' | 'ghost' | 'quiet' | 'link';
   block?: boolean;
   /**
    * 処理中は押せなくし、処理中の表示を出す（UI-13）。サーバーに送る操作のボタンには必ず渡す。
@@ -41,7 +42,7 @@ export function Button({ variant = 'primary', block, pending, pendingLabel = '�
   const offline = pending !== undefined && !online;
   const toast = useToast();
   const held = pending || offline;
-  const cls = ['btn', `btn-${variant}`, block ? 'btn-block' : '', className ?? ''].join(' ').trim();
+  const cls = [variant === 'link' ? 'link-btn' : `btn btn-${variant}`, block ? 'btn-block' : '', className ?? ''].filter(Boolean).join(' ');
   return (
     // 処理中・オフラインは disabled にしない。キーボードの位置が外れて、どこにいたか分からなくなるため
     <button type={held ? 'button' : type} className={cls} disabled={disabled && !held} aria-disabled={held || undefined} aria-busy={pending || undefined} onClick={pending ? undefined : offline ? () => toast(OFFLINE_RETRY, 'error') : onClick} {...rest} aria-label={pending ? undefined : rest['aria-label']}>
@@ -272,7 +273,12 @@ export function Loadable<T>({
   );
 }
 
-function LoadableBody<T>({ state, reload, skeleton, children }: { state: LoadState<T>; reload: () => void; skeleton: ReactNode; children: (data: T) => ReactNode }) {
+function LoadableBody<T>({ state, reload: load, skeleton, children }: { state: LoadState<T>; reload: () => void; skeleton: ReactNode; children: (data: T) => ReactNode }) {
+  // 押した「再読み込み」は読み込みが済むと消える。キーボードの位置がページの先頭へ飛ばないよう、中身の始まりへ移しておく
+  const reload = () => {
+    document.getElementById('main')?.focus({ preventScroll: true });
+    load();
+  };
   if (state.kind === 'ready') {
     return (
       <>
@@ -397,9 +403,11 @@ export function PageBoundary({ children }: { children: ReactNode }) {
 
 // --- トースト（UI-14） --------------------------------------------------------
 
-type Toast = { id: number; message: string };
+/** 知らせに付ける、その場で戻すためのボタン（押し間違えやすい操作だけ） */
+type ToastAction = { label: string; run: () => void };
+type Toast = { id: number; message: string; action?: ToastAction | undefined };
 type ToastKind = 'success' | 'error';
-const ToastContext = createContext<(message: string, kind?: ToastKind) => void>(() => {});
+const ToastContext = createContext<(message: string, kind?: ToastKind, action?: ToastAction) => void>(() => {});
 /** 失敗の知らせ。確認の窓が開いているときは、窓の中に出す（窓の裏に隠れないように） */
 const FailureContext = createContext<{ failures: Toast[]; clear: () => void; setCovered: (on: boolean) => void }>({ failures: [], clear: () => {}, setCovered: () => {} });
 
@@ -421,8 +429,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const back = before.current instanceof HTMLElement && before.current.isConnected && before.current !== document.body ? before.current : document.getElementById('main');
     back?.focus({ preventScroll: true });
   };
-  const show = useCallback((message: string, kind: ToastKind = 'success') => {
-    const t = { id: ++seq.current, message };
+  const show = useCallback((message: string, kind: ToastKind = 'success', action?: ToastAction) => {
+    const t = { id: ++seq.current, message, action };
     if (kind === 'error') {
       before.current = document.activeElement;
       setFailures([t]);
@@ -430,7 +438,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
     setFailures([]);
     setToasts((list) => [...list, t]);
-    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== t.id)), Math.max(3500, message.length * 180));
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== t.id)), Math.max(action ? 8000 : 3500, message.length * 180));
   }, []);
   // ほかの画面へ移ったら、前の画面の失敗は残さない
   const shownOn = useRef(pathname);
@@ -449,6 +457,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <div key={t.id} className="toast">
                 <IconCheckCircle size={18} />
                 <span>{t.message}</span>
+                {t.action && (
+                  <button type="button" className="link-btn" onClick={() => (setToasts((list) => list.filter((x) => x.id !== t.id)), t.action!.run())}>
+                    {t.action.label}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -771,7 +784,7 @@ export function Panel({
 }) {
   useReturnFocus(!!onClose);
   return (
-    <section className={['panel', className ?? ''].join(' ').trim()} id={id}>
+    <section className={['panel', onClose ? 'opened' : '', className ?? ''].filter(Boolean).join(' ')} id={id}>
       {(title || actions || onClose) && (
         <div className="panel-header">
           {title && <h2>{title}</h2>}
@@ -846,10 +859,6 @@ export function Segmented<T extends string>({
   );
 }
 
-/**
- * 前後に送る見出し（週・月）。どの画面でも同じ形で、スマホでは左右の矢印と真ん中の名前、幅があれば名前のすぐ右に矢印。
- * words: 矢印に「前の週」「次の週」の文字も出す
- */
 /** 年・月・日の数字を、「年」「月」より大きく見せる（「2027年1月」） */
 export const BigDigits = ({ children }: { children: string }) => (
   <>
@@ -865,9 +874,14 @@ export const BigDigits = ({ children }: { children: string }) => (
   </>
 );
 
+/**
+ * 前後に送る見出し（週・月）。どの画面でも同じ形で、スマホでは左右の矢印と真ん中の名前、幅があれば名前のすぐ右に矢印。
+ * words: 矢印に「前の週」「次の週」の文字も出す。1段に入らないときは、矢印だけにする
+ */
 export function Stepper({ words, label, prev, next, onPrev, onNext, canPrev = true, canNext = true, as: As = 'h2' }: { words?: boolean; label: ReactNode; prev: string; next: string; onPrev: () => void; onNext: () => void; canPrev?: boolean; canNext?: boolean; as?: 'h2' | 'h3' | 'p' }) {
+  const box = useTight<HTMLDivElement>('.btn, .week-nav-label');
   return (
-    <div className={words ? 'week-nav words' : 'week-nav'}>
+    <div ref={box} className={words ? 'week-nav words' : 'week-nav'}>
       <button type="button" className={words ? 'btn' : 'btn btn-icon'} aria-label={words ? undefined : prev} aria-disabled={!canPrev || undefined} onClick={() => canPrev && onPrev()}>
         <IconChevronLeft />
         {words && <span>{prev}</span>}
@@ -978,14 +992,38 @@ export function todayLine(what: string, list: { startsAt: string; who: string }[
   );
 }
 
-/** 今日の面。日付を見出しにして、右に今日のことを1文で書く（管理のホーム、講師の担当レッスン） */
-export function DayPanel({ label, children }: { label: string; children: ReactNode }) {
+/** 今日の面に並べるマスの数。これより多い日は、残りを「ほか5件」にまとめる */
+const DAY_CELLS = 12;
+
+/** 今日の面の1マス。生徒の回数券と同じ形で、次の予約だけを白くする */
+export interface DayItem {
+  startsAt: string;
+  endsAt: string;
+  name: string;
+  pending: boolean;
+}
+
+/** 今日の面。日付を見出しにして、右に今日のことを1文で、下に今日の予約を時刻の順に並べる（管理のホーム、講師の担当レッスン） */
+export function DayPanel({ label, children, items = [] }: { label: string; children: ReactNode; items?: DayItem[] }) {
+  const now = Date.now();
+  const next = items.find((r) => new Date(r.endsAt).getTime() > now);
   return (
     <header className="day-panel">
       <h1>
         <DayDate at={new Date()} label={label} />
       </h1>
       <p>{children}</p>
+      {items.length > 0 && (
+        <ol className="day-items" aria-label="今日の予定">
+          {items.slice(0, items.length > DAY_CELLS ? DAY_CELLS - 1 : DAY_CELLS).map((r, i) => (
+            <li key={i} className={r === next ? 'next' : new Date(r.endsAt).getTime() <= now ? 'past' : r.pending ? 'pending' : undefined}>
+              <strong className="num">{fmtTime(r.startsAt)}</strong>
+              <span>{r.name}</span>
+            </li>
+          ))}
+          {items.length > DAY_CELLS && <li>ほか{items.length - DAY_CELLS + 1}件</li>}
+        </ol>
+      )}
     </header>
   );
 }

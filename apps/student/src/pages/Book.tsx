@@ -132,7 +132,7 @@ function Timetable({
                   return (
                     <td key={d}>
                       <span className="slot mine">
-                        {booked.id === changing ? '変更前' : '予約済'}
+                        {booked.id === changing ? '変更前' : <>予約<wbr />済み</>}
                         <span className="visually-hidden">
                           （{fmtDate(booked.startsAt)}
                           {fmtTimeRange(booked.startsAt, booked.endsAt)}）
@@ -148,7 +148,7 @@ function Timetable({
                       {/* 1つも空きのない日は、先頭にそう書く（自分の予約がある日には書かない） */}
                       {i === 0 && !byDay.has(d) && !ownAt(d) && d >= today && d <= until && (
                         <span className="no-slot" aria-hidden="true">
-                          {closed.includes(d) ? '休み' : d < closedUntil ? '締切' : <>空き<wbr />なし</>}
+                          {closed.includes(d) ? '休み' : d < closedUntil ? <>受付<wbr />終了</> : <>空き<wbr />なし</>}
                         </span>
                       )}
                       <span className="visually-hidden">{closed.includes(d) ? '教室は休み' : d > until ? '受付前' : d < closedUntil ? '受付終了' : '空きなし'}</span>
@@ -535,7 +535,7 @@ export function Book() {
                             <div className="small muted slot-notes">
                             <p>
                               時刻を押すと、確認の画面が開きます。
-                              {h.reserveDeadlineHours > 0 && (changeId ? `変更できるのは、今から${h.reserveDeadlineHours}時間より先の時間です。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`)}
+                              {h.reserveDeadlineHours > 0 && (changeId ? `今から${h.reserveDeadlineHours}時間以内のレッスンには、変更できません。` : `予約は、レッスンの${h.reserveDeadlineHours}時間前まで受け付けます。`)}
                             </p>
                             {/* 余った回数がどうなるか。急いで使い切らなくてもよいように */}
                             {!changeId && carryText(h).map((t) => <p key={t}>{t}</p>)}

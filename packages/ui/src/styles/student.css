@@ -207,8 +207,31 @@
   padding: 11px 0 12px;
   min-width: 0;
 }
+/* 太くするのは、確かめてほしい値だけ。ほかの行は .regular にする */
 .summary dd {
   font-weight: 700;
+}
+/* 払い直すときの2つのボタン。スマホでは上下に、幅があれば横に並べる */
+.pay-again {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  padding-block: var(--s1);
+}
+.pay-again > .btn {
+  flex: 1 1 12em;
+  max-width: 20em;
+}
+.btn + .credit-text {
+  margin-top: var(--s4);
+}
+.limit-note {
+  margin-bottom: var(--s3);
+}
+/* とても多い未予約は、1つのマスにまとめて横いっぱいに出す */
+.ticket > li.many {
+  grid-column: 1 / -1;
+  min-height: 3rem;
 }
 /* 上下に並んだときに間のびしないよう、余白は行に持たせる */
 .summary > div {

@@ -62,7 +62,7 @@ export function Trials() {
             const teacherId = chosen || (active.length === 1 ? active[0]!.id : moves(t) ? (active.find((x) => x.name === t.reservation!.teacherName)?.id ?? '') : '');
             return (
             <li key={t.id} id={`t-${t.id}`} ref={jump} className="trial">
-              <div className="spread">
+              <div className="trial-head">
                 <h2>{t.name}</h2>
                 <span>{t.status === 'new' ? <Flag>日時未定</Flag> : TRIAL_STATUS[t.status]}</span>
               </div>
@@ -126,9 +126,9 @@ export function Trials() {
               {/* 押し間違えたときに、元に戻せるようにする */}
               {t.status === 'done' && t.reservation && (
                 <div className="row">
-                  <button type="button" className="link-btn quiet" aria-label={`${t.name}さんの体験を日時確定に戻す`} disabled={act.pending} onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'scheduled' }), '日時確定に戻しました')}>
+                  <Button variant="link" className="quiet" aria-label={`${t.name}さんの体験を日時確定に戻す`} pending={act.pending} onClick={() => void act.run(() => api.post(`/trial-requests/${t.id}/status`, { status: 'scheduled' }), '日時確定に戻しました')}>
                     日時確定に戻す
-                  </button>
+                  </Button>
                 </div>
               )}
               {booking === t.id && (

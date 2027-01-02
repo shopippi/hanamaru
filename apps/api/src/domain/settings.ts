@@ -169,7 +169,7 @@ export async function getSetting<K extends SettingKey>(db: Db, key: K): Promise<
   return settingsSchema.shape[key].parse(row.value) as Settings[K];
 }
 
-/** いま選べる支払い方法（設定で止めているものは除く）。現金は教室で受け取るので、ネットの支払いには使わない */
+/** 今選べる支払い方法（設定で止めているものは除く）。現金は教室で受け取るので、ネットの支払いには使わない */
 export function enabledBillingMethods(settings: Settings): ('card' | 'konbini' | 'paypay' | 'cash')[] {
   return ['card', ...(settings.konbiniEnabled ? (['konbini'] as const) : []), ...(settings.paypayEnabled ? (['paypay'] as const) : []), 'cash'];
 }

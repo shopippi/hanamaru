@@ -184,7 +184,7 @@ export const priceRevisionInput = z.object({
 export async function revisePrice(ctx: Ctx, actor: Actor, courseId: string, raw: unknown) {
   assertAdmin(actor);
   const input = parse(priceRevisionInput, raw);
-  if (input.applyToExisting && !input.effectiveMonth) throw invalid('既存の生徒に適用する月を指定してください');
+  if (input.applyToExisting && !input.effectiveMonth) throw invalid('今の生徒に適用する月を選んでください');
   if (input.effectiveMonth && input.effectiveMonth <= monthOf(ctx.now())) throw invalid('適用する月は来月以降にしてください');
   return ctx.db.transaction(async (tx) => {
     // 料金がまだ割り当てられていない今の生徒（現金で入会したばかりなど）は、先に今の料金に決めておく。
@@ -361,8 +361,8 @@ export async function startEnrollment(
   const s = await studentForActor(ctx.db, actor, studentId);
   if (s.status !== 'enrolling') throw ruleViolation('入会手続きはすでに済んでいます');
   // 契約の内容（期間・自動課金・退会と休会・キャンセル）と利用規約への同意を、お支払いの前に取る
-  if (input.agreed !== true) throw invalid('契約の内容と利用規約への同意が必要です');
-  if (!enabledBillingMethods(await getSettings(ctx.db)).includes(input.method)) throw invalid('この支払い方法は、いまは使えません');
+  if (input.agreed !== true) throw invalid('契約の内容への同意が必要です');
+  if (!enabledBillingMethods(await getSettings(ctx.db)).includes(input.method)) throw invalid('この支払い方法は、今は使えません');
   if (!s.approved) throw ruleViolation('教室の承認後に入会手続きができます');
   if (!s.courseId) throw ruleViolation('月額コースが設定されていません。教室にご連絡ください');
   const [pkg] = await ctx.db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, input.packageId));
@@ -376,7 +376,7 @@ export async function startEnrollment(
     .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'enrollment'), eq(payments.status, 'pending'), isNotNull(payments.stripeCheckoutSessionId)));
   for (const p of earlier) {
     const st = await ctx.payments.checkoutStatus(p.stripeCheckoutSessionId!);
-    if (st.status === 'paid') throw conflict('お支払いを確認しています。確認できると回数が付きます。しばらくしてから画面を開き直してください');
+    if (st.status === 'paid') throw conflict('お支払いを確認しています。確認できると、予約できるようになります。しばらくしてから画面を開き直してください');
     if (st.status === 'open' && p.paymentUrl && p.enrollmentPackageId === pkg.id && p.method === input.method && p.amount === amount) return { url: p.paymentUrl };
   }
   const customerId = await ensureCustomer(ctx, ctx.db, s);
@@ -441,6 +441,9 @@ export async function recordCashEnrollment(ctx: Ctx, actor: Actor, studentId: st
 async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethodId: string | null): Promise<Notice[]> {
   const student = await loadStudent(db, payment.studentId);
   const notices: Notice[] = [];
+  /** 何の支払いか。きょうだいや、いくつかの請求がある家庭でも、どれのことか分かるように書く */
+  let what = 'お支払い';
+  let granted = '';
   const to = await recipientOfStudent(db, student);
   const already = await db
     .select({ id: creditLedger.id })
@@ -461,7 +464,9 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
       ? await db.select().from(enrollmentPackages).where(eq(enrollmentPackages.id, payment.enrollmentPackageId))
       : [];
     const month = monthOf(ctx.now());
+    what = '入会のお支払い';
     if (pkg && pkg.lessonCount > 0) {
+      granted = `${monthLabel(month)}分の回数が${pkg.lessonCount}回付きました。レッスンを予約できます。`;
       await addLedger(db, {
         studentId: student.id,
         month,
@@ -484,7 +489,9 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
   } else if (payment.kind === 'monthly' && payment.month) {
     const courseId = payment.courseId ?? student.courseId;
     const [course] = courseId ? await db.select().from(courses).where(eq(courses.id, courseId)) : [];
+    what = `${monthLabel(payment.month)}分の月謝`;
     if (course) {
+      granted = `${monthLabel(payment.month)}分の回数が${course.lessonsPerMonth}回付きました。`;
       await addLedger(db, {
         studentId: student.id,
         month: payment.month,
@@ -503,6 +510,8 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
     }
   } else if (payment.kind === 'one_off' && payment.chargeItemId) {
     await db.update(chargeItems).set({ paid: true, paymentId: payment.id }).where(eq(chargeItems.id, payment.chargeItemId));
+    const [charge] = await db.select({ title: charges.title }).from(charges).innerJoin(chargeItems, eq(chargeItems.chargeId, charges.id)).where(eq(chargeItems.id, payment.chargeItemId));
+    if (charge) what = `「${charge.title}」`;
   }
   // 領収は Stripe の自動送信メールで送る（MB-07）。こちらは回数が付いたことを知らせる
   notices.push({
@@ -511,8 +520,8 @@ async function completePayment(ctx: Ctx, db: Db, payment: Payment, paymentMethod
     message: {
       subject: '【はなまる音楽教室】お支払いを確認しました',
       body:
-        `${student.name} 様\n\n${yen(payment.amount)}（税込）のお支払いを確認しました。` +
-        (payment.kind === 'one_off' ? '' : '\nレッスンを予約できるようになりました。') +
+        `${student.name} 様\n\n${what} ${yen(payment.amount)}（税込）を確認しました。` +
+        (granted && `\n${granted}`) +
         SIGNATURE,
     },
   });
@@ -666,11 +675,10 @@ export async function handlePaymentEvent(ctx: Ctx, ev: PaymentEvent): Promise<'p
           message: {
             subject: '【はなまる音楽教室】月謝のお支払いができませんでした',
             body:
-              `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝（${yen(p.amount)}・税込）をカードでお支払いできませんでした。\n` +
-              `お手数ですが、次のリンクからカードの変更、または本人確認のやり直しをお願いします。\n\n` +
-              (ev.hostedUrl ? `お支払い画面: ${ev.hostedUrl}\n` : '') +
-              `カードの変更: ${studentLink(ctx, student.id, 'billing=update')}\n\n` +
-              `${formatJa(deadline, false)}までにお支払いが確認できない場合、レッスンの予約ができなくなり、${monthLabel(p.month!)}分のご予約は取り消しになります。` +
+              `${student.name} 様\n\n${monthLabel(p.month!)}分の月謝 ${yen(p.amount)}（税込）を、カードから引き落とせませんでした。\n` +
+              (ev.hostedUrl ? `次のどちらかをお願いします。\n\n今すぐ払う（本人確認が必要なときも、こちら）:\n${ev.hostedUrl}\n\n` : 'カードの変更をお願いします。\n\n') +
+              `カードを変更する（数日のうちに、もう一度引き落とします）:\n${studentLink(ctx, student.id, 'billing=update')}\n\n` +
+              `お支払いを確認できるまで、${monthLabel(p.month!)}分の回数は付きません。\n${formatJa(deadline, false)}までに確認できないときは、${monthLabel(p.month!)}のご予約を取り消します。` +
               SIGNATURE,
           },
         };
@@ -971,6 +979,25 @@ export async function billingPortal(ctx: Ctx, actor: Actor, studentId: string): 
   const s = await studentForActor(ctx.db, actor, studentId);
   if (!s.stripeCustomerId) throw ruleViolation('カードが登録されていません');
   return { url: await ctx.payments.billingPortalUrl(s.stripeCustomerId, studentLink(ctx, s.id, 'card=changed')) };
+}
+
+/** 引き落としに失敗した今月分の月謝。Stripe の請求のお支払い画面から、すぐに払える（PY-11） */
+export async function failedInvoice(ctx: Ctx, s: Student): Promise<Payment | null> {
+  const [p] = await ctx.db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.studentId, s.id), eq(payments.kind, 'monthly'), eq(payments.month, monthOf(ctx.now())), eq(payments.status, 'failed'), isNotNull(payments.stripeInvoiceId)));
+  return p ?? null;
+}
+
+/** 引き落としに失敗した請求の、お支払い画面を開く */
+export async function failedInvoiceUrl(ctx: Ctx, actor: Actor, studentId: string): Promise<{ url: string }> {
+  const s = await studentForActor(ctx.db, actor, studentId);
+  const p = await failedInvoice(ctx, s);
+  if (!p) throw ruleViolation('お支払いが必要な請求はありません。画面を読み込み直してください');
+  const url = await ctx.payments.invoiceUrl(p.stripeInvoiceId!);
+  if (!url) throw conflict('お支払い画面を開けませんでした。カードを変更するか、教室にご連絡ください');
+  return { url };
 }
 
 /**

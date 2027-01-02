@@ -8,6 +8,7 @@ import {
   createCourse,
   enrollmentOptions,
   expireUnpaid,
+  failedInvoiceUrl,
   handlePaymentEvent,
   markChargePaid,
   paymentsCsv,
@@ -102,6 +103,8 @@ describe('PY-03 / PY-05 入会の支払い', () => {
     const logs = await f.db.select().from(auditLogs).where(eq(auditLogs.targetId, student.id));
     expect(logs.find((l) => l.action === 'student.status')?.details).toMatchObject({ from: 'enrolling', to: 'active' });
     expect(f.mail.sent.at(-1)!.subject).toContain('お支払いを確認しました');
+    // 何の支払いかと、付いた回数が分かる
+    expect(f.mail.sent.at(-1)!.text).toMatch(/入会のお支払い [\d,]+円（税込）を確認しました。\n2026年10月分の回数が4回付きました/);
 
     // 翌月1日に課金されると月額コースの回数が付く
     await handlePaymentEvent(f.ctx, {
@@ -249,6 +252,13 @@ describe('PY-10 / PY-11 / 3.4 決済の失敗と猶予期間', () => {
     expect(mail.text).toContain('https://invoice.stripe.test/in_f');
     expect(mail.text).toContain('https://student.example.test/?billing=update');
     expect(mail.text).toContain('11月7日（土）までに');
+    expect(mail.text).toContain('11月分の回数は付きません');
+    // アプリのホームからも、同じ請求をすぐに払える（PY-11）。払える請求がなければ開かない
+    expect((await studentHome(f.ctx, actor, student.id)).invoicePayable).toBe(true);
+    expect(await failedInvoiceUrl(f.ctx, actor, student.id)).toEqual({ url: 'https://invoice.stripe.test/in_f' });
+    const stranger = await f.mkStudent('よその生徒');
+    await expect(failedInvoiceUrl(f.ctx, stranger.actor, student.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(failedInvoiceUrl(f.ctx, stranger.actor, stranger.student.id)).rejects.toThrow('お支払いが必要な請求はありません');
     // 入金の一覧には、実際に送れたかどうかを返す（PY-09）。送れていないときは電話で伝えてもらう
     const row0 = async () => (await paymentsOfMonth(f.ctx, f.admin, '2026-11')).find((p) => p.studentId === student.id)!.failureMail;
     expect(await row0()).toMatchObject({ status: 'sent' });

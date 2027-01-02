@@ -94,9 +94,9 @@ export function Reviews() {
                       </p>
                       <p className="review-full">{r.body}</p>
                       {!r.checked && (
-                        <button type="button" className="link-btn" aria-label={`${r.authorName}さんのレビューを確認済みにする`} onClick={() => void check.run(r.id)} disabled={check.pending}>
+                        <Button variant="link" aria-label={`${r.authorName}さんのレビューを確認済みにする`} onClick={() => void check.run(r.id)} pending={check.pending}>
                           確認済みにする
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </li>

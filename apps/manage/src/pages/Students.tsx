@@ -122,10 +122,10 @@ export function Students() {
                           </span>
                         )}
                       </td>
-                      <td role="cell" data-m="sub" data-label="保護者">
+                      <td role="cell" data-m="sub-end" data-label="保護者">
                         {s.guardianName}
                       </td>
-                      <td role="cell" data-m="sub-end" className="nowrap">
+                      <td role="cell" data-m="sub" className="nowrap">
                         {s.phone && <a href={`tel:${s.phone}`}>{s.phone}</a>}
                       </td>
                       <td role="cell" data-m="hide">{s.courseName}</td>
@@ -272,7 +272,7 @@ const cells = (line: string) => (line.replace(/^\uFEFF/, '').match(/("([^"]|"")*
 
 /** 見本の CSV。Excel で開いても文字化けしないように、先頭に印（BOM）を付ける */
 const SAMPLE_CSV = `data:text/csv;charset=utf-8,${encodeURIComponent(
-  '\uFEFFログインメール,保護者名,生徒名,電話番号,生徒のメール,住所,月額コース,担当講師\r\nparent@example.com,見本 花子,見本 太郎,090-0000-0000,,,,\r\n',
+  '\uFEFFログイン用のメールアドレス,保護者名,生徒名,電話番号,生徒のメール,住所,月額コース,担当講師\r\nparent@example.com,見本 花子,見本 太郎,090-0000-0000,,,,\r\n',
 )}`;
 
 function CsvImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {

@@ -8,7 +8,7 @@ import {
   reservationsOfStudent,
   slotsForStudent,
 } from '../domain/booking.js';
-import { billingPortal, enrollmentOptions, startCardRegistration, startEnrollment, startMonthlyPayment } from '../domain/billing.js';
+import { billingPortal, enrollmentOptions, failedInvoiceUrl, startCardRegistration, startEnrollment, startMonthlyPayment } from '../domain/billing.js';
 import { listLessonTypes } from '../domain/catalog.js';
 import { DomainError } from '../domain/errors.js';
 import { myStudents, studentHome } from '../domain/home.js';
@@ -45,7 +45,7 @@ export function studentRoutes(deps: AppDeps) {
   app.post('/registration', async (c) => {
     const raw = (await rawBody(c)) as Record<string, unknown> | null;
     if (!(await deps.captcha.verify(raw?.captchaToken as string | undefined, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '自動の操作でないことを確認できませんでした。画面を読み込み直して、もう一度お試しください');
+      throw new DomainError('validation', '送信できませんでした。画面を読み込み直して、もう一度お試しください');
     }
     await register(ctx, raw);
     return c.json({ ok: true }, 201);
@@ -55,7 +55,7 @@ export function studentRoutes(deps: AppDeps) {
   const captchaOk = async (c: Context<Env>, raw: unknown) => {
     const token = (raw as { captchaToken?: string } | null)?.captchaToken;
     if (!(await deps.captcha.verify(token, c.req.header('cf-connecting-ip')))) {
-      throw new DomainError('validation', '自動の操作でないことを確認できませんでした。画面を読み込み直して、もう一度お試しください');
+      throw new DomainError('validation', '送信できませんでした。画面を読み込み直して、もう一度お試しください');
     }
   };
   app.post('/trial/requests', async (c) => {
@@ -127,6 +127,7 @@ export function studentRoutes(deps: AppDeps) {
     return c.json({ ok: true });
   });
   app.post('/students/:sid/card-registration', async (c) => c.json(await startCardRegistration(ctx, c.get('actor'), c.req.param('sid'))));
+  app.post('/students/:sid/failed-invoice', async (c) => c.json(await failedInvoiceUrl(ctx, c.get('actor'), c.req.param('sid'))));
   app.post('/students/:sid/billing-portal', async (c) => c.json(await billingPortal(ctx, c.get('actor'), c.req.param('sid'))));
 
   app.post('/reservations/:id/change', async (c) => {

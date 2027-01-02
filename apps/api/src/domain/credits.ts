@@ -1,9 +1,9 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { courses, creditLedger, students } from '../db/schema.js';
+import { courses, creditLedger, payments, students } from '../db/schema.js';
 import { actorId, type Actor, type Ctx } from './context.js';
 import { audit } from './audit.js';
-import { addMonths, monthOf, type Month } from '../lib/time.js';
+import { addMonths, monthOf, startOfMonth, type Month } from '../lib/time.js';
 import { getSettings } from './settings.js';
 import { invalid } from './errors.js';
 
@@ -54,6 +54,45 @@ export async function availableCredits(db: Db, student: Student, month: Month, n
   if (await hasMonthlyGrant(db, student.id, month)) return bal;
   const [course] = await db.select().from(courses).where(eq(courses.id, student.courseId));
   return bal + (course?.lessonsPerMonth ?? 0);
+}
+
+/**
+ * 管理者の画面で「回数が足りない」と知らせるときの、月ごとの見込みの残り（RS-07）。
+ * まだ付いていない月謝の分も、付くものとして数える（数えないと、毎週固定の生徒がずっと先の月まで「不足」に見える）。
+ * - 今月: 月謝の請求があって、入金待ちのとき
+ * - 来月から: 在籍中でコースがあるとき。休会・退会の予定の月からは数えない
+ * 生徒が自分で予約できるか（availableCredits）には使わない。
+ */
+export async function plannedCredits(db: Db, student: Student, months: Month[], now: Date): Promise<Map<Month, number>> {
+  const cur = monthOf(now);
+  const rows = await db
+    .select({
+      month: creditLedger.month,
+      total: sql<number>`sum(${creditLedger.delta})::int`,
+      granted: sql<boolean>`bool_or(${creditLedger.reason} = 'grant_monthly')`,
+    })
+    .from(creditLedger)
+    .where(eq(creditLedger.studentId, student.id))
+    .groupBy(creditLedger.month);
+  const byMonth = new Map(rows.map((r) => [r.month, r]));
+  const lessonsOf = async (courseId: string | null) => (courseId ? ((await db.select().from(courses).where(eq(courses.id, courseId)))[0]?.lessonsPerMonth ?? 0) : 0);
+  const active = student.status === 'active';
+  const perMonth = active ? await lessonsOf(student.courseId) : 0;
+  const [waiting] = active
+    ? await db
+        .select({ courseId: payments.courseId })
+        .from(payments)
+        .where(and(eq(payments.studentId, student.id), eq(payments.kind, 'monthly'), eq(payments.month, cur), inArray(payments.status, ['pending', 'failed'])))
+    : [];
+  const thisMonth = waiting ? await lessonsOf(waiting.courseId ?? student.courseId) : 0;
+  const until = student.scheduledStatusAt;
+  return new Map(
+    months.map((m) => {
+      const r = byMonth.get(m);
+      const grant = r?.granted || m < cur || (until && startOfMonth(m) >= until) ? 0 : m === cur ? thisMonth : perMonth;
+      return [m, (r?.total ?? 0) + grant];
+    }),
+  );
 }
 
 export async function addLedger(

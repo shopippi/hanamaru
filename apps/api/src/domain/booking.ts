@@ -24,7 +24,7 @@ import {
 } from './access.js';
 import { audit } from './audit.js';
 import { actorId, type Actor, type Ctx } from './context.js';
-import { addLedger, availableCredits, hasAutopay } from './credits.js';
+import { addLedger, availableCredits, hasAutopay, plannedCredits } from './credits.js';
 import { conflict, DomainError, forbidden, invalid, notFound, ruleViolation } from './errors.js';
 import { listSlots, type Slot } from './availability.js';
 import { CANCEL_REASON_LABEL, messages, type CancelStory } from './messages.js';
@@ -610,7 +610,7 @@ export async function reservationsOfStudent(ctx: Ctx, actor: Actor, studentId: s
 // ---------------------------------------------------------------------------
 
 async function shortageWarning(db: Db, student: Student, month: Month, now: Date): Promise<string | null> {
-  const available = await availableCredits(db, student, month, now);
+  const available = (await plannedCredits(db, student, [month], now)).get(month)!;
   return available < 0 ? `${monthLabel(month)}の回数が${-available}回足りません` : null;
 }
 
@@ -707,7 +707,7 @@ export async function cancelAsAdmin(
 export async function decidePending(ctx: Ctx, actor: Actor, reservationId: string, approve: boolean): Promise<void> {
   assertAdmin(actor);
   const r = await loadReservation(ctx.db, reservationId);
-  if (r.status !== 'pending') throw conflict('仮予約ではありません');
+  if (r.status !== 'pending') throw conflict('この予約は、すでに承認されたか、取り消されています。画面を読み込み直してください');
   if (approve) {
     await ctx.db.transaction(async (tx) => {
       // 確認のあとに生徒が取り消していたら、取り消した予約を戻さない
@@ -744,7 +744,7 @@ export async function markAttendance(
 ): Promise<void> {
   assertAdmin(actor);
   const r = await loadReservation(ctx.db, reservationId);
-  if (r.status === 'cancelled') throw conflict('取り消された予約です');
+  if (r.status === 'cancelled') throw conflict('この予約は、すでに取り消されています。画面を読み込み直してください');
   await ctx.db.transaction(async (tx) => {
     await tx.update(reservations).set({ attendance }).where(eq(reservations.id, r.id));
     await audit(tx, actor, 'reservation.attendance', 'reservation', r.id, { attendance });
@@ -808,10 +808,11 @@ export async function previewSeries(ctx: Ctx, actor: Actor, input: SeriesInput) 
       skipped.push({ date: d, reason: e.message });
     }
   }
-  /** 回数が足りなくなる月。left は、予約したあとの残り（マイナス） */
+  /** 回数が足りなくなる月。left は、予約したあとの残り（マイナス）。これから月謝で付く回数も数えに入れる */
   const shortages: { month: Month; left: number }[] = [];
-  for (const m of new Set(open.map((d) => d.slice(0, 7)))) {
-    const left = (await availableCredits(ctx.db, student, m, now)) - open.filter((d) => d.startsWith(m)).length;
+  const planned = await plannedCredits(ctx.db, student, [...new Set(open.map((d) => d.slice(0, 7)))], now);
+  for (const [m, before] of planned) {
+    const left = before - open.filter((d) => d.startsWith(m)).length;
     if (left < 0) shortages.push({ month: m, left });
   }
   return { dates: open, skipped, shortages };
@@ -865,7 +866,7 @@ export async function createSeries(ctx: Ctx, actor: Actor, input: SeriesInput) {
 /** 回数が足りない月の一覧（管理画面の警告。RS-07） */
 export async function creditShortages(db: Db, now: Date) {
   const cur = monthOf(now);
-  // 先に予約できる回数は足すだけなので、合計がマイナスの月だけを調べればよい
+  // これから付く回数は足すだけなので、合計がマイナスの月だけを調べればよい
   const total = sql<number>`sum(${creditLedger.delta})::int`;
   const rows = await db
     .select({ studentId: creditLedger.studentId, month: creditLedger.month, total })
@@ -880,7 +881,7 @@ export async function creditShortages(db: Db, now: Date) {
   for (const r of rows) {
     const s = byId.get(r.studentId);
     if (!s) continue;
-    const available = await availableCredits(db, s, r.month, now);
+    const available = (await plannedCredits(db, s, [r.month], now)).get(r.month)!;
     if (available < 0) out.push({ studentId: s.id, studentName: s.name, month: r.month, shortBy: -available });
   }
   return out;

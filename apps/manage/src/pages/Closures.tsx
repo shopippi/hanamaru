@@ -66,7 +66,7 @@ function CancelledBy({ span, action }: { span: Span; /** 右に並べる操作 *
   return (
     <>
       <span className="reservation-actions">
-        <button type="button" className="link-btn quiet" aria-expanded={open} aria-label={`${spanLabel(span)}に取り消した予約を見る`} onClick={() => setOpen(!open)}>
+        <button type="button" className="link-btn" aria-expanded={open} aria-label={`${spanLabel(span)}に取り消した予約を見る`} onClick={() => setOpen(!open)}>
           {open ? '閉じる' : '取り消した予約'}
         </button>
         {action}

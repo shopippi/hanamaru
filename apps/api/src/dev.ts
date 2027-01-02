@@ -69,6 +69,9 @@ class DevGateway implements PaymentGateway {
     return null;
   }
   async voidInvoice() {}
+  async invoiceUrl(invoiceId: string) {
+    return `${API_ORIGIN}/dev/portal?invoice=${invoiceId}`;
+  }
   async billingPortalUrl(_customerId: string, returnUrl: string) {
     return `${API_ORIGIN}/dev/portal?return=${encodeURIComponent(returnUrl)}`;
   }

@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { availabilityRules, chargeItems, charges, coursePrices, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
+import { availabilityRules, chargeItems, charges, coursePrices, creditLedger, lessonTypes, payments, reservations, students } from '../src/db/schema.js';
 import { createCharge, createCourse, expireUnpaid, handlePaymentEvent, prepareMonth, recordCashEnrollment, recordCashPayment, revisePrice, savePackage, startEnrollment } from '../src/domain/billing.js';
 import { bookAsAdmin, bookAsStudent, cancelAsAdmin, cancelAsStudent, createSeries, decidePending, previewSeries, slotsForStudent } from '../src/domain/booking.js';
 import { issueInvite, passwordTokenAccount } from '../src/domain/auth.js';
 import { auditLogsForAdmin } from '../src/domain/audit.js';
-import { balance } from '../src/domain/credits.js';
+import { balance, plannedCredits } from '../src/domain/credits.js';
 import { studentHome } from '../src/domain/home.js';
-import { changeStudentStatus, listStudents, studentDetailForAdmin, updateLoginEmail, updateStudent } from '../src/domain/people.js';
+import { changeStudentStatus, lessonsOfTeacher, listStudents, studentDetailForAdmin, updateLoginEmail, updateStudent } from '../src/domain/people.js';
 import { createClosure, setSchoolHours } from '../src/domain/schedule.js';
 import { jst } from '../src/lib/time.js';
 import { DomainError } from '../src/domain/errors.js';
@@ -284,6 +284,8 @@ describe('RS-07 代理予約と、月謝の未払い・回数', () => {
     await f.grant(other.id, '2026-10', 1);
     const at = (day: string) => ({ teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst(day, '15:00') });
     await bookAsAdmin(f.ctx, f.admin, { studentId: other.id, ...at('2026-10-28') });
+    // コースのない生徒には、あとから月謝で付く回数がない
+    await f.db.update(students).set({ courseId: null }).where(eq(students.id, s.id));
     const input = { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, weekday: 3, startTime: '15:00', startDate: '2026-10-21', endDate: '2026-11-11' };
     const before = await f.db.select().from(reservations);
     const preview = await previewSeries(f.ctx, f.admin, input);
@@ -294,6 +296,46 @@ describe('RS-07 代理予約と、月謝の未払い・回数', () => {
     expect(made.created).toHaveLength(preview.dates.length);
     expect(made.skipped).toEqual(preview.skipped);
     expect(made.warnings).toEqual(['11月の回数が2回足りません']);
+  });
+
+  test('RS-07 先の月は、これから月謝で付く回数も数えて、足りるかを知らせる。休会・退会の予定の月からは数えない', async () => {
+    const { f, mk, course } = await world();
+    const s = await mk('太郎');
+    await f.db.insert(creditLedger).values({ studentId: s.id, month: '2026-10', delta: 1, reason: 'adjust' });
+    const input = { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, weekday: 3, startTime: '15:00', startDate: '2026-10-21', endDate: '2026-12-30' };
+    // 11月は4回、12月は5回ある水曜。コースは月4回なので、足りないのは10月の1回と12月の1回だけ
+    const shortages = async () => (await previewSeries(f.ctx, f.admin, input)).shortages;
+    expect(await shortages()).toEqual([{ month: '2026-10', left: -1 }, { month: '2026-12', left: -1 }]);
+    const plan = async (months = ['2026-10', '2026-11', '2026-12']) => [...(await plannedCredits(f.db, await s.reload(), months, f.clock.now)).values()];
+    expect(await plan()).toEqual([1, 4, 4]);
+    // もう付いた月は、二重に数えない
+    await f.db.insert(creditLedger).values({ studentId: s.id, month: '2026-11', delta: 4, reason: 'grant_monthly' });
+    expect(await plan()).toEqual([1, 4, 4]);
+    // 今月の月謝が入金待ちなら、その分も数える
+    await f.db.insert(payments).values({ studentId: s.id, kind: 'monthly', month: '2026-10', method: 'cash', amount: 14300, courseId: course.id, status: 'pending' });
+    expect(await plan()).toEqual([5, 4, 4]);
+    await f.db.update(students).set({ scheduledStatus: 'suspended', scheduledStatusAt: jst('2026-12-01') }).where(eq(students.id, s.id));
+    expect(await plan()).toEqual([5, 4, 0]);
+    // 管理の画面には、これからの予約も一緒に返す
+    await f.db.delete(payments).where(eq(payments.studentId, s.id));
+    await bookAsAdmin(f.ctx, f.admin, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-28', '15:00') });
+    const d = await studentDetailForAdmin(f.ctx, f.admin, s.id);
+    expect(d.upcoming).toEqual([jst('2026-10-28', '15:00')]);
+    expect(d.planned).toMatchObject({ '2026-10': 0, '2026-11': 4, '2026-12': 0 });
+  });
+
+  test('RS-03 講師の担当レッスンには、今日から先の取り消された予約も、取り消しと分かる形で残る', async () => {
+    const { f, mk } = await world();
+    const s = await mk('太郎');
+    await f.grant(s.id, '2026-10', 2);
+    const { reservation: r } = await bookAsAdmin(f.ctx, f.admin, { studentId: s.id, teacherId: f.teacherA.teacher.id, lessonTypeId: f.privateType.id, startsAt: jst('2026-10-28', '15:00') });
+    await cancelAsStudent(f.ctx, s.actor, r.id);
+    const list = () => lessonsOfTeacher(f.ctx, f.teacherA.actor, jst('2026-10-26'), jst('2026-11-02'));
+    expect(await list()).toMatchObject([{ id: r.id, status: 'cancelled', studentName: '太郎' }]);
+    expect((await list())[0]!.cancelKind).not.toBeNull();
+    // 過ぎた日の取り消しは出さない
+    f.clock.now = jst('2026-10-29', '10:00');
+    expect(await list()).toEqual([]);
   });
 });
 

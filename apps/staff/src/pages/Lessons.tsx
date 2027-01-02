@@ -23,7 +23,7 @@ function WeekSkeleton() {
 }
 
 /** 終わったのに、まだ記録がないレッスン */
-const needsRecord = (l: Lesson, now: Date) => !!l.studentId && l.status !== 'pending' && !l.hasRecord && l.attendance !== 'no_show' && new Date(l.endsAt) <= now;
+const needsRecord = (l: Lesson, now: Date) => !!l.studentId && !l.cancelKind && l.status !== 'pending' && !l.hasRecord && l.attendance !== 'no_show' && new Date(l.endsAt) <= now;
 
 /** 記録への入り口。「書く」はボタン、済んだものと欠席（書かなくてもよい）は文字にする */
 function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
@@ -40,6 +40,9 @@ function RecordLink({ lesson, week }: { lesson: Lesson; week: string }) {
   );
 }
 
+/** 体験の人は、名前だけでは生徒と見分けられないので、そう書く */
+const whoOf = (l: Lesson) => (l.studentId ? (l.studentName ?? '') : `体験: ${l.trialName ?? ''}`);
+
 export function Lessons() {
   const today = dateKey(new Date());
   const thisWeek = mondayOf(today);
@@ -51,6 +54,7 @@ export function Lessons() {
   const to = addDaysKey(week, 6);
   const { state, reload, data } = useLoad(() => api.get<Lesson[]>(`/lessons?from=${week}&to=${to}`), [week], { fresh: true });
   const todays = useLoad(() => api.get<Lesson[]>(`/lessons?from=${today}&to=${today}`), [today], { fresh: true });
+  const live = (todays.data ?? []).filter((l) => !l.cancelKind);
   // 先週までの4週間に、書き忘れた記録がないか
   const earlier = useLoad(() => api.get<Lesson[]>(`/lessons?from=${addDaysKey(thisWeek, -28)}&to=${addDaysKey(thisWeek, -1)}`), [thisWeek], { fresh: true });
   const missed = (earlier.data ?? []).filter((l) => needsRecord(l, new Date()));
@@ -65,7 +69,7 @@ export function Lessons() {
 
   return (
     <div className="stack">
-      <DayPanel label="担当レッスン">{todays.data ? todayLine('レッスン', todays.data.map((l) => ({ startsAt: l.startsAt, who: l.studentId ? `${l.studentName}さん` : `体験の${l.trialName ?? ''}さん` }))) : '\u00a0'}</DayPanel>
+      <DayPanel label="担当レッスン" items={live.map((l) => ({ startsAt: l.startsAt, endsAt: l.endsAt, name: whoOf(l), pending: l.status === 'pending' }))}>{todays.data ? todayLine('レッスン', live.map((l) => ({ startsAt: l.startsAt, who: l.studentId ? `${l.studentName}さん` : `体験の${l.trialName ?? ''}さん` }))) : '\u00a0'}</DayPanel>
       <div>
         <Stepper label={fmtDayRange(week, to)} prev="前の週" next="次の週" onPrev={() => setWeek(addDaysKey(week, -7))} onNext={() => setWeek(addDaysKey(week, 7))} />
         {week !== thisWeek && (
@@ -103,7 +107,16 @@ export function Lessons() {
                     ) : (
                       <div className="day-body">
                         <ul className="list">
-                          {ls.map((l) => (
+                          {ls.map((l) => l.cancelKind ? (
+                            // 朝に見た予定と違うときに、見まちがいではないと分かるように残す
+                            <li key={l.id} className="list-row res-row cancelled">
+                              <span className="time-cell num">{fmtTimeRange(l.startsAt, l.endsAt)}</span>
+                              <span className="list-row-main">
+                                <span>{whoOf(l)}</span>
+                                <span className="list-meta">{l.cancelKind === 'rescheduled' ? '別の日時に変更' : '取り消し'}</span>
+                              </span>
+                            </li>
+                          ) : (
                             <li key={l.id} className="list-row res-row">
                               <span className="time-cell num">{fmtTimeRange(l.startsAt, l.endsAt)}</span>
                               <span className="list-row-main">

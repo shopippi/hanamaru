@@ -270,6 +270,8 @@
   .tab-icon {
     order: 1;
     align-self: center;
+  }
+  .tab-icon:has(> .tab-dot) {
     margin-left: 4px;
   }
   .tab-dot {
@@ -368,6 +370,7 @@
   background: var(--disabled);
 }
 .nav-link[aria-current='page'] {
+  box-shadow: inset 0 0 0 1px var(--accent-rule);
   background: var(--cell);
   color: var(--accent);
   font-weight: 700;
@@ -478,6 +481,66 @@
 .day-panel > p {
   flex: 1 1 14em;
   line-height: 1.6;
+}
+/* 今日の予約。生徒の回数券と同じマスで、次の1件だけを白くする */
+.day-items {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 4.75rem), 1fr));
+  gap: 6px;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.day-items > li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 3.5rem;
+  padding: 6px 4px;
+  border: 1px solid var(--accent-rule);
+  border-radius: var(--radius-sm);
+  font-size: var(--t-xs);
+  line-height: 1.4;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* 名前は2行まで。長い名前の1件で、ほかのマスまで高くしない */
+.day-items > li > span {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@container place (min-width: 40rem) {
+  .day-items {
+    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  }
+}
+.day-items strong {
+  font-size: var(--t-base);
+  font-weight: 400;
+}
+.day-items > .past {
+  border-color: transparent;
+  background: var(--accent-used);
+  color: var(--on-accent);
+}
+.day-items > .pending {
+  border-style: dashed;
+}
+.day-items > .next {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--accent);
+  font-weight: 700;
+}
+.day-items > .next > strong {
+  font-weight: 700;
 }
 .day-date {
   display: inline-flex;

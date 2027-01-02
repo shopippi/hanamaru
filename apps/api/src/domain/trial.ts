@@ -243,7 +243,7 @@ export async function bookPublicTrial(
   });
   await ctx.notifier.send('reservation_confirmed', { email: input.email }, await confirmationMail(ctx.db, r.reservation, input.name));
   await notifyAdmins(ctx, {
-    subject: '【体験レッスン】体験枠に予約が入りました',
+    subject: '【体験レッスン】体験専用の時間に予約が入りました',
     body: `お名前: ${input.name}\nメール: ${input.email}\n電話: ${input.phone ?? '-'}\n日時: ${formatJa(r.reservation.startsAt)}\n\n${input.message}`,
   });
   return { reservationId: r.reservation.id };

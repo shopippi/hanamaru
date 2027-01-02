@@ -35,20 +35,28 @@
   font-size: var(--t-sm);
   font-weight: 400;
 }
-/* ごく狭いときや文字を大きくしたときは、矢印だけにして1段に収める。言葉は読み上げに残す */
-@container place (max-width: 20rem) {
-  .week-nav.words .btn {
-    justify-content: center;
-    min-width: var(--tap);
-  }
-  .week-nav.words .btn > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+/* 1段に入らないとき（幅が狭い、文字を大きくした）は、矢印だけにする（useTight）。言葉は読み上げに残す */
+.week-nav.words {
+  flex-wrap: nowrap;
+}
+.week-nav.words .btn {
+  flex: none;
+}
+.week-nav.words.tight .btn {
+  justify-content: center;
+  min-width: var(--tap);
+}
+.week-nav.words.tight .btn > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.week-nav.words.tighter .week-nav-label {
+  min-width: 0;
+  white-space: normal;
 }
 /* 幅のある場所では、名前を左端にそろえ、矢印をすぐ右に置く。名前の長さが変わっても、矢印は動かない */
 @container place (min-width: 30rem) {

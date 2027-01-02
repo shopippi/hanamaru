@@ -3,11 +3,14 @@ import { api, type AuditEntry } from '../api.js';
 
 // 操作記録（OP-03）
 
+/** API が返す件数の上限（domain/audit.ts） */
+const LIMIT = 500;
+
 export function Audit() {
-  const { state, reload } = useLoad(() => api.get<AuditEntry[]>('/audit-logs'), []);
+  const { state, reload, data } = useLoad(() => api.get<AuditEntry[]>('/audit-logs'), []);
   return (
     <div>
-      <PageHeader title="操作記録" description="最新500件" />
+      <PageHeader title="操作記録" description={data && data.length >= LIMIT ? `新しいものから${LIMIT}件まで出しています。` : undefined} />
       <Loadable state={state} reload={reload} skeleton={<RowsSkeleton rows={8} />}>
         {(list) =>
           list.length === 0 ? (

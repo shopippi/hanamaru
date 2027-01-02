@@ -30,6 +30,7 @@
   cursor: pointer;
 }
 .segmented button[aria-pressed='true'] {
+  border-color: var(--accent);
   background: var(--cell);
   color: var(--accent);
   font-weight: 700;
@@ -329,11 +330,11 @@ a.list-row {
   gap: 0 var(--s2);
 }
 .reservation-limit dt {
-  flex: 0 0 5.5em;
+  flex: 0 0 8.5em;
   color: var(--text-muted);
 }
 .reservation-limit dd {
-  flex: 1 1 13em;
+  flex: 1 1 9em;
   margin: 0;
 }
 .reservation-limit dl + p {
@@ -476,7 +477,8 @@ a.list-title,
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--s1) var(--s4);
+  /* 折り返したとき、上下に広げた押せる所どうしが重ならないように離す */
+  gap: var(--s5) var(--s4);
 }
 .res-row .time-cell {
   min-width: 0;

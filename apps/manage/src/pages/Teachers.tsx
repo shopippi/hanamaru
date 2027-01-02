@@ -124,9 +124,9 @@ export function Teachers() {
                       <Link className="link-btn" aria-label={`${t.name}の空き時間`} to={`/teachers/${t.id}/availability`}>
                         空き時間
                       </Link>
-                      <button type="button" className={t.active ? 'link-btn quiet' : 'link-btn'} aria-label={`${t.name}さんを${t.active ? '停止する' : '再開する'}`} disabled={toggle.pending} onClick={() => (t.active ? setTarget(t) : void toggle.run(t))}>
+                      <Button variant="link" className={t.active ? 'quiet' : undefined} aria-label={`${t.name}さんを${t.active ? '停止する' : '再開する'}`} pending={toggle.pending} onClick={() => (t.active ? setTarget(t) : void toggle.run(t))}>
                         {t.active ? '停止する' : '再開する'}
-                      </button>
+                      </Button>
                     </span>
                   </li>
                 ))}
@@ -231,7 +231,7 @@ export function TeacherDetail() {
                 </Panel>
               )}
               <ProfileEditor
-                description="生徒の画面の「講師」とホームに表示します。講師本人も講師の画面から編集できます。"
+                description="生徒のアプリの「講師」とホームに表示します。講師本人も編集できます。"
                 load={() => api.get<TeacherProfileData>(`/teachers/${t.id}/profile`)}
                 save={(input) => api.put<TeacherProfileData>(`/teachers/${t.id}/profile`, input)}
                 savePhoto={(upload: PhotoUpload) => api.put<TeacherProfileData>(`/teachers/${t.id}/photo`, upload)}

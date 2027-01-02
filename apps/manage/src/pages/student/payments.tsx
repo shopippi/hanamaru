@@ -97,7 +97,7 @@ export function PaymentsSection({ d, packages, open, setOpen, onChanged }: { d: 
           ))}
         </ul>
       )}
-      <CashDialog open={!!charge} studentName={d.name} what={charge?.title} amount={charge?.amount ?? null} effect={[]} kept="生徒の画面とCSV" note={family} pending={payCharge.pending} onCancel={() => setCharge(null)} onConfirm={() => charge && void payCharge.run(charge)} />
+      <CashDialog open={!!charge} studentName={d.name} what={charge?.title} amount={charge?.amount ?? null} effect={[]} kept="生徒の詳細とCSV" note={family} pending={payCharge.pending} onCancel={() => setCharge(null)} onConfirm={() => charge && void payCharge.run(charge)} />
       {d.payments.length === 0 ? (
         unpaid.length === 0 && <None>入金の記録はありません</None>
       ) : (
@@ -142,7 +142,7 @@ export function PaymentsSection({ d, packages, open, setOpen, onChanged }: { d: 
         effect={kind === 'enrollment' ? ['回数が付き、状態が「在籍中」になります。', '生徒に確認のメールが届きます。'] : ['回数が付き、生徒に確認のメールが届きます。', ...(d.billingMethod === 'card' ? ['カードの請求が残っていれば取り消します。'] : [])]}
         card={kind === 'monthly' && d.billingMethod === 'card'}
         note={family}
-        kept={kind === 'enrollment' ? '生徒の画面とCSV' : undefined}
+        kept={kind === 'enrollment' ? '生徒の詳細とCSV' : undefined}
         blocked={
           included
             ? `${fmtMonth(month)}分は、入会のお支払いに含まれています。`

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, Panel, RowsSkeleton, Segmented, Select, Skeleton, Stepper, sentence, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDateKey, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useToast } from '@hanamaru/ui';
+import { Button, ConfirmDialog, DayCell, Loadable, PageHeader, Panel, RowsSkeleton, Segmented, Select, Skeleton, Stepper, sentence, TextField, Warning, addDaysKey, dateKey, fmtDate, fmtDateKey, fmtDayRange, fmtMonth, fmtMonthShort, fmtTime, fmtTimeRange, fmtYen, monthKey, shiftMonthKey, useAction, useLoad, useToast, weekdayOfKey } from '@hanamaru/ui';
 import { api, whoOf, type LessonType, type ReservationRow, type Slot } from './api.js';
 
 // 管理の画面だけで使う小さな部品
@@ -39,19 +39,19 @@ export const UnsetMonths = ({ months }: { months: string[] }) =>
     </Warning>
   );
 
-/** 出欠を付ける（RS-05）。選んだ側が濃くなるので、記録したかがここだけで分かる */
+/** 出欠を付ける（RS-05）。選んだ側が濃くなるので、記録したかがここだけで分かる。押し間違えたら、知らせの「元に戻す」か、同じ側をもう一度押して戻す */
 export function AttendanceToggle({ id, who, value, onDone }: { id: string; who: string; value: string; onDone: () => void }) {
   const toast = useToast();
   const mark = useAction(async (v: string) => {
     try {
       await api.post(`/reservations/${id}/attendance`, { attendance: v });
-      toast(v === 'attended' ? '出席にしました' : '欠席にしました（回数は戻りません）');
+      toast(v === 'attended' ? '出席にしました' : v === 'no_show' ? '欠席にしました（回数は戻りません）' : '未入力に戻しました', 'success', v === 'scheduled' ? undefined : { label: '元に戻す', run: () => void mark.run(value) });
       onDone();
     } catch (e) {
       toast(e instanceof Error ? e.message : '記録できませんでした', 'error');
     }
   });
-  return <Segmented label={`${who}の出欠`} value={value} disabled={mark.pending} options={[['attended', '出席'], ['no_show', '欠席']]} onChange={(v) => v !== value && void mark.run(v)} />;
+  return <Segmented label={`${who}の出欠`} value={value} disabled={mark.pending} options={[['attended', '出席'], ['no_show', '欠席']]} onChange={(v) => void mark.run(v === value ? 'scheduled' : v)} />;
 }
 
 /** 教室や講師の都合で取り消した予約と、電話番号。メールのほかに電話でも伝えられるよう、閉じるまで残す（AV-02、AV-04、AV-06） */
@@ -131,9 +131,9 @@ export function UnpaidFlag({ status, graceDaysLeft }: { status: string; graceDay
 }
 
 /** 対象の月を選ぶ欄。今月の前後を並べる。その外の月が選ばれていれば、それも出す */
-export function MonthSelect({ label, value, onChange, from = -3, to = 3, hint }: { label: string; value: string; onChange: (m: string) => void; from?: number; to?: number; hint?: string }) {
+export function MonthSelect({ label, value, onChange, from = -3, to = 3, also = [], hint }: { label: string; value: string; onChange: (m: string) => void; from?: number; to?: number; /** 範囲の外でも出す月（ずっと先の予約で、回数が足りない月など） */ also?: string[]; hint?: string }) {
   const now = monthKey(new Date());
-  const months = [...new Set([value, ...Array.from({ length: to - from + 1 }, (_, i) => shiftMonthKey(now, from + i))].filter(Boolean))].sort();
+  const months = [...new Set([value, ...also, ...Array.from({ length: to - from + 1 }, (_, i) => shiftMonthKey(now, from + i))].filter(Boolean))].sort();
   return (
     <Select label={label} hint={hint} value={value} onChange={(e) => onChange(e.target.value)}>
       {months.map((m) => (
@@ -149,15 +149,43 @@ export function MonthSelect({ label, value, onChange, from = -3, to = 3, hint }:
 /** 月ごとの残り回数（API の studentDetailForAdmin）。advance は、まだ付いていないが先に使える回数 */
 export type Credit = { month: string; remaining: number; advance: number };
 
-/** 今月からの残り回数を1行で。だれの予約を入れるかを選んだら、すぐ分かるように */
-export function CreditsLeft({ credits }: { credits: Credit[] }) {
+/** 月ごとの見込みの残り（API の plannedCredits）。これから月謝で付く回数も数えに入れている */
+export type Planned = Record<string, number>;
+
+/** だれの予約を入れるかを選んだら、残り回数と、もう入っている予約がすぐ分かるように（「次はいつですか」にも答えられる） */
+export function StudentNow({ credits, planned, upcoming }: { credits: Credit[]; planned: Planned; /** これからの予約の日時 */ upcoming: string[] }) {
   const now = monthKey(new Date());
   const list = credits.filter((c) => c.month >= now).sort((a, b) => a.month.localeCompare(b.month));
   return (
-    <p className="num">
-      残り{'　'}
-      {list.length === 0 ? '0回' : list.map((c) => `${fmtMonthShort(c.month)} ${signed(c.remaining)}回`).join('・')}
-    </p>
+    <dl className="student-now num">
+      <div>
+        <dt>残り</dt>
+        <dd>
+          {list.map((c) => {
+            const soon = (planned[c.month] ?? c.remaining) - c.remaining;
+            return (
+              <span key={c.month} className="nowrap">
+                {fmtMonthShort(c.month)} {signed(planned[c.month] ?? c.remaining)}回{soon > 0 && `（月謝で付く${soon}回を含む）`}
+              </span>
+            );
+          })}
+        </dd>
+      </div>
+      <div>
+        <dt>次の予約</dt>
+        <dd>
+          {upcoming.length === 0 ? (
+            'なし'
+          ) : (
+            <span className="nowrap">
+              {fmtDate(upcoming[0]!)}
+              {fmtTime(upcoming[0]!)}
+              {upcoming.length > 1 && `、ほか${upcoming.length - 1}件`}
+            </span>
+          )}
+        </dd>
+      </div>
+    </dl>
   );
 }
 
@@ -178,7 +206,7 @@ export function UnpaidNotice({ studentId, months, onRecord }: { /** 生徒の画
       )}
       {studentId && (
         <p>
-          <Link to={`/students/${studentId}`}>生徒の画面で入金を記録する</Link>
+          <Link to={`/students/${studentId}`}>生徒の詳細で入金を記録する</Link>
         </p>
       )}
     </Warning>
@@ -266,7 +294,7 @@ export function CashDialog({
 }) {
   const ok = amount !== null && !blocked;
   return (
-    <ConfirmDialog open={open} title={title} confirmLabel={ok ? `${fmtYen(amount)}を入金済みにする` : '入金済みにする'} pending={pending} confirmDisabled={!ok} onCancel={onCancel} onConfirm={onConfirm}>
+    <ConfirmDialog open={open} title={title} confirmLabel={ok ? `${fmtYen(amount)}の入金を記録する` : '入金を記録する'} pending={pending} confirmDisabled={!ok} onCancel={onCancel} onConfirm={onConfirm}>
       <div className="stack">
         {children}
         {blocked ? (
@@ -282,10 +310,10 @@ export function CashDialog({
                 {what && (
                   <div>
                     <dt>内容</dt>
-                    <dd>{what}</dd>
+                    <dd className="regular">{what}</dd>
                   </div>
                 )}
-                <div>
+                <div className="key">
                   <dt>金額</dt>
                   <dd className="num">{fmtYen(amount)}</dd>
                 </div>
@@ -329,9 +357,12 @@ export function SlotPicker({
   title,
   note,
   credits,
+  planned = {},
+  upcoming = [],
   confirmLabel,
   pending,
   onBook,
+  onPick,
 }: {
   teacherId: string;
   teacherName: string;
@@ -353,6 +384,12 @@ export function SlotPicker({
   note: string;
   /** 月ごとの残り回数。代理予約で、予約のあとに何回になるかを出す */
   credits?: Credit[];
+  /** 月ごとの見込みの残り。まだ付いていない月謝の分も数える */
+  planned?: Planned;
+  /** その生徒のこれからの予約。同じ週にもう入っていれば、確かめる窓で知らせる */
+  upcoming?: string[];
+  /** 時刻を押したとき。false を返すと、確かめる窓を開かない（生徒をまだ選んでいないなど） */
+  onPick?: (s: Slot) => boolean;
   confirmLabel: string;
   pending: boolean;
   /** 予約できたら true を返す。できなかったときは、確かめる窓を開いたままにする */
@@ -372,9 +409,13 @@ export function SlotPicker({
   const credit = pick && credits ? (credits.find((c) => c.month === pickMonth) ?? { month: pickMonth, remaining: 0, advance: 0 }) : null;
   // 日時の変更で、同じ月の中で移すだけなら、回数は変わらない
   const sameMonth = !!before && monthKey(before.startsAt) === pickMonth;
-  const left = sameMonth ? null : (credit?.remaining ?? null);
+  const left = sameMonth || !credit ? null : (planned[pickMonth] ?? credit.remaining);
+  /** まだ付いていない、月謝の分 */
+  const coming = credit && left !== null ? left - (credit.remaining - credit.advance) : 0;
   const oldMonth = before && credits && !sameMonth ? monthKey(before.startsAt) : null;
-  const oldLeft = oldMonth ? (credits!.find((c) => c.month === oldMonth)?.remaining ?? 0) : 0;
+  const oldLeft = oldMonth ? (planned[oldMonth] ?? credits!.find((c) => c.month === oldMonth)?.remaining ?? 0) : 0;
+  const weekOf = (at: string) => addDaysKey(dateKey(at), -((weekdayOfKey(dateKey(at)) + 6) % 7));
+  const near = pick ? upcoming.filter((at) => at !== before?.startsAt && weekOf(at) === weekOf(pick.startsAt)) : [];
   return (
     <div className="stack-sm">
       <div className="field-date">
@@ -425,7 +466,7 @@ export function SlotPicker({
                   {fmtDateKey(initialDate)}の{initialTime}は空いていません。
                 </p>
               )}
-              <ul className="days">
+              <ul className="days slot-week">
                 {days.map((day) => {
                   const list = open.filter((s) => dateKey(s.startsAt) === day);
                   return (
@@ -442,7 +483,7 @@ export function SlotPicker({
                               {list
                                 .filter((s) => s.lessonTypeId === id)
                                 .map((s) => (
-                                  <button key={s.startsAt} type="button" className={wanted(s) ? 'slot asked' : 'slot'} aria-label={`${fmtDate(s.startsAt)}${fmtTime(s.startsAt)} ${typeName(id)}${wanted(s) ? '（表で押した時刻）' : ''}`} onClick={() => setPick(s)}>
+                                  <button key={s.startsAt} type="button" className={wanted(s) ? 'slot asked' : 'slot'} aria-label={`${fmtDate(s.startsAt)}${fmtTime(s.startsAt)} ${typeName(id)}${wanted(s) ? '（表で押した時刻）' : ''}`} onClick={() => (onPick?.(s) ?? true) && setPick(s)}>
                                     {fmtTime(s.startsAt)}
                                   </button>
                                 ))}
@@ -472,7 +513,7 @@ export function SlotPicker({
           <div className="stack">
             {left !== null && left <= 0 && (
               <Warning title={`${fmtMonthShort(monthKey(pick.startsAt))}の回数が足りません`}>
-                <p>予約はできますが、残りが−{1 - left}回になります。あとで生徒の画面から回数を足してください。</p>
+                <p>予約はできます。足りない{1 - left}回は、あとで生徒の詳細から足してください。</p>
               </Warning>
             )}
             <dl className="summary">
@@ -498,11 +539,11 @@ export function SlotPicker({
               </div>
               <div>
                 <dt>講師</dt>
-                <dd>{teacherName}</dd>
+                <dd className="regular">{teacherName}</dd>
               </div>
               <div>
                 <dt>レッスン</dt>
-                <dd>{typeName(pick.lessonTypeId)}</dd>
+                <dd className="regular">{typeName(pick.lessonTypeId)}</dd>
               </div>
               {credits && sameMonth && (
                 <div>
@@ -523,15 +564,16 @@ export function SlotPicker({
                   <dt>{fmtMonthShort(monthKey(pick.startsAt))}の残り</dt>
                   <dd className="num">
                     {signed(left)}回 → {signed(left - 1)}回
-                    {left > 0 && credit!.advance > 0 && (
-                      <span className="summary-note">
-                        {fmtMonthShort(pickMonth)}1日に付く{credit!.advance}回のうち、1回を先に使います。
-                      </span>
-                    )}
+                    {coming > 0 && <span className="summary-note">これから月謝で付く{coming}回を含みます。</span>}
                   </dd>
                 </div>
               )}
             </dl>
+            {near.length > 0 && (
+              <p>
+                同じ週の<strong>{near.map((at) => `${fmtDate(at)}${fmtTime(at)}`).join('、')}</strong>にも予約があります。
+              </p>
+            )}
             <p>{note}</p>
           </div>
         )}
